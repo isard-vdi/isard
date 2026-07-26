@@ -27,6 +27,7 @@ from isardvdi_common.connections.rethink_connection_factory import (
 from isardvdi_common.helpers.error_factory import Error
 from isardvdi_common.helpers.helpers import Helpers
 from isardvdi_common.helpers.log import logger
+from isardvdi_common.helpers.safe_format import safe_format
 from isardvdi_common.lib.notifications.notifications_data import (
     NotificationsDataProcessed,
 )
@@ -98,48 +99,56 @@ class NotificationsCompute(RethinkSharedConnection):
                         notification_template_user_lang = lang_entries.get(
                             lang, fallback
                         )
+                        notification_vars = {
+                            "desktop_name": last_desktop_log["desktop_name"],
+                        }
                         notification_data = (
                             NotificationsDataProcessed.get_user_notifications_data(
                                 payload["user_id"], "notified", notification["id"]
                             )
                         )
-                        desktop_vars = {
-                            "desktop_name": last_desktop_log["desktop_name"],
-                        }
                         # If the user has not been notified yet, we need to create the notification data
                         if not notification_data:
-                            NotificationsDataProcessed.add_notification_data(
-                                {
-                                    "accepted_at": None,
-                                    "created_at": datetime.now().astimezone(pytz.UTC),
-                                    "item_id": last_desktop_log["desktop_id"],
-                                    "item_type": "desktop",
-                                    "notification_id": notification["id"],
-                                    "notified_at": datetime.now().astimezone(pytz.UTC),
-                                    "status": "notified",
-                                    "user_id": payload["user_id"],
-                                    "vars": desktop_vars,
-                                    "ignore_after": notification["ignore_after"],
-                                }
+                            notification_data_id = (
+                                NotificationsDataProcessed.add_notification_data(
+                                    {
+                                        "accepted_at": None,
+                                        "created_at": datetime.now().astimezone(
+                                            pytz.UTC
+                                        ),
+                                        "item_id": last_desktop_log["desktop_id"],
+                                        "item_type": "desktop",
+                                        "notification_id": notification["id"],
+                                        "notified_at": datetime.now().astimezone(
+                                            pytz.UTC
+                                        ),
+                                        "status": "notified",
+                                        "user_id": payload["user_id"],
+                                        "vars": notification_vars,
+                                        "ignore_after": notification["ignore_after"],
+                                    }
+                                )
                             )
                         # Otherwise, we need to update the notification data
                         else:
                             # Re-point it at the desktop just started: keeping
                             # the stored vars showed the name of the desktop
                             # the user was first notified about.
+                            notification_data_id = notification_data[0]["id"]
                             NotificationsDataProcessed.update_notification_data(
                                 {
-                                    "id": notification_data[0]["id"],
+                                    "id": notification_data_id,
                                     "item_id": last_desktop_log["desktop_id"],
-                                    "vars": desktop_vars,
                                     "notified_at": datetime.now().astimezone(pytz.UTC),
+                                    "vars": notification_vars,
                                 }
                             )
                         return {
-                            "id": "0000-000",
+                            "id": notification_data_id,
                             "title": notification_template_user_lang["title"],
-                            "body": notification_template_user_lang["body"].format(
-                                **desktop_vars
+                            "body": safe_format(
+                                notification_template_user_lang["body"],
+                                **notification_vars,
                             ),
                             "footer": notification_template_user_lang["footer"],
                         }

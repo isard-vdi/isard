@@ -86,15 +86,18 @@ class NotificationsDataProcessed(RethinkSharedConnection):
 
         :param data: The data to update.
         :type data: dict
+        :return: The generated id when a single entry was inserted.
+        :rtype: str or None
         """
         if isinstance(data, list):
             for i in range(0, len(data), 200):
                 batch_data = data[i : i + 200]
                 with cls._rdb_context():
                     r.table(cls._rdb_table).insert(batch_data).run(cls._rdb_connection)
-        else:
-            with cls._rdb_context():
-                r.table(cls._rdb_table).insert(data).run(cls._rdb_connection)
+            return None
+        with cls._rdb_context():
+            result = r.table(cls._rdb_table).insert(data).run(cls._rdb_connection)
+        return (result.get("generated_keys") or [data.get("id")])[0]
 
     @classmethod
     def update_notification_data(cls, data):
