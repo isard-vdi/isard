@@ -163,12 +163,13 @@ class NotificationsDataProcessed(RethinkSharedConnection):
         with cls._rdb_context():
             notifications_data = list(
                 r.table(cls._rdb_table)
-                .filter({"status": status, "user_id": user_id})
+                .get_all(user_id, index="user_id")
+                .filter({"status": status})
                 .merge(
                     lambda doc: {
                         "notification_name": r.table("notifications")
                         .get(doc["notification_id"])
-                        .pluck("name")["name"]
+                        .default({"name": "[DELETED]"})["name"]
                     }
                 )
                 .run(cls._rdb_connection)
@@ -266,4 +267,6 @@ class NotificationsDataProcessed(RethinkSharedConnection):
                     cls._rdb_connection
                 )
 
-                time.sleep(1)  # Sleep for a second to avoid overloading the database
+            # Outside the context: the pooled connection must not be held
+            # across the pause between batches.
+            time.sleep(1)
