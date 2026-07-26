@@ -93,6 +93,12 @@ class NotificationsProcessed(RethinkSharedConnection):
             if Alloweds.is_allowed(payload, notification, "notifications", True):
                 notifications.append(notification)
 
+        user_lang = (
+            UsersProcessed.get_user_language(payload["user_id"])
+            if any(notification.get("compute") for notification in notifications)
+            else None
+        )
+
         displays = []
         # Check if the user has notifications for the trigger
         for notification in notifications:
@@ -115,6 +121,12 @@ class NotificationsProcessed(RethinkSharedConnection):
                         )
                     )
                     if not notifications_data:
+                        displays += notification["display"]
+                elif notification.get("compute"):
+                    # Only the compute function knows whether this user has
+                    # anything to be shown, so it decides the display too.
+                    func = cls.computed_functions_mapping.get(notification["compute"])
+                    if func and func(payload, notification, user_lang):
                         displays += notification["display"]
                 else:
                     notifications_data = (
@@ -180,7 +192,7 @@ class NotificationsProcessed(RethinkSharedConnection):
                 payload["user_id"], "notified", notification["id"]
             ):
                 return None
-            NotificationsDataProcessed.add_notification_data(
+            notification_data_id = NotificationsDataProcessed.add_notification_data(
                 {
                     "accepted_at": None,
                     "created_at": datetime.now().astimezone(pytz.UTC),
@@ -196,7 +208,7 @@ class NotificationsProcessed(RethinkSharedConnection):
             )
             entry["notifications"].append(
                 {
-                    "id": "0000-000",
+                    "id": notification_data_id,
                     "vars": {
                         "title": template_lang["title"],
                         "body": template_lang["body"],
@@ -427,7 +439,7 @@ class NotificationsProcessed(RethinkSharedConnection):
                 r.table(cls._rdb_table)
                 .merge(
                     lambda notification: {
-                        "template": r.table(cls._rdb_table)
+                        "template": r.table(NotificationTemplatesProcessed._rdb_table)
                         .get(notification["template_id"])
                         .default({"name": ""})
                         .pluck("name")["name"]
@@ -443,8 +455,9 @@ class NotificationsProcessed(RethinkSharedConnection):
         if not data.get("keep_time"):
             data["keep_time"] = 0
         with cls._rdb_context():
-            r.table(cls._rdb_table).insert(data).run(cls._rdb_connection)
+            result = r.table(cls._rdb_table).insert(data).run(cls._rdb_connection)
         notifications_cache.clear()
+        return (result.get("generated_keys") or [data.get("id")])[0]
 
     @classmethod
     def delete_notification(cls, notification_id, delete_logs=True):
@@ -454,8 +467,8 @@ class NotificationsProcessed(RethinkSharedConnection):
             )
         if delete_logs:
             with cls._rdb_context():
-                r.table("notifications_data").filter(
-                    {"notification_id": notification_id}
+                r.table("notifications_data").get_all(
+                    notification_id, index="notification_id"
                 ).delete().run(cls._rdb_connection)
         notifications_cache.clear()
 

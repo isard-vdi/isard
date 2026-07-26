@@ -103,10 +103,13 @@ def stub(monkeypatch):
             )
         ),
     )
+
+    def _add(cls, data):
+        state["added"].append(data)
+        return f"nd-{len(state['added'])}"
+
     monkeypatch.setattr(
-        mod.NotificationsDataProcessed,
-        "add_notification_data",
-        classmethod(lambda cls, data: state["added"].append(data)),
+        mod.NotificationsDataProcessed, "add_notification_data", classmethod(_add)
     )
     monkeypatch.setattr(
         mod.NotificationsDataProcessed,
@@ -150,7 +153,7 @@ class TestBranchesCharacterisation:
 
         entry = next(iter(result[0].values()))
         assert entry["notifications"] == [
-            {"id": "0000-000", "vars": {"title": "Title", "body": "Body {name}"}}
+            {"id": "nd-1", "vars": {"title": "Title", "body": "Body {name}"}}
         ]
         assert entry["template"] == _template()["lang"]["en"]
         assert len(stub["added"]) == 1
@@ -282,6 +285,47 @@ class TestPerNotificationIsolation:
         )
 
         assert _titles(result) == ["Title"]
+
+    def test_a_compute_notification_announces_its_display(self, stub, monkeypatch):
+        """N16 — the displays endpoint only knew the custom and data
+        branches, so a computed notification could never announce a
+        display and never fired."""
+        monkeypatch.setitem(
+            mod.NotificationsProcessed.computed_functions_mapping,
+            "start_desktop_bastion",
+            lambda payload, notification, lang: [{"id": "c-1", "title": "Bastion"}],
+        )
+        stub["rows"] = [
+            _notification(
+                id="n-c", action_id="bastion", compute="start_desktop_bastion"
+            )
+        ]
+
+        displays = mod.NotificationsProcessed.get_user_trigger_notifications_displays(
+            PAYLOAD, "login"
+        )
+
+        assert displays == ["modal"]
+
+    def test_a_compute_notification_with_nothing_to_show_announces_nothing(
+        self, stub, monkeypatch
+    ):
+        monkeypatch.setitem(
+            mod.NotificationsProcessed.computed_functions_mapping,
+            "start_desktop_bastion",
+            lambda payload, notification, lang: [],
+        )
+        stub["rows"] = [
+            _notification(
+                id="n-c", action_id="bastion", compute="start_desktop_bastion"
+            )
+        ]
+
+        displays = mod.NotificationsProcessed.get_user_trigger_notifications_displays(
+            PAYLOAD, "login"
+        )
+
+        assert displays == []
 
     def test_displays_survive_a_row_missing_its_fields(self, stub):
         broken = {"id": "n-broken", "display": ["modal"]}
