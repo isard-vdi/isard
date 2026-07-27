@@ -79,6 +79,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useNotificationModalStore } from '@/stores/notification-modal'
 import { useUserStore } from '@/stores/user'
 import { canCreateAnyDesktop } from '@/lib/quotas'
+import { showStartDesktopNotifications } from '@/lib/start-desktop-notifications'
 
 import { SinglePageLayout } from '@/layouts/single-page'
 
@@ -318,21 +319,7 @@ const {
     },
     onSuccess: async (_data, vars) => {
       startedHere.add(vars.path.desktop_id)
-      try {
-        const { data } = await getUserNotificationTriggerDisplay({
-          path: {
-            trigger: NotificationTriggerEnum.START_DESKTOP,
-            display: NotificationDisplayEnum.MODAL
-          },
-          meta: { skipErrorNavigation: true }
-        })
-        const items = data?.notifications
-        if (items && items.length > 0) {
-          notificationModalStore.show(items)
-        }
-      } catch (e) {
-        console.error('Failed to fetch start_desktop notifications', e)
-      }
+      await showStartDesktopNotifications((items) => notificationModalStore.show(items))
     }
   })
 )
