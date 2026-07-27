@@ -323,7 +323,8 @@ const {
           path: {
             trigger: NotificationTriggerEnum.START_DESKTOP,
             display: NotificationDisplayEnum.MODAL
-          }
+          },
+          meta: { skipErrorNavigation: true }
         })
         const items = data?.notifications
         if (items && items.length > 0) {

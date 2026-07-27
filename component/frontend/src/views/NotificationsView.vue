@@ -61,7 +61,11 @@ const isPending = computed(() => notificationsIsPending.value)
 const isError = computed(() => notificationsIsError.value)
 const errorMessage = computed(() => {
   const err = notificationsError.value
-  const code = err && 'description_code' in err ? err.description_code : undefined
+  // The client throws the raw body as a string when it isn't JSON (haproxy 502/504).
+  const code =
+    err != null && typeof err === 'object' && 'description_code' in err
+      ? err.description_code
+      : undefined
   return code && te(code) ? t(code) : t('views.notifications.error.generic')
 })
 const data = computed(() => notificationsData.value)
