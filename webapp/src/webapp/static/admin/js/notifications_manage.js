@@ -43,9 +43,17 @@ $(document).ready(function () {
             var formData = form.serializeObject();
             data = formData;
             data["enabled"] = formData["enabled"] == "on";
-            data["force_accept"] = formData["force_accept"] == "on";
+            // the force_accept control is not rendered: without this guard every
+            // edit would silently reset a stored true back to false
+            if ($(modal + " #force_accept").length) {
+                data["force_accept"] = formData["force_accept"] == "on";
+            } else {
+                delete data["force_accept"];
+            }
             data["order"] = parseInt(formData["order"]);
-            data["ignore_after"] = data["ignore_after"] ? data["ignore_after"] : null;
+            // datetime-local has no offset; send the instant so the api does not
+            // have to guess a timezone. Empty means "never expires".
+            data["ignore_after"] = data["ignore_after"] ? new Date(data["ignore_after"]).toISOString() : null;
             data["keep_time"] = parseInt(formData["keep_time"]);
             data["order"] = parseInt(formData["order"]);
 
@@ -134,7 +142,14 @@ $(document).ready(function () {
                         $(modal + " #display").val(notification.display).trigger('change');
                         $(modal + " #force_accept").iCheck(notification.force_accept ? 'check' : 'uncheck').iCheck('update');
                         $(modal + " #order").val(notification.order);
-                        $(modal + " #ignore_after").val(moment(notification.ignore_after).format('YYYY-MM-DDTHH:mm'));
+                        // epoch 0 is the "never expires" sentinel: showing it would
+                        // resubmit it as a real, already-past expiry
+                        var ignoreAfter = moment(notification.ignore_after);
+                        $(modal + " #ignore_after").val(
+                            ignoreAfter.isValid() && ignoreAfter.valueOf() !== 0
+                                ? ignoreAfter.format('YYYY-MM-DDTHH:mm')
+                                : ''
+                        );
                         $(modal + " #keep_time").val(notification.keep_time);
                         resetTemplateDropdown(modal, function () { $(modal + " #template_id").val(notification.template_id).trigger('change'); });
                         resetActionDropdown(modal, function () { $(modal + " #action_id").val(notification.action_id); });
