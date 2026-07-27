@@ -168,9 +168,14 @@ function renderNotificationsLogsDatatable(table, status, user_id) {
 }
 
 function renderNotificationUsersDatatable(status) {
+    var url = '/api/v4/admin/items/notifications/data/by_status/' + status;
+    if ($.fn.dataTable.isDataTable('#notifications-users-table')) {
+        $('#notifications-users-table').DataTable().ajax.url(url).load();
+        return;
+    }
     $('#notifications-users-table').DataTable({
         "ajax": {
-            url: '/api/v4/admin/items/notifications/data/by_status/' + status,
+            url: url,
             type: 'GET',
         },
         "sAjaxDataProp": "data",
@@ -190,7 +195,7 @@ function renderNotificationUsersDatatable(status) {
                 "defaultContent": '<button class="btn btn-xs btn-info" type="button"  data-placement="top" ><i class="fa fa-plus"></i></button>'
             },
             { data: 'user_name', title: 'User', render: $.fn.dataTable.render.text() },
-            { data: null, title: 'Notification status', render: function () { return status } },
+            { data: null, title: 'Notification status', render: function () { return $('#status').val() } },
             { data: 'notifications', title: 'Notifications' },
             {
                 data: null, title: 'Actions', render: function () {
