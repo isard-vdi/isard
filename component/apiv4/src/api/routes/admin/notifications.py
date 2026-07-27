@@ -453,7 +453,7 @@ async def admin_update_notification(
         await asyncio.to_thread(
             AdminNotificationService.update_notification,
             notification_id,
-            data.model_dump(exclude_none=True),
+            data.model_dump(exclude_unset=True),
         )
         return JSONResponse(
             content=NotificationResponse(id=notification_id).model_dump(mode="json"),

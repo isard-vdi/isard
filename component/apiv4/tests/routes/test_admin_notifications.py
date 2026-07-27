@@ -309,7 +309,14 @@ class TestNotificationCRUD:
             url=self.CREATE_URL,
             method="POST",
             jwt=MockJWT(role_id="admin"),
-            body={"name": "myn", "trigger": "login"},
+            body={
+                "name": "myn",
+                "trigger": "login",
+                "display": ["fullpage"],
+                "action_id": "custom",
+                "item_type": "user",
+                "order": 0,
+            },
         )
         assert response.status_code == 200
         assert response.json()["id"] == "new-n-1"

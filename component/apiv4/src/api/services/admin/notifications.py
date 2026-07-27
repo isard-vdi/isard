@@ -17,10 +17,8 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-import pytz
 from api.services.error import Error
 from isardvdi_common.helpers.helpers import Helpers
 from isardvdi_common.helpers.html_validation import first_unsafe_html
@@ -113,13 +111,7 @@ class AdminNotificationService:
 
     @staticmethod
     def create_notification(data: dict) -> str:
-        if data.get("ignore_after"):
-            data["ignore_after"] = datetime.strptime(
-                data["ignore_after"], "%Y-%m-%dT%H:%M"
-            ).astimezone(pytz.UTC)
-
-        NotificationsProcessed.add_notification(data)
-        return data.get("id", "")
+        return NotificationsProcessed.add_notification(data)
 
     @staticmethod
     def get_notification_actions() -> list:
@@ -127,19 +119,23 @@ class AdminNotificationService:
 
     @staticmethod
     def get_notification(notification_id: str) -> dict:
-        return NotificationsProcessed.get_notification(notification_id)
+        notification = NotificationsProcessed.get_notification(notification_id)
+        if notification is None:
+            raise Error(
+                "not_found",
+                f"Notification {notification_id} not found",
+                description_code="not_found",
+            )
+        return notification
 
     @staticmethod
     def update_notification(notification_id: str, data: dict) -> None:
-        if data.get("ignore_after"):
-            data["ignore_after"] = datetime.strptime(
-                data["ignore_after"], "%Y-%m-%dT%H:%M"
-            ).astimezone(pytz.UTC)
-
+        AdminNotificationService.get_notification(notification_id)
         NotificationsProcessed.update_notification(notification_id, data)
 
     @staticmethod
     def delete_notification(notification_id: str, delete_logs: bool = True) -> None:
+        AdminNotificationService.get_notification(notification_id)
         NotificationsProcessed.delete_notification(notification_id, delete_logs)
 
     # --- Notification Data ---

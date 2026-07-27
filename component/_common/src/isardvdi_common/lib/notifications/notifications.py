@@ -448,10 +448,22 @@ class NotificationsProcessed(RethinkSharedConnection):
                 .run(cls._rdb_connection)
             )
 
+    @staticmethod
+    def _stored_ignore_after(value):
+        """Epoch 0 is the "never expires" sentinel, and a naive timestamp is
+        read as UTC — rethinkdb rejects timestamps with no timezone."""
+        if not value:
+            return r.epoch_time(0)
+        if isinstance(value, datetime) and value.tzinfo is None:
+            return value.replace(tzinfo=pytz.UTC)
+        return value
+
     @classmethod
     def add_notification(cls, data):
         if not data.get("ignore_after"):
             data["ignore_after"] = r.epoch_time(0)
+        else:
+            data["ignore_after"] = cls._stored_ignore_after(data["ignore_after"])
         if not data.get("keep_time"):
             data["keep_time"] = 0
         with cls._rdb_context():
@@ -462,8 +474,11 @@ class NotificationsProcessed(RethinkSharedConnection):
     @classmethod
     def delete_notification(cls, notification_id, delete_logs=True):
         with cls._rdb_context():
-            r.table(cls._rdb_table).get(notification_id).delete().run(
-                cls._rdb_connection
+            result = (
+                r.table(cls._rdb_table)
+                .get(notification_id)
+                .delete()
+                .run(cls._rdb_connection)
             )
         if delete_logs:
             with cls._rdb_context():
@@ -471,6 +486,7 @@ class NotificationsProcessed(RethinkSharedConnection):
                     notification_id, index="notification_id"
                 ).delete().run(cls._rdb_connection)
         notifications_cache.clear()
+        return result
 
     @classmethod
     def get_notification(cls, notification_id):
@@ -479,8 +495,14 @@ class NotificationsProcessed(RethinkSharedConnection):
 
     @classmethod
     def update_notification(cls, notification_id, data):
+        if "ignore_after" in data:
+            data["ignore_after"] = cls._stored_ignore_after(data["ignore_after"])
         with cls._rdb_context():
-            r.table(cls._rdb_table).get(notification_id).update(data).run(
-                cls._rdb_connection
+            result = (
+                r.table(cls._rdb_table)
+                .get(notification_id)
+                .update(data)
+                .run(cls._rdb_connection)
             )
         notifications_cache.clear()
+        return result
