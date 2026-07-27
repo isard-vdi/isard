@@ -59,8 +59,8 @@ export default {
             notificationType.notifications.forEach(notification => {
               const formattedNotification = {
                 id: notification.id || Date.now(),
-                title: notification.title || notificationType.template?.title || '',
-                body: notification.body || notificationType.template?.body || '',
+                title: notification.title || notification.vars?.title || notificationType.template?.title || '',
+                body: notification.body || notification.vars?.body || notification.text || notificationType.template?.body || '',
                 footer: notification.footer || notificationType.template?.footer || ''
               }
               commit('addNotification', formattedNotification)
