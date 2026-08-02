@@ -16,8 +16,11 @@ vi.mock('@tanstack/vue-query', () => ({
   })
 }))
 
+// The layout this view mounts under reads the user config, so the generated
+// module needs that option too or the mount throws before anything renders.
 vi.mock('@/gen/oas/apiv4/@tanstack/vue-query.gen', () => ({
-  getUserNotificationTriggerDisplayOptions: () => ({ queryKey: ['notifications'] })
+  getUserNotificationTriggerDisplayOptions: () => ({ queryKey: ['notifications'] }),
+  getUserConfigOptions: () => ({ queryKey: ['user-config'] })
 }))
 
 vi.mock('@/gen/oas/apiv4', () => ({
@@ -39,6 +42,11 @@ vi.mock('vue-i18n', () => ({
   useI18n: () => ({
     t: (k: string) => k,
     te: (k: string) => knownKeys.has(k)
+  }),
+  // @/lib/i18n.ts (pulled in transitively) calls createI18n at module load and
+  // reads i18n.global.{locale.value,t}.
+  createI18n: () => ({
+    global: { locale: { value: 'en-US' }, t: (k: string) => k }
   })
 }))
 
