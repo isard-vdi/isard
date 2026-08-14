@@ -27,6 +27,7 @@ from isardvdi_common.connections.rethink_connection_factory import (
     RethinkSharedConnection,
 )
 from isardvdi_common.helpers.alloweds import Alloweds
+from isardvdi_common.helpers.error_factory import Error
 from isardvdi_common.helpers.safe_format import safe_format
 from isardvdi_common.helpers.synchronized_cache import SynchronizedTTLCache
 from isardvdi_common.lib.notifications.compute import NotificationsCompute
@@ -491,7 +492,16 @@ class NotificationsProcessed(RethinkSharedConnection):
     @classmethod
     def get_notification(cls, notification_id):
         with cls._rdb_context():
-            return r.table(cls._rdb_table).get(notification_id).run(cls._rdb_connection)
+            notification = (
+                r.table(cls._rdb_table).get(notification_id).run(cls._rdb_connection)
+            )
+        if notification is None:
+            raise Error(
+                "not_found",
+                "Notification id not found: " + str(notification_id),
+                description_code="not_found",
+            )
+        return notification
 
     @classmethod
     def update_notification(cls, notification_id, data):

@@ -9,6 +9,7 @@ from isardvdi_common.connections.rethink_connection_factory import (
     RethinkSharedConnection,
 )
 from isardvdi_common.helpers.default_storage_pool import DEFAULT_STORAGE_POOL_ID
+from isardvdi_common.helpers.error_factory import Error
 from isardvdi_common.helpers.synchronized_cache import SynchronizedTTLCache
 from rethinkdb import r
 from rethinkdb.errors import ReqlNonExistenceError
@@ -49,7 +50,8 @@ class Caches(RethinkSharedConnection):
     cache = SynchronizedTTLCache(maxsize=5000, ttl=10)
 
     @classmethod
-    def get_document(cls, table, item_id, keys=None, invalidate=False):
+    def get_document(cls, table, item_id, keys=None, invalidate=False, required=False):
+        """Cached read; ``required=True`` makes a missing document a not_found."""
         if keys is None:
             keys = []
         try:
@@ -77,6 +79,12 @@ class Caches(RethinkSharedConnection):
             log.debug(
                 f"get_document: {table} {item_id} in {time() - time_start:.2f} seconds. Document not found. {cls.show_cache_occupancy()}"
             )
+            if required:
+                raise Error(
+                    "not_found",
+                    f"Document {table} {item_id} not found",
+                    description_code="not_found",
+                )
             return None
         if len(keys) == 0:
             log.debug(

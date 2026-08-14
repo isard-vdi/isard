@@ -258,7 +258,14 @@ class MediaProcessed(RethinkSharedConnection):
                 r.table("domains")
                 .get(domain_id)
                 .pluck({"create_dict": "hardware"})
+                .default(None)
                 .run(cls._rdb_connection)
+            )
+        if hardware is None:
+            raise Error(
+                "not_found",
+                "Domain id not found: " + str(domain_id),
+                description_code="not_found",
             )
         hardware = (hardware or {}).get("create_dict", {}).get("hardware", {}) or {}
         attached = []

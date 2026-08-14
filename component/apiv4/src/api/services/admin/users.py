@@ -729,14 +729,14 @@ class AdminUsersService:
                 "precondition_required",
                 f"Can't delete your own group {group_id}",
             )
-        group = Caches.get_document("groups", group_id)
+        group = Caches.get_document("groups", group_id, required=True)
         AdminUsersService.owns_category_id(payload, group["parent_category"])
         CommonGroups.delete_group(group_id, payload["user_id"])
 
     @staticmethod
     def get_group_users(payload: dict, group_id: str) -> list[dict]:
         """Get users in a group."""
-        group = Caches.get_document("groups", group_id)
+        group = Caches.get_document("groups", group_id, required=True)
         AdminUsersService.owns_category_id(payload, group["parent_category"])
         return CommonGroups.get_users_in_group(group_id)
 

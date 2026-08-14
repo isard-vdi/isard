@@ -1346,7 +1346,14 @@ class DesktopsProcessed(RethinkSharedConnection):
                     "accessed",
                     "user",
                 )
+                .default(None)
                 .run(cls._rdb_connection)
+            )
+        if desktop is None:
+            raise Error(
+                "not_found",
+                "Desktop id not found: " + str(desktop_id),
+                description_code="not_found",
             )
         return desktop
 

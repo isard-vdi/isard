@@ -1464,7 +1464,7 @@ class DeploymentsProcessed(RethinkSharedConnection):
     @classmethod
     def get_deployment_info_apiv3(cls, deployment_id):
         create_dict = Caches.get_document(
-            "deployments", deployment_id, ["create_dict"]
+            "deployments", deployment_id, ["create_dict"], required=True
         )[0]
         deployment_data = Caches.get_document("deployments", deployment_id)
         if deployment_data.get("kind") != "desktops":
