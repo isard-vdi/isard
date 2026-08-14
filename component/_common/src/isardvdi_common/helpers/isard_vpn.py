@@ -56,6 +56,7 @@ class IsardVpn(RethinkSharedConnection):
                     r.table("users")
                     .get(itemid)
                     .pluck("id", "vpn")
+                    .default(None)
                     .run(cls._rdb_connection)
                 )
             port = os.environ.get("WG_USERS_PORT", "443")
@@ -112,6 +113,7 @@ class IsardVpn(RethinkSharedConnection):
                     r.table("remotevpn")
                     .get(itemid)
                     .pluck("id", "vpn")
+                    .default(None)
                     .run(cls._rdb_connection)
                 )
             port = "443"

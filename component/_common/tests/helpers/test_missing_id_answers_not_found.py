@@ -7,6 +7,7 @@
 
 import pytest
 from isardvdi_common.helpers.error_factory import Error
+from rethinkdb.errors import ReqlNonExistenceError
 
 
 class _Ctx:
@@ -292,3 +293,77 @@ class TestMaintenance:
     def test_present_category_reports_its_flag(self, monkeypatch):
         mod = self._maintenance(monkeypatch, rows=[{"maintenance": True}])
         assert mod.Maintenance.category_enabled("present-category-under-work") is True
+
+
+class _MissingRowChain:
+    """ReQL stub: pluck on a missing row raises unless ``default()`` was asked for."""
+
+    def __init__(self, row=None):
+        self._row = row
+        self._plucked = False
+        self._default = None
+        self._has_default = False
+
+    def __getattr__(self, name):
+        return lambda *a, **k: self
+
+    def __getitem__(self, key):
+        return self
+
+    def get(self, *a, **k):
+        return self
+
+    def pluck(self, *a, **k):
+        self._plucked = True
+        return self
+
+    def default(self, value=None):
+        self._has_default = True
+        self._default = value
+        return self
+
+    def run(self, *a, **k):
+        if self._row is None and self._plucked:
+            if self._has_default:
+                return self._default
+            raise ReqlNonExistenceError(
+                "Cannot perform pluck on a non-object non-sequence `null`"
+            )
+        return self._row
+
+
+class TestIsardVpnData:
+    """Missing users/remotevpn peers answer not_found; present ones still read."""
+
+    def _vpn(self, monkeypatch, row=None):
+        from isardvdi_common.helpers import isard_vpn as mod
+
+        chain = _MissingRowChain(row)
+        monkeypatch.setattr(mod.r, "table", lambda *a, **k: chain, raising=False)
+        monkeypatch.setattr(
+            mod.IsardVpn, "_rdb_context", classmethod(lambda cls: _Ctx())
+        )
+        return mod
+
+    @pytest.mark.parametrize("kind", ["users", "remotevpn"])
+    def test_missing_peer_answers_not_found(self, monkeypatch, kind):
+        mod = self._vpn(monkeypatch)
+        with pytest.raises(Error) as exc:
+            mod.IsardVpn.vpn_data(kind, "config", "linux", "missing-peer-id")
+        assert exc.value.error["error"] == "not_found"
+        assert exc.value.error["description_code"] == "vpn_data_not_found"
+
+    @pytest.mark.parametrize("kind", ["users", "remotevpn"])
+    def test_present_peer_without_vpn_subtree_is_still_not_found(
+        self, monkeypatch, kind
+    ):
+        mod = self._vpn(monkeypatch, row={"id": "peer", "vpn": {}})
+        with pytest.raises(Error) as exc:
+            mod.IsardVpn.vpn_data(kind, "config", "linux", "peer")
+        assert exc.value.error["description_code"] == "vpn_not_configured"
+
+    def test_unknown_kind_is_a_bad_request_not_a_read(self, monkeypatch):
+        mod = self._vpn(monkeypatch)
+        with pytest.raises(Error) as exc:
+            mod.IsardVpn.vpn_data("not-a-vpn-kind", "config", "linux", "peer")
+        assert exc.value.error["description_code"] == "vpn_kind_not_found"
