@@ -367,3 +367,29 @@ class TestIsardVpnData:
         with pytest.raises(Error) as exc:
             mod.IsardVpn.vpn_data("not-a-vpn-kind", "config", "linux", "peer")
         assert exc.value.error["description_code"] == "vpn_kind_not_found"
+
+
+class TestSchedulerExtendDesktopTimeout:
+    """A missing desktop is a not_found; a stopped one keeps its precondition."""
+
+    def _scheduler(self, monkeypatch, row=None):
+        from isardvdi_common.helpers import scheduler as mod
+
+        chain = _MissingRowChain(row)
+        monkeypatch.setattr(mod.r, "table", lambda *a, **k: chain, raising=False)
+        monkeypatch.setattr(
+            mod.Scheduler, "_rdb_context", classmethod(lambda cls: _Ctx())
+        )
+        return mod
+
+    def test_missing_desktop_is_not_found(self, monkeypatch):
+        mod = self._scheduler(monkeypatch)
+        with pytest.raises(Error) as exc:
+            mod.Scheduler.extend_desktop_timeout({}, "missing")
+        _assert_not_found(exc)
+
+    def test_stopped_desktop_keeps_its_precondition(self, monkeypatch):
+        mod = self._scheduler(monkeypatch, row={"status": "Stopped"})
+        with pytest.raises(Error) as exc:
+            mod.Scheduler.extend_desktop_timeout({}, "d1")
+        assert exc.value.error["description_code"] == "desktop_not_started"
