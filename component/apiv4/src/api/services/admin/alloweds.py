@@ -358,6 +358,11 @@ class AdminAllowedsService:
         elif table == "storage_repair":
             return Alloweds.get_allowed(Alloweds.get_storage_repair_allowed_dict())
         else:
-            return Alloweds.get_allowed(
-                Alloweds.get_item_allowed_dict(table, data["id"])
-            )
+            allowed = Alloweds.get_item_allowed_dict(table, data["id"])
+            if allowed is None:
+                raise Error(
+                    "not_found",
+                    f"Item {data['id']} not found in table '{table}'",
+                    traceback.format_exc(),
+                )
+            return Alloweds.get_allowed(allowed)

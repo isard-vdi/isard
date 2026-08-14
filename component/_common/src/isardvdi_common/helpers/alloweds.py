@@ -782,16 +782,23 @@ class Alloweds(RethinkCustomBase):
             )
 
     @classmethod
-    def get_item_allowed_dict(cls, table: str, item_id: str) -> dict:
+    def get_item_allowed_dict(cls, table: str, item_id: str) -> dict | None:
         """Read the ``allowed`` field of a row in ``table``.
 
         Returns the raw dict (uses ``pluck("allowed")`` so we don't
         round-trip the whole row). Caller is responsible for passing
         through to ``Alloweds.get_allowed(...)`` for name enrichment.
+        ``None`` means the row does not exist.
         """
         with cls._rdb_context():
-            item = r.table(table).get(item_id).pluck("allowed").run(cls._rdb_connection)
-        return item.get("allowed", {}) if item else {}
+            item = (
+                r.table(table)
+                .get(item_id)
+                .pluck("allowed")
+                .default(None)
+                .run(cls._rdb_connection)
+            )
+        return item.get("allowed", {}) if item is not None else None
 
     @classmethod
     def get_bastion_allowed_dict(cls) -> dict:
