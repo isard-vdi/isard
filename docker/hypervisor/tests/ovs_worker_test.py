@@ -1346,3 +1346,355 @@ def test_a_domain_whose_ports_all_failed_is_not_marked_running(monkeypatch):
     worker._flow_add("dom", _domain_xml_with_vlan("52:54:00:00:20:05", "4095"))
     assert not worker.domains["dom"].running
     assert flows == []
+
+
+# ovs-ofctl meter-stats is colon-delimited on OVS 3.7.1; the parser splits on
+# "meter_id=", so it decodes nothing against a real bridge.
+_REAL_METER_STATS = (
+    "OFPST_METER reply (OF1.3) (xid=0x2):\n"
+    "meter:522 flow_count:1 packet_in_count:900 byte_in_count:100000 duration:5.0s bands:\n"
+    "0: packet_count:123 byte_count:9000\n"
+    "meter:524 flow_count:1 packet_in_count:50 byte_in_count:6000 duration:5.0s bands:\n"
+    "0: packet_count:7 byte_count:500\n"
+)
+
+
+def test_parse_meter_stats_real_ovs_format_decodes_nothing():
+    """Fed the real OVS 3.7.1 meter-stats text, the parser returns nothing: it
+    looks for "meter_id=" while OVS emits "meter:". A fix (split on "meter:")
+    turns this red on purpose — update it together with the fix."""
+    out = _worker_without_init()._parse_meter_stats(_REAL_METER_STATS, {})
+    assert out == [], (
+        "parser unexpectedly decoded real meter-stats — the format bug may be "
+        "fixed; update this test: " + repr(out)
+    )
+
+
+# The parser's own input contract; meter base is 100 + ofport * 10.
+_CODE_METER_STATS = (
+    "meter_id=520 packet_in_count=5 bands: 0: packet_count=1\n"  # 42 arp(+0)
+    "meter_id=522 packet_in_count=900 bands: 0: packet_count=123\n"  # 42 broadcast(+2)
+    "meter_id=523 packet_in_count=800 bands: 0: packet_count=45\n"  # 42 multicast(+3)
+    "meter_id=524 packet_in_count=50 bands: 0: packet_count=7\n"  # 42 unicast(+4)
+    "meter_id=525 packet_in_count=20 bands: 0: packet_count=3\n"  # 42 bpdu(+5)
+    "meter_id=172 packet_in_count=10 bands: 0: packet_count=200\n"  # 7 broadcast(+2)
+    "meter_id=50 packet_in_count=999 bands: 0: packet_count=999\n"  # <100 -> skip
+    "meter_id=526 packet_in_count=1 bands: 0: packet_count=1\n"  # idx 6 -> skip
+)
+
+
+def test_parse_meter_stats_meter_id_map_and_ofport_math():
+    """Locks the meter-id -> type map, the ofport formula ((id-100)//10), the
+    dropped/in counts, the top-3-by-total_dropped ordering and the port_map
+    enrichment. Feeds the parser's own "meter_id=" input so the decode logic is
+    pinned regardless of the real-format bug above."""
+    port_map = {
+        42: {
+            "domain": "d-a",
+            "mac": "52:54:00:00:10:02",
+            "port": "vnet42",
+            "interface_id": "if-a",
+        },
+        7: {
+            "domain": "d-b",
+            "mac": "52:54:00:00:10:07",
+            "port": "vnet7",
+            "network_id": "net-b",
+        },
+    }
+    out = _worker_without_init()._parse_meter_stats(_CODE_METER_STATS, port_map)
+
+    # sub-100 and out-of-range-type meters skipped -> only ofports 42 and 7
+    assert len(out) == 2, repr(out)
+    # ordered by total_dropped desc: ofport 7 (200) before ofport 42 (179)
+    assert out[0]["domain"] == "d-b"
+    assert out[0]["total_dropped"] == 200
+    assert out[0]["network"] == "net-b"  # network_id -> "network"
+    assert "interface" not in out[0]
+
+    a = out[1]
+    assert a["domain"] == "d-a"
+    assert a["interface"] == "if-a"  # interface_id -> "interface"
+    assert a["total_dropped"] == 1 + 123 + 45 + 7 + 3
+    m = a["meters"]
+    # the offsets a refactor would silently break
+    assert m["arp"]["in"] == 5  # +0
+    assert m["broadcast"]["dropped"] == 123  # +2
+    assert m["multicast"]["dropped"] == 45  # +3
+    assert m["unicast"]["dropped"] == 7  # +4  (mac_spoofing unicast catch-all)
+    assert m["bpdu"]["dropped"] == 3  # +5  (stp_bpdu tunnel)
+    assert "dhcp" not in m  # +1 not present in this fixture
+
+
+def test_parse_meter_stats_all_zero_dropped_returns_empty():
+    """Meters with zero dropped packets are not reported (only exceedances)."""
+    zero = (
+        "meter_id=522 packet_in_count=900 bands: 0: packet_count=0\n"
+        "meter_id=523 packet_in_count=800 bands: 0: packet_count=0\n"
+    )
+    assert _worker_without_init()._parse_meter_stats(zero, {}) == []
+
+
+_REAL_DUMP_FLOWS = (
+    "NXST_FLOW reply (xid=0x4):\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=11, n_bytes=1, priority=250,in_port=42,dl_dst=01:80:c2:00:00:00 actions=drop\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=22, n_bytes=1, priority=207,ip,in_port=42,nw_src=10.0.0.0/24 actions=drop\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=33, n_bytes=1, priority=197,in_port=42 actions=drop\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=44, n_bytes=1, priority=205,in_port=42,dl_dst=ff:ff:ff:ff:ff:ff actions=drop\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=55, n_bytes=1, priority=205,in_port=42,dl_dst=01:00:00:00:00:00/01:00:00:00:00:00 actions=drop\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=66, n_bytes=1, priority=205,ipv6,in_port=42 actions=drop\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=77, n_bytes=1, priority=203,in_port=42,dl_src=52:54:00:00:00:00/ff:ff:ff:00:00:00 actions=drop\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=0, n_bytes=0, priority=250,in_port=99,dl_dst=01:80:c2:00:00:00 actions=drop\n"
+)
+
+
+def test_parse_blocked_flows_categories_and_zero_skip():
+    """Each priority band lands in its category; a 52:54:00 impostor drop (203)
+    counts as ip_blocked; 207 and the 197 catch-all drop both fold into
+    'spoofing' for the same ofport; and an n_packets=0 line is ignored."""
+    port_map = {
+        42: {
+            "domain": "d-a",
+            "mac": "52:54:00:00:10:02",
+            "port": "vnet42",
+            "interface_id": "if-a",
+        }
+    }
+    out = _worker_without_init()._parse_blocked_flows(_REAL_DUMP_FLOWS, port_map)
+
+    assert out["bpdu"][0]["packets"] == 11
+    assert out["bpdu"][0]["interface"] == "if-a"
+    # 207 (22) + 197-drop (33) both -> spoofing, same ofport -> summed
+    assert out["spoofing"][0]["packets"] == 22 + 33
+    assert out["broadcast"][0]["packets"] == 44
+    assert out["multicast"][0]["packets"] == 55
+    assert out["ipv6"][0]["packets"] == 66
+    assert out["ip_blocked"][0]["packets"] == 77
+    # the n_packets=0 line on in_port=99 contributed nothing
+    assert all(e["packets"] > 0 for cat in out.values() for e in cat)
+    assert len(out["bpdu"]) == 1
+
+
+# Real `ovs-appctl rstp/show` output captured live on ovsbr0: a fixed-width
+# table that reports a blocked port as "Discarding", never legacy stp "Blocking".
+
+
+def test_parse_rstp_blocked_states_and_enrichment():
+    output = (
+        "---- ovsbr0 ----\n"
+        "Root ID:\n"
+        "  stp-priority    32768\n"
+        "  root-port       vnet99\n"
+        "  root-path-cost  2000\n"
+        "\n"
+        "Bridge ID:\n"
+        "  stp-priority    32768\n"
+        "  stp-system-id   d6:71:9b:50:a7:4a\n"
+        "\n"
+        "  Interface  Role       State      Cost     Pri.Nbr \n"
+        "  ---------- ---------- ---------- -------- -------\n"
+        "  vnet42     Alternate  Discarding 2000     128.2\n"
+        "  vnet7      Backup     Discarding 2000     128.3\n"
+        "  vnet99     Designated Forwarding 2000     128.1\n"
+    )
+    port_map = {
+        42: {
+            "domain": "d-a",
+            "mac": "52:54:00:00:10:02",
+            "port": "vnet42",
+            "interface_id": "if-a",
+        },
+        7: {
+            "domain": "d-b",
+            "mac": "52:54:00:00:10:07",
+            "port": "vnet7",
+            "network_id": "net-b",
+        },
+    }
+    out = _worker_without_init()._parse_rstp_blocked(output, port_map)
+
+    # Preamble, separator and the Forwarding line ignored; blocked ports in order.
+    assert [e["port"] for e in out] == ["vnet42", "vnet7"]
+    assert out[0]["state"] == "Discarding"
+    assert out[0]["domain"] == "d-a"
+    assert out[0]["interface"] == "if-a"
+    assert out[1]["state"] == "Discarding"
+    assert out[1]["network"] == "net-b"
+
+
+def test_build_port_map_only_running_with_ofport():
+    import threading
+
+    worker = _worker_without_init()
+    worker.lock = threading.Lock()
+    worker.domains = {}
+
+    running = ovs_worker.DomainState()
+    running.running = True
+    running.ports = [
+        {
+            "port": "vnet42",
+            "mac": "52:54:00:00:10:02",
+            "ofport": 42,
+            "interface_id": "if-a",
+            "network_id": None,
+        },
+        {"port": "vnetX", "mac": "52:54:00:00:10:03", "ofport": None},  # no ofport
+    ]
+    worker.domains["d-a"] = running
+
+    stopped = ovs_worker.DomainState()
+    stopped.running = False
+    stopped.ports = [{"port": "vnetZ", "mac": "x", "ofport": 9}]
+    worker.domains["d-b"] = stopped
+
+    pm = worker._build_port_map()
+
+    assert set(pm) == {42}  # only running + real ofport
+    assert pm[42]["domain"] == "d-a"
+    assert pm[42]["port"] == "vnet42"
+    assert pm[42]["interface_id"] == "if-a"
+    assert 9 not in pm  # stopped domain excluded
+
+
+# Disabling RSTP on a non-lab port would drop it from ovsbr0's spanning tree.
+
+
+def test_flow_add_non_lab_ports_never_disable_rstp(monkeypatch):
+    mac = "52:54:00:00:10:02"
+    cases = [
+        _domain_xml_with_vlan(mac, "1002"),  # strict
+        _domain_xml_with_vlan(mac, "1002", _lab_attrs(mac_spoofing="true")),  # spoof
+        _domain_xml_with_vlan(mac, "4095", _all_lab_attrs("true")),  # infra
+        f"""<domain>
+  <metadata>
+    <isard:isard xmlns:isard="http://isardvdi.com">
+      <isard:mac2network>
+        <isard:mapping mac="{mac}" kind="user_network"
+                       network_id="net-x" metadata_id="42"/>
+      </isard:mac2network>
+    </isard:isard>
+  </metadata>
+  <devices>
+    <interface type="ethernet"><mac address="{mac}"/>
+      <target dev="vnet42"/><model type="virtio"/></interface>
+  </devices>
+</domain>""",
+    ]
+    for xml in cases:
+        flows, meters = [], []
+        worker = _worker_ready_for_flow_add(monkeypatch, flows, meters)
+        worker._flow_add("dom", xml)
+        assert (
+            worker._rstp_calls == []
+        ), "non-lab port must never disable RSTP: " + repr(worker._rstp_calls)
+
+
+def test_flow_add_every_port_drops_stp_bpdu_mac(monkeypatch):
+    """Every port kind installs the priority=250 STP-BPDU (01:80:c2:00:00:00)
+    ingress drop. On a lab-STP port the priority=251 tunnel wins, but the 250
+    drop must still be emitted for the standard-BPDU case."""
+    mac = "52:54:00:00:10:02"
+    cases = [
+        ("strict", _domain_xml_with_vlan(mac, "1002")),
+        ("spoof", _domain_xml_with_vlan(mac, "1002", _lab_attrs(mac_spoofing="true"))),
+        ("stp", _domain_xml_with_vlan(mac, "1002", _lab_attrs(stp_bpdu="true"))),
+        ("vlan4095", _domain_xml_with_vlan(mac, "4095")),
+        (
+            "user_network",
+            f"""<domain>
+  <metadata>
+    <isard:isard xmlns:isard="http://isardvdi.com">
+      <isard:mac2network>
+        <isard:mapping mac="{mac}" kind="user_network"
+                       network_id="net-x" metadata_id="42"/>
+      </isard:mac2network>
+    </isard:isard>
+  </metadata>
+  <devices>
+    <interface type="ethernet"><mac address="{mac}"/>
+      <target dev="vnet42"/><model type="virtio"/></interface>
+  </devices>
+</domain>""",
+        ),
+    ]
+    for label, xml in cases:
+        flows, meters = [], []
+        worker = _worker_ready_for_flow_add(monkeypatch, flows, meters)
+        worker._flow_add("dom-" + label, xml)
+        assert any(
+            "priority=250" in f
+            and "dl_dst=01:80:c2:00:00:00" in f
+            and "actions=drop" in f
+            for f in flows
+        ), f"missing priority=250 STP-BPDU drop for {label}: " + repr(flows)
+
+
+def test_flow_add_vlan4095_blocks_infra_ip_spoofing(monkeypatch):
+    """VLAN 4095 must drop guests forging an infrastructure source IP/ARP
+    (priority=207 arp_spa/nw_src == guests_infra_cidr)."""
+    flows, meters = [], []
+    worker = _worker_ready_for_flow_add(monkeypatch, flows, meters)
+    cidr = worker.guests_infra_cidr
+    worker._flow_add("dom", _domain_xml_with_vlan("52:54:00:00:40:95", "4095"))
+    assert any(
+        "priority=207" in f
+        and "arp," in f
+        and f"arp_spa={cidr}" in f
+        and "actions=drop" in f
+        for f in flows
+    ), "missing priority=207 ARP anti-spoof: " + repr(flows)
+    assert any(
+        "priority=207" in f
+        and "ip," in f
+        and f"nw_src={cidr}" in f
+        and "actions=drop" in f
+        for f in flows
+    ), "missing priority=207 IP anti-spoof: " + repr(flows)
+
+
+def test_flow_add_vlan4095_delivers_from_geneve(monkeypatch):
+    """VLAN 4095 installs the priority=221 from-geneve delivery to the guest,
+    scoped to the geneve in_port, stripping the VLAN tag."""
+    flows, meters = [], []
+    worker = _worker_ready_for_flow_add(monkeypatch, flows, meters)
+    mac = "52:54:00:00:40:95"
+    worker._flow_add("dom", _domain_xml_with_vlan(mac, "4095"))
+    assert any(
+        f"priority=221,in_port={worker.geneve_port}" in f
+        and f"dl_dst={mac}" in f
+        and "dl_vlan=4095" in f
+        and "strip_vlan" in f
+        and f"output:{_OFPORT}" in f
+        for f in flows
+    ), "missing priority=221 from-geneve delivery: " + repr(flows)
+
+
+def test_create_meters_batch_deletes_then_adds():
+    worker = _worker_without_init()
+    calls = []
+    worker._ofctl = lambda *a: (calls.append(a), True)[1]
+
+    created = worker._create_meters_batch([(522, 1000, 2000), (524, 10000, 20000)])
+
+    assert created == [522, 524]
+    del522 = ("-O", "OpenFlow13", "del-meter", "ovsbr0", "meter=522")
+    add522 = (
+        "-O",
+        "OpenFlow13",
+        "add-meter",
+        "ovsbr0",
+        "meter=522,pktps,burst,bands=type=drop,rate=1000,burst_size=2000",
+    )
+    add524 = (
+        "-O",
+        "OpenFlow13",
+        "add-meter",
+        "ovsbr0",
+        "meter=524,pktps,burst,bands=type=drop,rate=10000,burst_size=20000",
+    )
+    assert del522 in calls
+    assert add522 in calls
+    assert add524 in calls
+    # every id is deleted before it is (re)added (idempotent replace)
+    assert calls.index(del522) < calls.index(add522)
