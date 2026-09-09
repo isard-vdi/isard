@@ -1348,8 +1348,8 @@ def test_a_domain_whose_ports_all_failed_is_not_marked_running(monkeypatch):
     assert flows == []
 
 
-# ovs-ofctl meter-stats is colon-delimited on OVS 3.7.1; the parser splits on
-# "meter_id=", so it decodes nothing against a real bridge.
+# ovs-ofctl -O OpenFlow13 meter-stats: colon-delimited on OVS 3.7.1 and 4.0.0,
+# band on its own line; the only producer of meter stats.
 _REAL_METER_STATS = (
     "OFPST_METER reply (OF1.3) (xid=0x2):\n"
     "meter:522 flow_count:1 packet_in_count:900 byte_in_count:100000 duration:5.0s bands:\n"
@@ -1359,35 +1359,45 @@ _REAL_METER_STATS = (
 )
 
 
-def test_parse_meter_stats_real_ovs_format_decodes_nothing():
-    """Fed the real OVS 3.7.1 meter-stats text, the parser returns nothing: it
-    looks for "meter_id=" while OVS emits "meter:". A fix (split on "meter:")
-    turns this red on purpose — update it together with the fix."""
+def test_parse_meter_stats_decodes_real_ovs_format():
+    """The real colon-delimited meter-stats text decodes: both meters map to
+    ofport 42 ((id-100)//10), the +2/+4 type offsets, and the in/dropped counts
+    read from the own-line band. Was the tripwire that pinned the format bug."""
     out = _worker_without_init()._parse_meter_stats(_REAL_METER_STATS, {})
-    assert out == [], (
-        "parser unexpectedly decoded real meter-stats — the format bug may be "
-        "fixed; update this test: " + repr(out)
-    )
+    assert len(out) == 1, repr(out)
+    entry = out[0]
+    assert entry["port"] == "port42"
+    assert entry["total_dropped"] == 123 + 7
+    assert entry["meters"]["broadcast"] == {"in": 900, "dropped": 123}  # +2
+    assert entry["meters"]["unicast"] == {"in": 50, "dropped": 7}  # +4
 
 
-# The parser's own input contract; meter base is 100 + ofport * 10.
-_CODE_METER_STATS = (
-    "meter_id=520 packet_in_count=5 bands: 0: packet_count=1\n"  # 42 arp(+0)
-    "meter_id=522 packet_in_count=900 bands: 0: packet_count=123\n"  # 42 broadcast(+2)
-    "meter_id=523 packet_in_count=800 bands: 0: packet_count=45\n"  # 42 multicast(+3)
-    "meter_id=524 packet_in_count=50 bands: 0: packet_count=7\n"  # 42 unicast(+4)
-    "meter_id=525 packet_in_count=20 bands: 0: packet_count=3\n"  # 42 bpdu(+5)
-    "meter_id=172 packet_in_count=10 bands: 0: packet_count=200\n"  # 7 broadcast(+2)
-    "meter_id=50 packet_in_count=999 bands: 0: packet_count=999\n"  # <100 -> skip
-    "meter_id=526 packet_in_count=1 bands: 0: packet_count=1\n"  # idx 6 -> skip
+# Every meter-type offset, plus a sub-100 and an out-of-range-type meter that
+# must be skipped. Real colon format, band on its own line; base = 100 + ofport*10.
+_METER_STATS_ALL_TYPES = (
+    "meter:520 flow_count:1 packet_in_count:5 byte_in_count:1 duration:5.0s bands:\n"
+    "0: packet_count:1 byte_count:1\n"  # ofport 42 arp(+0)
+    "meter:522 flow_count:1 packet_in_count:900 byte_in_count:1 duration:5.0s bands:\n"
+    "0: packet_count:123 byte_count:1\n"  # ofport 42 broadcast(+2)
+    "meter:523 flow_count:1 packet_in_count:800 byte_in_count:1 duration:5.0s bands:\n"
+    "0: packet_count:45 byte_count:1\n"  # ofport 42 multicast(+3)
+    "meter:524 flow_count:1 packet_in_count:50 byte_in_count:1 duration:5.0s bands:\n"
+    "0: packet_count:7 byte_count:1\n"  # ofport 42 unicast(+4)
+    "meter:525 flow_count:1 packet_in_count:20 byte_in_count:1 duration:5.0s bands:\n"
+    "0: packet_count:3 byte_count:1\n"  # ofport 42 bpdu(+5)
+    "meter:172 flow_count:1 packet_in_count:10 byte_in_count:1 duration:5.0s bands:\n"
+    "0: packet_count:200 byte_count:1\n"  # ofport 7 broadcast(+2)
+    "meter:50 flow_count:1 packet_in_count:999 byte_in_count:1 duration:5.0s bands:\n"
+    "0: packet_count:999 byte_count:1\n"  # <100 -> skip
+    "meter:528 flow_count:1 packet_in_count:1 byte_in_count:1 duration:5.0s bands:\n"
+    "0: packet_count:1 byte_count:1\n"  # idx 8 -> skip
 )
 
 
 def test_parse_meter_stats_meter_id_map_and_ofport_math():
     """Locks the meter-id -> type map, the ofport formula ((id-100)//10), the
     dropped/in counts, the top-3-by-total_dropped ordering and the port_map
-    enrichment. Feeds the parser's own "meter_id=" input so the decode logic is
-    pinned regardless of the real-format bug above."""
+    enrichment, over the real colon format."""
     port_map = {
         42: {
             "domain": "d-a",
@@ -1402,7 +1412,7 @@ def test_parse_meter_stats_meter_id_map_and_ofport_math():
             "network_id": "net-b",
         },
     }
-    out = _worker_without_init()._parse_meter_stats(_CODE_METER_STATS, port_map)
+    out = _worker_without_init()._parse_meter_stats(_METER_STATS_ALL_TYPES, port_map)
 
     # sub-100 and out-of-range-type meters skipped -> only ofports 42 and 7
     assert len(out) == 2, repr(out)
@@ -1429,8 +1439,10 @@ def test_parse_meter_stats_meter_id_map_and_ofport_math():
 def test_parse_meter_stats_all_zero_dropped_returns_empty():
     """Meters with zero dropped packets are not reported (only exceedances)."""
     zero = (
-        "meter_id=522 packet_in_count=900 bands: 0: packet_count=0\n"
-        "meter_id=523 packet_in_count=800 bands: 0: packet_count=0\n"
+        "meter:522 flow_count:1 packet_in_count:900 byte_in_count:1 duration:5.0s bands:\n"
+        "0: packet_count:0 byte_count:0\n"
+        "meter:523 flow_count:1 packet_in_count:800 byte_in_count:1 duration:5.0s bands:\n"
+        "0: packet_count:0 byte_count:0\n"
     )
     assert _worker_without_init()._parse_meter_stats(zero, {}) == []
 
@@ -1449,9 +1461,9 @@ _REAL_DUMP_FLOWS = (
 
 
 def test_parse_blocked_flows_categories_and_zero_skip():
-    """Each priority band lands in its category; a 52:54:00 impostor drop (203)
-    counts as ip_blocked; 207 and the 197 catch-all drop both fold into
-    'spoofing' for the same ofport; and an n_packets=0 line is ignored."""
+    """Each priority band lands in its category; the 52:54:00 impostor drop
+    (203) folds into 'spoofing' with 207 and the 197 catch-all for the same
+    ofport; and an n_packets=0 line is ignored."""
     port_map = {
         42: {
             "domain": "d-a",
@@ -1464,15 +1476,36 @@ def test_parse_blocked_flows_categories_and_zero_skip():
 
     assert out["bpdu"][0]["packets"] == 11
     assert out["bpdu"][0]["interface"] == "if-a"
-    # 207 (22) + 197-drop (33) both -> spoofing, same ofport -> summed
-    assert out["spoofing"][0]["packets"] == 22 + 33
+    # 207 (22) + 197-drop (33) + 203 KVM-OUI impostor drop (77) -> spoofing
+    assert out["spoofing"][0]["packets"] == 22 + 33 + 77
     assert out["broadcast"][0]["packets"] == 44
     assert out["multicast"][0]["packets"] == 55
     assert out["ipv6"][0]["packets"] == 66
-    assert out["ip_blocked"][0]["packets"] == 77
+    assert "ip_blocked" not in out
     # the n_packets=0 line on in_port=99 contributed nothing
     assert all(e["packets"] > 0 for cat in out.values() for e in cat)
     assert len(out["bpdu"]) == 1
+
+
+# priority=205 is a real multicast DROP only on VLAN 4095; in mac_spoofing mode
+# the same priority is an own-MAC multicast ALLOW (meter + NORMAL + IN_PORT).
+_DUMP_FLOWS_205_MCAST_ALLOW_VS_DROP = (
+    "NXST_FLOW reply (xid=0x4):\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=10, n_bytes=1, priority=205,in_port=42,dl_dst=01:00:00:00:00:00/01:00:00:00:00:00 actions=drop\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=999, n_bytes=1, priority=205,in_port=43,dl_src=52:54:00:00:10:03,dl_dst=01:00:00:00:00:00/01:00:00:00:00:00 actions=meter:533,NORMAL,IN_PORT\n"
+)
+
+
+def test_parse_blocked_flows_metered_multicast_allow_not_counted():
+    """The mac_spoofing own-MAC multicast at priority=205 is metered+NORMAL, an
+    ALLOW: however busy it must not be reported as 'blocked'. Only the VLAN-4095
+    priority=205 drop counts."""
+    out = _worker_without_init()._parse_blocked_flows(
+        _DUMP_FLOWS_205_MCAST_ALLOW_VS_DROP, {}
+    )
+    ports = {e["port"] for e in out["multicast"]}
+    assert ports == {"port42"}, repr(out["multicast"])
+    assert out["multicast"][0]["packets"] == 10
 
 
 # Real `ovs-appctl rstp/show` output captured live on ovsbr0: a fixed-width

@@ -1062,23 +1062,13 @@ class OvsWorker:
         return port_map
 
     def _parse_blocked_flows(self, output: str, port_map: dict) -> dict:
-        """Parse flow stats for blocked traffic by category
-
-        Categories tracked:
-        - bpdu: priority=250 (STP manipulation attempts)
-        - spoofing: priority=207 (IP spoofing) + priority=197 (MAC spoofing)
-        - broadcast: priority=205 with dl_dst=ff:ff:ff:ff:ff:ff
-        - multicast: priority=205 with dl_dst=01:00:00:00:00:00
-        - ipv6: priority=205 with ipv6
-        - ip_blocked: priority=203 (unauthorized IP traffic)
-        """
+        """Dropped traffic by category from dump-flows; a metered NORMAL at the same priority is an allow."""
         stats = {
             "bpdu": {},
             "spoofing": {},
             "broadcast": {},
             "multicast": {},
             "ipv6": {},
-            "ip_blocked": {},
         }
 
         for line in output.splitlines():
@@ -1089,7 +1079,7 @@ class OvsWorker:
 
             ofport = int(m_port.group(1))
             pkts = int(m_pkts.group(1))
-            if pkts == 0:
+            if pkts == 0 or "actions=drop" not in line:
                 continue
 
             if "priority=250" in line and "01:80:c2:00:00:00" in line:
@@ -1108,8 +1098,8 @@ class OvsWorker:
                 elif "ipv6" in line:
                     stats["ipv6"][ofport] = stats["ipv6"].get(ofport, 0) + pkts
             elif "priority=203" in line:
-                stats["ip_blocked"][ofport] = stats["ip_blocked"].get(ofport, 0) + pkts
-            elif "priority=197" in line and "actions=drop" in line:
+                stats["spoofing"][ofport] = stats["spoofing"].get(ofport, 0) + pkts
+            elif "priority=197" in line:
                 stats["spoofing"][ofport] = stats["spoofing"].get(ofport, 0) + pkts
 
         def top3_with_info(port_stats):
@@ -1144,7 +1134,7 @@ class OvsWorker:
         """
         stats_by_port = {}
 
-        for block in output.split("meter_id=")[1:]:
+        for block in output.split("meter:")[1:]:
             m = re.match(r"(\d+)", block)
             if not m:
                 continue
@@ -1171,8 +1161,8 @@ class OvsWorker:
             if ofport not in stats_by_port:
                 stats_by_port[ofport] = {}
 
-            m_in = re.search(r"packet_in_count=(\d+)", block)
-            m_drop = re.search(r"0: packet_count=(\d+)", block)
+            m_in = re.search(r"packet_in_count:(\d+)", block)
+            m_drop = re.search(r"0: packet_count:(\d+)", block)
 
             stats_by_port[ofport][meter_type] = {
                 "in": int(m_in.group(1)) if m_in else 0,
