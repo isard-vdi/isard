@@ -365,6 +365,31 @@ unit-test-vmalert:
     - '[ "$runtime" = "$tool" ] || { echo "FAIL: vmalert-tool $tool != runtime vmalert $runtime (docker-compose-parts/monitor.yml) — bump this job image and monitor.yml together"; exit 1; }'
     - /vmalert-tool-prod unittest --files "docker/vmalert/rules/*.test.yml"
 
+.ovs-behaviour-job:
+  # ovs-vswitchd on a dummy datapath: no kernel module, no privileges, no NIC.
+  # Both OVS lines, because what differs between them is what these assert.
+  stage: unit-test
+  needs: []
+  before_script:
+    - apk add --no-cache openvswitch python3 py3-pytest make
+  script:
+    - make ci-test-ovs-behaviour
+  artifacts:
+    when: always
+    reports:
+      junit: testing/ovs/report.xml
+
+unit-test-ovs-behaviour-3.7:
+  extends: .ovs-behaviour-job
+  image: alpine:3.24
+
+unit-test-ovs-behaviour-4.0:
+  # alpine:edge moves under us; a break here is news about the next OVS, not
+  # about this commit, so it must not block a merge.
+  extends: .ovs-behaviour-job
+  image: alpine:edge
+  allow_failure: true
+
 unit-test-sparsify:
   stage: unit-test
   needs: []
