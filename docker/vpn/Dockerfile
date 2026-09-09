@@ -65,7 +65,11 @@ RUN apk add --no-cache \
     conntrack-tools dnsmasq guacamole-server@community \
     guacamole-server-dev@community guacamole-server-rdp@community \
     iptables libffi openssl \
-    openvswitch wireguard-tools
+    openvswitch@community=~4.0 wireguard-tools
+
+# apk silently falls back to stable's OVS when the tagged repository lacks 4.0.
+RUN ovs-vsctl --version | head -1 | grep -qE ' 4\.0\.' \
+    || { echo "FATAL: openvswitch is not 4.0.x -- edge moved, revisit the pin" >&2; exit 1; }
 
 RUN apk info -v | grep -qx 'guacamole-server-rdp-1\.6\.0-r[0-9]*' \
     || { echo "guacamole-server-rdp is no longer 1.6.0: re-check guacd-patches/" >&2; exit 1; }
