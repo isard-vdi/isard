@@ -81,7 +81,7 @@ $OVSDB_CMD >/tmp/ovsdb-server.out 2>&1
 echo "$(date '+%Y-%m-%d %H:%M:%S') [SECURITY] ovsdb-server started with restricted access"
 
 ovs-vswitchd --detach --verbose --pidfile >/tmp/ovs-vswitchd.out 2>&1
-ovs-vsctl add-br ovsbr0
+ovs-vsctl --may-exist add-br ovsbr0
 # ============================================================================
 # PERFORMANCE: OVS Datapath Tuning
 # ============================================================================
@@ -147,7 +147,7 @@ if [ "$vpn_tunneling_mode" = "geneve" ]; then
     echo "Configuring OVS for plain Geneve tunneling"
     # Never abort here: the rest of the OVS setup below must run even without a tunnel.
     GENEVE_PORT=""
-    if _out=$(/src/ovs/geneve-tunnel.sh ensure "${GENEVE_RESOLVE_WAIT:-60}"); then
+    if _out=$("$(dirname "$0")/geneve-tunnel.sh" ensure "${GENEVE_RESOLVE_WAIT:-60}"); then
         GENEVE_PORT=$(echo "$_out" | sed -n 's/^GENEVE_PORT=//p')
         echo "Waiting for GENEVE tunnel BFD..."
         for i in $(seq 1 40); do
@@ -162,7 +162,7 @@ if [ "$vpn_tunneling_mode" = "geneve" ]; then
     fi
 else
     echo "Configuring OVS for WireGuard + Geneve tunneling"
-    ovs-vsctl add-port ovsbr0 $DOMAIN -- set interface $DOMAIN type=geneve options:remote_ip=$WG_HYPERS_GW
+    ovs-vsctl --may-exist add-port ovsbr0 $DOMAIN -- set interface $DOMAIN type=geneve options:remote_ip=$WG_HYPERS_GW
     echo "$(date '+%Y-%m-%d %H:%M:%S') [OVS] Geneve tunnel to VPN gateway $WG_HYPERS_GW (from WG_HYPERS_NET)"
     # No BFD in wireguard+geneve mode. WireGuard's own 25 s persistent-
     # keepalive is the tunnel liveness signal (vpn.tunnel_status is derived
@@ -192,7 +192,8 @@ then
     echo "No vlan interface set in isardvdi.cfg";
 else
     echo "Setting vlan interface: '$HYPERVISOR_HOST_TRUNK_INTERFACE'";
-    ovs-vsctl add-port ovsbr0 $HYPERVISOR_HOST_TRUNK_INTERFACE
+    ovs-vsctl --may-exist add-port ovsbr0 $HYPERVISOR_HOST_TRUNK_INTERFACE \
+        || echo "$(date '+%Y-%m-%d %H:%M:%S') [ERROR] Could not add trunk interface $HYPERVISOR_HOST_TRUNK_INTERFACE to ovsbr0"
 fi
 
 ovs-vsctl show
