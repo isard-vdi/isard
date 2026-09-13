@@ -13,9 +13,9 @@ let the create/update contract drift unnoticed.
 from datetime import datetime, timezone
 
 import pytest
+from rethinkdb_mock import MockThink
 from tests.routes.factories import make_config, make_user
 from tests.routes.helpers import MockJWT
-from rethinkdb_mock import MockThink
 
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
