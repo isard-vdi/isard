@@ -65,6 +65,20 @@ _DELETING_STATUSES = frozenset(
 )
 
 
+# a desktop still being created or started is the one a second request gets too
+_ON_ITS_WAY_TO_STARTED = (
+    "Creating",
+    "CreatingAndStarting",
+    "CreatingDisk",
+    "CreatingDiskFromScratch",
+    "CreatingDomain",
+    "StartingDomainDisposable",
+    "Starting",
+    "StartingPaused",
+    "Started",
+)
+
+
 class DesktopsNonpersistentProcessed(RethinkSharedConnection):
     _rdb_table = "domains"
 
@@ -164,7 +178,7 @@ class DesktopsNonpersistentProcessed(RethinkSharedConnection):
         desktops = cls.user_template_desktops(user_id, template_id)
         if len(desktops) == 1:
             desktop = desktops[0]
-            if desktop["status"] == "Started":
+            if desktop["status"] in _ON_ITS_WAY_TO_STARTED:
                 return desktop["id"]
             HypervisorsProcessed.check_virt_storage_pool_availability(desktop["id"])
             if ((desktop.get("create_dict") or {}).get("reservables") or {}).get(
