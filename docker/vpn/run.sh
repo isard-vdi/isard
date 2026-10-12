@@ -73,4 +73,5 @@ cd /
 done) &
 
 echo "$(date): INFO: Starting vpn server"
+# No exec: as PID 1 the admin would ignore the SIGTERM above and the container would never restart.
 isardvdi-vpn-admin
