@@ -251,7 +251,7 @@ def _worker_ready_for_flow_add(monkeypatch, captured_flows, captured_meters):
         ("del-flows", tuple(matches))
     )
 
-    def fake_create_meters_batch(specs):
+    def fake_create_meters_batch(specs, in_place=False):
         captured_meters.extend(specs)
         return list(specs)
 
@@ -1110,7 +1110,7 @@ def test_flow_add_reads_the_geneve_ofport_again(monkeypatch):
     monkeypatch.setattr(ovs_worker.subprocess, "run", geneve_moved)
     worker._flow_add("dom", _domain_xml_with_vlan("52:54:00:00:20:02", "4095"))
 
-    delivery = [f for f in flows if f.startswith("priority=221")]
+    delivery = [f for f in flows if "priority=221," in f]
     assert delivery and all("in_port=3," in f for f in delivery), delivery
 
 
@@ -1143,6 +1143,200 @@ def test_an_add_port_timeout_is_a_failed_port_not_a_crash(monkeypatch):
 
     monkeypatch.setattr(ovs_worker.subprocess, "run", hung)
     assert worker._add_port_to_ovs("vnet1", vlan_tag=4095) is False
+
+
+def _resyncing_worker(monkeypatch, tmp_path, flows, meters):
+    worker = _queueing_worker(monkeypatch, tmp_path, flows, meters)
+    worker.last_stats_time = 0
+    worker.stats_interval = 3600
+    for n in (1, 2):
+        worker._flow_add(
+            f"dom{n}", _domain_xml_with_vlan(f"52:54:00:00:30:0{n}", "4095")
+        )
+    worker._start_processor_thread()
+    return worker
+
+
+def _record_virsh(monkeypatch, virsh, add_flows_fails=False):
+    fake = ovs_worker.subprocess.run
+
+    def run(cmd, **kwargs):
+        if cmd[0] == "virsh":
+            virsh.append(cmd[1:])
+            return _cp()
+        if add_flows_fails and "add-flows" in cmd:
+            raise ovs_worker.subprocess.CalledProcessError(1, cmd)
+        return fake(cmd, **kwargs)
+
+    monkeypatch.setattr(ovs_worker.subprocess, "run", run)
+    monkeypatch.setattr(ovs_worker.time, "sleep", lambda s: None)
+
+
+def test_a_resync_reapplies_every_running_domain_and_renews_dhcp(monkeypatch, tmp_path):
+    flows, meters = [], []
+    worker = _resyncing_worker(monkeypatch, tmp_path, flows, meters)
+    installed = list(flows)
+    flows.clear()
+    virsh = []
+    _record_virsh(monkeypatch, virsh)
+
+    reply = worker._handle_event({"domain": "*", "status": "resync", "bounce": True})
+
+    assert reply == {"ok": True, "domains": 2, "failed": []}
+    assert sorted(flows) == sorted(installed)
+    assert all(worker.domains[d].running for d in ("dom1", "dom2"))
+    assert "*" not in worker.domains
+    assert virsh == [
+        ["domif-setlink", "dom1", "vnet42", "down"],
+        ["domif-setlink", "dom2", "vnet42", "down"],
+        ["domif-setlink", "dom1", "vnet42", "up"],
+        ["domif-setlink", "dom2", "vnet42", "up"],
+    ]
+
+
+def test_a_resync_that_cannot_reapply_a_live_desktop_reports_failure(
+    monkeypatch, tmp_path
+):
+    flows, meters = [], []
+    worker = _resyncing_worker(monkeypatch, tmp_path, flows, meters)
+    worker._get_port_ofport = lambda port, retries=3: _OFPORT
+    virsh = []
+    _record_virsh(monkeypatch, virsh, add_flows_fails=True)
+
+    reply = worker._handle_event({"domain": "*", "status": "resync", "bounce": True})
+
+    assert reply["ok"] is False
+    assert sorted(reply["failed"]) == ["dom1", "dom2"]
+    assert virsh == []
+
+
+def test_a_resync_drops_a_desktop_whose_ports_are_gone(monkeypatch, tmp_path):
+    flows, meters = [], []
+    worker = _resyncing_worker(monkeypatch, tmp_path, flows, meters)
+    worker._add_port_to_ovs = lambda *a, **k: False
+    worker._get_port_ofport = lambda port, retries=3: None
+    _record_virsh(monkeypatch, [])
+
+    reply = worker._handle_event({"domain": "*", "status": "resync", "bounce": False})
+
+    assert reply == {"ok": True, "domains": 2, "failed": []}
+    assert "dom1" not in worker.domains and "dom2" not in worker.domains
+
+
+def _recording_run(monkeypatch, worker, bundle_fails=False):
+    """Record every command; the bundle input lines go to worker.bundles."""
+    worker.commands, worker.bundles = [], []
+    fake = ovs_worker.subprocess.run
+
+    def run(cmd, **kwargs):
+        worker.commands.append(list(cmd))
+        if "--bundle" in cmd:
+            worker.bundles.append(kwargs["input"].decode().splitlines())
+            if bundle_fails:
+                raise ovs_worker.subprocess.CalledProcessError(
+                    1, cmd, stderr=b"refused"
+                )
+        return fake(cmd, **kwargs)
+
+    monkeypatch.setattr(ovs_worker.subprocess, "run", run)
+
+
+def test_a_reconnect_replaces_the_flows_in_one_bundle_without_a_window(
+    monkeypatch, tmp_path
+):
+    flows, meters = [], []
+    worker = _queueing_worker(monkeypatch, tmp_path, flows, meters)
+    xml = _domain_xml_with_vlan("52:54:00:00:40:01", "4095")
+    worker._flow_add("dom", xml)
+    worker._ofctl_calls.clear()
+    _recording_run(monkeypatch, worker)
+
+    worker._handle_event({"domain": "dom", "status": "reconnect", "xml": xml})
+    _drain(worker)
+
+    cookie = f"cookie={ovs_worker.domain_cookie('dom'):#x}"
+    assert len(worker.bundles) == 1
+    bundle = worker.bundles[0]
+    assert bundle[0] == f"delete {cookie}/-1"
+    assert bundle[1:] and all(line.startswith(f"add {cookie},") for line in bundle[1:])
+    assert any("priority=197" in line and "actions=drop" in line for line in bundle)
+    removals = [
+        c
+        for c in worker._ofctl_calls
+        if c and c[0] in ("del-flows",) or "del-meter" in c
+    ]
+    assert removals == [], removals
+
+
+def test_an_unknown_geneve_port_installs_no_delivery_flow(monkeypatch):
+    flows, meters = [], []
+    worker = _worker_ready_for_flow_add(monkeypatch, flows, meters)
+    worker.geneve_port = None
+    added = []
+    worker._add_port_to_ovs = lambda *a, **k: added.append(a) or True
+    fake = ovs_worker.subprocess.run
+
+    def geneve_gone(cmd, **kwargs):
+        if cmd[:3] == ["ovs-vsctl", "get", "Interface"]:
+            return _cp(stdout="-1\n")
+        return fake(cmd, **kwargs)
+
+    monkeypatch.setattr(ovs_worker.subprocess, "run", geneve_gone)
+    assert (
+        worker._flow_add("dom", _domain_xml_with_vlan("52:54:00:00:40:02", "4095"))
+        is False
+    )
+    assert flows == [] and added == []
+    assert not worker.domains["dom"].running
+
+
+def test_an_add_port_timeout_takes_the_half_added_port_out(monkeypatch):
+    worker = _worker_without_init()
+    calls = []
+
+    def hung(cmd, **kwargs):
+        calls.append(cmd)
+        if "add-port" in cmd:
+            raise ovs_worker.subprocess.TimeoutExpired(cmd, 5)
+        return _cp(returncode=1 if "port-to-br" in cmd else 0)
+
+    monkeypatch.setattr(ovs_worker.subprocess, "run", hung)
+    assert worker._add_port_to_ovs("vnet1", vlan_tag=4095) is False
+    assert [
+        "ovs-vsctl",
+        "--no-wait",
+        "--if-exists",
+        "del-port",
+        "ovsbr0",
+        "vnet1",
+    ] in calls
+
+
+def test_a_refused_reapply_keeps_the_previous_flows(monkeypatch, tmp_path):
+    flows, meters = [], []
+    worker = _queueing_worker(monkeypatch, tmp_path, flows, meters)
+    xml = _domain_xml_with_vlan("52:54:00:00:40:03", "4095")
+    worker._flow_add("dom", xml)
+    before = list(worker.domains["dom"].flows)
+    _recording_run(monkeypatch, worker, bundle_fails=True)
+
+    assert worker._flow_reconnect("dom", xml) is False
+    state = worker.domains["dom"]
+    assert state.running and state.degraded and state.flows == before
+    assert worker.deleted_ports == []
+
+
+def test_a_refused_first_apply_leaves_no_port_behind(monkeypatch, tmp_path):
+    flows, meters = [], []
+    worker = _queueing_worker(monkeypatch, tmp_path, flows, meters)
+    _recording_run(monkeypatch, worker, bundle_fails=True)
+
+    assert (
+        worker._flow_add("dom", _domain_xml_with_vlan("52:54:00:00:40:04", "4095"))
+        is False
+    )
+    assert not worker.domains["dom"].running
+    assert [p["port"] for p in worker.deleted_ports] == ["vnet42"]
 
 
 def test_a_domain_whose_ports_all_failed_is_not_marked_running(monkeypatch):

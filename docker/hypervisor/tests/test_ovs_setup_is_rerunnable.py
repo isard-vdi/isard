@@ -85,6 +85,7 @@ def ovs_env(tmp_path):
         "DOMAIN": "hyper-1",
         "DOCKER_NET": "172.31.255",
         "HYPERVISOR_HOST_TRUNK_INTERFACE": "vlans",
+        "OVS_FLOWS_DIR": str(state),
     }
     return {"env": env, "state": state}
 
@@ -121,6 +122,30 @@ def test_the_second_run_adds_no_port_without_may_exist(ovs_env, mode):
 def test_every_port_is_still_added_on_a_first_run(ovs_env, mode):
     _run(ovs_env, mode)
     assert _add_port_calls(ovs_env), "the script added no port at all"
+
+
+@pytest.mark.parametrize("mode", ["geneve", "wireguard"])
+def test_the_bridge_is_secure_and_drops_by_default(ovs_env, mode):
+    """A restarted ovs-vswitchd, or a port without its flows, must drop instead of switching."""
+    _run(ovs_env, mode)
+    calls = (ovs_env["state"] / "calls").read_text().splitlines()
+    assert "ovs-vsctl set-fail-mode ovsbr0 secure" in calls
+    drop = calls.index("ovs-ofctl add-flow ovsbr0 priority=0,actions=drop")
+    bundle = [i for i, c in enumerate(calls) if "--bundle add-flows ovsbr0" in c]
+    assert bundle and drop < bundle[0]
+    assert not [c for c in calls if "priority=0,actions=NORMAL" in c]
+
+
+def test_the_bridge_stays_closed_when_its_flows_cannot_be_applied(ovs_env):
+    _write(
+        Path(ovs_env["env"]["PATH"].split(":")[0]) / "ovs-ofctl",
+        '#!/bin/sh\necho "ovs-ofctl $*" >> "$STUB_STATE/calls"\n'
+        'case "$*" in *--bundle*) exit 1 ;; esac\nexit 0\n',
+    )
+    _run(ovs_env, "geneve")
+    calls = (ovs_env["state"] / "calls").read_text().splitlines()
+    assert "ovs-ofctl add-flow ovsbr0 priority=0,actions=drop" in calls
+    assert not [c for c in calls if "priority=0,actions=NORMAL" in c]
 
 
 @pytest.mark.parametrize("mode", ["geneve", "wireguard"])

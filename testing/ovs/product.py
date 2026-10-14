@@ -25,7 +25,8 @@ HYPERVISOR_ENV = {
 
 
 def run_hypervisor_setup(switch, **overrides):
-    result = switch.run_script(HYPERVISOR_SETUP, env={**HYPERVISOR_ENV, **overrides})
+    env = {"OVS_FLOWS_DIR": str(switch.rundir), **HYPERVISOR_ENV, **overrides}
+    result = switch.run_script(HYPERVISOR_SETUP, env=env)
     assert result.returncode == 0, result.stdout + result.stderr
     # setup.sh enables RSTP; a shorter forward delay only makes convergence quicker.
     switch._vsctl("set", "bridge", "ovsbr0", "other_config:rstp-forward-delay=4")

@@ -22,30 +22,7 @@ fi
 
 echo "$(date '+%Y-%m-%d %H:%M:%S') [SECURITY] Final allowed remote access: ${API_ACCESS}"
 
-# Compute guest infrastructure IPs from WG_GUESTS_NETS
-eval $(python3 -c "
-import ipaddress, os
-gn = ipaddress.ip_network(os.environ.get('WG_GUESTS_NETS', '10.2.0.0/16'), strict=False)
-hn = ipaddress.ip_network(os.environ.get('WG_HYPERS_NET', '10.1.0.0/24'), strict=False)
-print(f'GUESTS_GW={gn[1]}')
-print(f'GUESTS_BASTION={gn[2]}')
-print(f'GUESTS_SAMBA={gn[3]}')
-print(f'GUESTS_GUAC={gn[4]}')
-print(f'GUESTS_INFRA_CIDR={ipaddress.ip_network(str(gn.network_address) + \"/28\", strict=False)}')
-print(f'WG_HYPERS_GW={hn[1]}')
-" 2>/dev/null) || {
-  # Fallback: shell-based extraction for containers without python3
-  _NET_BASE=$(echo "${WG_GUESTS_NETS:-10.2.0.0/16}" | cut -d/ -f1)
-  _PREFIX=${_NET_BASE%.*}
-  GUESTS_GW="${_PREFIX}.1"
-  GUESTS_BASTION="${_PREFIX}.2"
-  GUESTS_SAMBA="${_PREFIX}.3"
-  GUESTS_GUAC="${_PREFIX}.4"
-  GUESTS_INFRA_CIDR="${_NET_BASE}/28"
-  _HYPERS_BASE=$(echo "${WG_HYPERS_NET:-10.1.0.0/24}" | cut -d/ -f1)
-  _HYPERS_PREFIX=${_HYPERS_BASE%.*}
-  WG_HYPERS_GW="${_HYPERS_PREFIX}.1"
-}
+. "$(dirname "$0")/nets.sh"
 
 # Ensure OVS DB exists and matches the installed schema version
 OVS_DB=/etc/openvswitch/conf.db
@@ -82,6 +59,9 @@ echo "$(date '+%Y-%m-%d %H:%M:%S') [SECURITY] ovsdb-server started with restrict
 
 ovs-vswitchd --detach --pidfile >/tmp/ovs-vswitchd.out 2>&1
 ovs-vsctl --may-exist add-br ovsbr0
+ovs-vsctl set-fail-mode ovsbr0 secure
+# Nothing switches by default: infrastructure ports get NORMAL from flows.sh, desktops from the worker.
+ovs-ofctl add-flow ovsbr0 "priority=0,actions=drop"
 # ============================================================================
 # PERFORMANCE: OVS Datapath Tuning
 # ============================================================================
@@ -102,6 +82,15 @@ for _port in $(ovs-vsctl list-ports ovsbr0 2>/dev/null); do
     _ptype=$(ovs-vsctl get interface "$_port" type 2>/dev/null || true)
     if [ "$_ptype" = "geneve" ] || [ "$_ptype" = '"geneve"' ]; then
         echo "$(date '+%Y-%m-%d %H:%M:%S') [OVS] Removing stale geneve port: $_port"
+        ovs-vsctl --if-exists del-port ovsbr0 "$_port"
+    fi
+done
+
+# start.sh killed every qemu before this runs: a desktop tap port whose device is gone is stale
+# and could hold the ofport the geneve port asks for.
+for _port in $(ovs-vsctl list-ports ovsbr0 2>/dev/null); do
+    case "$_port" in vnet*) ;; *) continue ;; esac
+    if [ "$(ovs-vsctl get interface "$_port" ofport 2>/dev/null)" = "-1" ]; then
         ovs-vsctl --if-exists del-port ovsbr0 "$_port"
     fi
 done
@@ -200,72 +189,9 @@ fi
 
 ovs-vsctl show
 
-# ============================================================================
-# SECURITY: Port Security Rules for VLAN 4095 (Infrastructure Network)
-# ============================================================================
-echo "$(date '+%Y-%m-%d %H:%M:%S') [SECURITY] Adding port security rules for VLAN 4095"
-
-# GENEVE_PORT already set above based on tunneling mode
-echo "$(date '+%Y-%m-%d %H:%M:%S') [SECURITY] Geneve port to VPN: ${GENEVE_PORT}"
-
-# Tunnel ingress flows; geneve-only already got them from geneve-tunnel.sh.
-if [ "$vpn_tunneling_mode" != "geneve" ] && [ -n "$GENEVE_PORT" ]; then
-    /src/ovs/geneve-tunnel.sh flows "$GENEVE_PORT"
+if ! "$(dirname "$0")/flows.sh" apply; then
+    echo "$(date '+%Y-%m-%d %H:%M:%S') [SECURITY][ERROR] bridge security flows not applied, ovsbr0 drops everything until the supervisor applies them"
 fi
-
-# IP Spoofing Protection - Block VLAN 4095 guest traffic claiming protected IPs
-# Only affects traffic from VM ports (vnetX), not from geneve (allowed above)
-ovs-ofctl add-flow ovsbr0 "priority=210,arp,dl_vlan=4095,arp_spa=${GUESTS_INFRA_CIDR},actions=drop"   # Block claiming infra
-ovs-ofctl add-flow ovsbr0 "priority=210,arp,dl_vlan=4095,arp_spa=${WG_USERS_NET},actions=drop"   # Block claiming WG users
-ovs-ofctl add-flow ovsbr0 "priority=210,arp,dl_vlan=4095,arp_spa=${WG_HYPERS_NET},actions=drop"   # Block claiming WG hypers
-
-# Multicast Source MAC Blocking - Block VLAN 4095 traffic with multicast source
-# Multicast bit = LSB of first octet set (01:xx:xx:xx:xx:xx)
-ovs-ofctl add-flow ovsbr0 "priority=210,dl_vlan=4095,dl_src=01:00:00:00:00:00/01:00:00:00:00:00,actions=drop"
-
-# IP Packet Spoofing Protection - Block VLAN 4095 traffic with spoofed source IPs
-# (Complements ARP spoofing protection above)
-ovs-ofctl add-flow ovsbr0 "priority=210,ip,dl_vlan=4095,nw_src=${GUESTS_INFRA_CIDR},actions=drop"   # Block claiming infra
-ovs-ofctl add-flow ovsbr0 "priority=210,ip,dl_vlan=4095,nw_src=${WG_USERS_NET},actions=drop"   # Block claiming WG users
-ovs-ofctl add-flow ovsbr0 "priority=210,ip,dl_vlan=4095,nw_src=${WG_HYPERS_NET},actions=drop"   # Block claiming WG hypers
-
-# Block VLAN 4095 guests from reaching Docker network and hypervisor
-# More secure than iptables - blocks at L2 before reaching kernel network stack
-# DOCKER_NET is passed from docker-compose (e.g., 172.31.255)
-ovs-ofctl add-flow ovsbr0 "priority=215,ip,dl_vlan=4095,nw_dst=${DOCKER_NET}.0/24,actions=drop"
-ovs-ofctl add-flow ovsbr0 "priority=215,arp,dl_vlan=4095,arp_tpa=${DOCKER_NET}.0/24,actions=drop"
-echo "$(date '+%Y-%m-%d %H:%M:%S') [SECURITY] Blocked VLAN 4095 access to Docker network ${DOCKER_NET}.0/24"
-
-# ============================================================================
-# SECURITY: Rogue DHCP Server Protection (VLAN 4095 only)
-# ============================================================================
-# The gateway's DHCP answers are let through by geneve-tunnel.sh (priority=220).
-# Drop all other DHCP server traffic from VLAN 4095
-ovs-ofctl add-flow ovsbr0 "priority=219,udp,dl_vlan=4095,tp_src=67,actions=drop"
-echo "$(date '+%Y-%m-%d %H:%M:%S') [SECURITY] Rogue DHCP protection enabled for VLAN 4095"
-
-# ============================================================================
-# SECURITY: IPv6 Protection for VLAN 4095
-# ============================================================================
-# Drop all IPv6 traffic from VLAN 4095 (EtherType 0x86DD)
-# This blocks all IPv6 including ICMPv6 Router Advertisements (RA Guard)
-ovs-ofctl add-flow ovsbr0 "priority=210,dl_vlan=4095,dl_type=0x86dd,actions=drop"
-echo "$(date '+%Y-%m-%d %H:%M:%S') [SECURITY] IPv6 + RA Guard enabled for VLAN 4095"
-
-# ============================================================================
-# SECURITY: DNS Spoofing Protection for VLAN 4095
-# ============================================================================
-# Block DNS responses from guests (no internal DNS server on VLAN 4095)
-ovs-ofctl add-flow ovsbr0 "priority=210,udp,dl_vlan=4095,tp_src=53,actions=drop"
-ovs-ofctl add-flow ovsbr0 "priority=210,tcp,dl_vlan=4095,tp_src=53,actions=drop"
-echo "$(date '+%Y-%m-%d %H:%M:%S') [SECURITY] DNS spoofing protection enabled for VLAN 4095"
-
-# ============================================================================
-# SECURITY: Multicast Destination Blocking for VLAN 4095
-# ============================================================================
-# Block all multicast destination traffic (no multicast needed on VLAN 4095)
-ovs-ofctl add-flow ovsbr0 "priority=210,dl_vlan=4095,dl_dst=01:00:00:00:00:00/01:00:00:00:00:00,actions=drop"
-echo "$(date '+%Y-%m-%d %H:%M:%S') [SECURITY] Multicast destination blocking enabled for VLAN 4095"
 
 # ip a f eth0
 #ovs-vsctl add-port ovsbr0 eth0

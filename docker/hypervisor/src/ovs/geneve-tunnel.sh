@@ -29,6 +29,11 @@ print(f'GUESTS_GUAC={gn[4]}')
 
 install_ingress_flows() {
     GENEVE_PORT=$1
+    # flows.sh owns the bridge security set, ingress included; these are only for when it cannot run yet.
+    if [ -x "$(dirname "$0")/flows.sh" ] && "$(dirname "$0")/flows.sh" apply >/dev/null 2>&1; then
+        log "Geneve ingress flows installed on port $GENEVE_PORT with the bridge security set"
+        return 0
+    fi
     # Above the priority=210 drops: only the tunnel may carry infrastructure ARP, VLAN 4095 and DHCP answers.
     ovs-ofctl add-flow ovsbr0 "priority=212,arp,in_port=${GENEVE_PORT},dl_dst=ff:ff:ff:ff:ff:ff,arp_spa=${GUESTS_GW},actions=strip_vlan,output:all"      # gw
     ovs-ofctl add-flow ovsbr0 "priority=212,arp,in_port=${GENEVE_PORT},dl_dst=ff:ff:ff:ff:ff:ff,arp_spa=${GUESTS_BASTION},actions=strip_vlan,output:all" # bastion
