@@ -73,7 +73,7 @@ changed=0
 if ! ovs-vsctl --if-exists get Interface "$PORT_NAME" type 2>/dev/null | grep -q geneve; then
     ovs-vsctl --may-exist add-port ovsbr0 "$PORT_NAME" -- set interface "$PORT_NAME" \
         type=geneve options:remote_ip="$VPN_REMOTE_IP" \
-        options:dst_port="$GENEVE_DST_PORT"
+        options:dst_port="$GENEVE_DST_PORT" ofport_request="${GENEVE_OFPORT:-1}"
     log "Created $PORT_NAME to $VPN_REMOTE_IP:$GENEVE_DST_PORT"
     changed=1
 else

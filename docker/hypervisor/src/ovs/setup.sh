@@ -80,7 +80,7 @@ $OVSDB_CMD >/tmp/ovsdb-server.out 2>&1
 
 echo "$(date '+%Y-%m-%d %H:%M:%S') [SECURITY] ovsdb-server started with restricted access"
 
-ovs-vswitchd --detach --verbose --pidfile >/tmp/ovs-vswitchd.out 2>&1
+ovs-vswitchd --detach --pidfile >/tmp/ovs-vswitchd.out 2>&1
 ovs-vsctl --may-exist add-br ovsbr0
 # ============================================================================
 # PERFORMANCE: OVS Datapath Tuning
@@ -108,6 +108,8 @@ done
 
 # Set OVS bridge MTU from central infrastructure config (not local env)
 vpn_tunneling_mode=${HYPERVISOR_VPN_TUNNELING_MODE:-wireguard+geneve}
+# A fixed number, so the flows that name it stay right across a re-add or a vswitchd restart.
+GENEVE_OFPORT=1
 
 if [ "$vpn_tunneling_mode" = "geneve" ]; then
     # geneve-only: read INFRASTRUCTURE_MTU saved during API registration
@@ -162,7 +164,7 @@ if [ "$vpn_tunneling_mode" = "geneve" ]; then
     fi
 else
     echo "Configuring OVS for WireGuard + Geneve tunneling"
-    ovs-vsctl --may-exist add-port ovsbr0 $DOMAIN -- set interface $DOMAIN type=geneve options:remote_ip=$WG_HYPERS_GW
+    ovs-vsctl --may-exist add-port ovsbr0 $DOMAIN -- set interface $DOMAIN type=geneve options:remote_ip=$WG_HYPERS_GW ofport_request=$GENEVE_OFPORT
     echo "$(date '+%Y-%m-%d %H:%M:%S') [OVS] Geneve tunnel to VPN gateway $WG_HYPERS_GW (from WG_HYPERS_NET)"
     # No BFD in wireguard+geneve mode. WireGuard's own 25 s persistent-
     # keepalive is the tunnel liveness signal (vpn.tunnel_status is derived

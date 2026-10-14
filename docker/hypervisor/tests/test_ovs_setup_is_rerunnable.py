@@ -121,3 +121,33 @@ def test_the_second_run_adds_no_port_without_may_exist(ovs_env, mode):
 def test_every_port_is_still_added_on_a_first_run(ovs_env, mode):
     _run(ovs_env, mode)
     assert _add_port_calls(ovs_env), "the script added no port at all"
+
+
+@pytest.mark.parametrize("mode", ["geneve", "wireguard"])
+def test_ovs_vswitchd_is_not_started_verbose(ovs_env, mode):
+    """Debug logging on every poll wakeup is the allocation churn both core dumps died in."""
+    _run(ovs_env, mode)
+    calls = (ovs_env["state"] / "calls").read_text().splitlines()
+    starts = [c for c in calls if c.startswith("ovs-vswitchd ")]
+    assert starts, "the script never started ovs-vswitchd"
+    assert not [c for c in starts if "--verbose" in c], starts
+
+
+@pytest.mark.parametrize("mode", ["geneve", "wireguard"])
+def test_the_geneve_port_asks_for_a_fixed_ofport(ovs_env, mode):
+    """The worker's flows name the geneve ofport; it must not move on a re-add."""
+    if mode == "geneve":
+        # setup.sh calls it by its absolute /src path, so it is run here directly.
+        env = {**ovs_env["env"], "HYPERVISOR_VPN_TUNNELING_MODE": mode}
+        env["VPN_DOMAIN"] = "10.9.9.9"
+        subprocess.run(
+            ["sh", str(SCRIPT.parent / "geneve-tunnel.sh"), "ensure"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    else:
+        _run(ovs_env, mode)
+    geneve = [c for c in _add_port_calls(ovs_env) if "type=geneve" in c]
+    assert geneve and all("ofport_request=1" in c for c in geneve), geneve

@@ -140,3 +140,11 @@ class TestEveryPortIsAddedIdempotently:
 
         assert "trunk interface vlans added to OVS bridge" not in combined
         assert "Could not add VPN trunk interface vlans" in combined
+
+
+def test_ovs_vswitchd_is_not_started_verbose(ovs_env):
+    """Debug logging on every poll wakeup is the allocation churn both core dumps died in."""
+    _run(ovs_env)
+    starts = [c for c in _calls(ovs_env) if c.startswith("ovs-vswitchd ")]
+    assert starts, "the script never started ovs-vswitchd"
+    assert not [c for c in starts if "--verbose" in c], starts

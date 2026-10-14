@@ -70,7 +70,7 @@ $OVSDB_CMD > /var/log/ovs 2>&1
 
 echo "$(date '+%Y-%m-%d %H:%M:%S') [SECURITY] ovsdb-server started with restricted access"
 
-ovs-vswitchd --detach --verbose --pidfile  >> /var/log/ovs 2>&1
+ovs-vswitchd --detach --pidfile >> /var/log/ovs 2>&1
 
 echo "$(date '+%Y-%m-%d %H:%M:%S') INFO: Adding OVS default bridge"
 ovs-vsctl --may-exist add-br ovsbr0 >> /var/log/ovs 2>&1
