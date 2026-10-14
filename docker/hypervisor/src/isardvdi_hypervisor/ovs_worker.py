@@ -214,6 +214,10 @@ class OvsWorker:
     def geneve_port(self, value):
         self._geneve_port = value
 
+    def _refresh_geneve_port(self):
+        """Read the geneve ofport again: it changes if ovs-vswitchd restarts or the port is re-added."""
+        return self._discover_geneve_port()
+
     def _discover_geneve_port(self):
         """Return the tunnel port's ofport ($DOMAIN or vpn-geneve), or None."""
         first = getattr(self, "_geneve_port_next_lookup", 0.0) == 0.0
@@ -228,20 +232,25 @@ class OvsWorker:
                     capture_output=True,
                     text=True,
                     check=True,
+                    timeout=5,
                 )
-                port = result.stdout.strip()
-                if port and port not in ("-1", "[]"):
-                    self._geneve_port = port
+            except (subprocess.SubprocessError, OSError):
+                continue
+            port = result.stdout
+            port = (port.decode() if isinstance(port, bytes) else str(port)).strip()
+            if port and port not in ("-1", "[]"):
+                previous = getattr(self, "_geneve_port", None)
+                if port != previous:
                     log(
                         {
                             "event": "geneve_port_discovered",
                             "port": port,
+                            "previous": previous,
                             "interface": iface_name,
                         }
                     )
-                    return port
-            except Exception:
-                continue
+                self._geneve_port = port
+                return port
 
         if first:
             log(
@@ -251,6 +260,19 @@ class OvsWorker:
                 }
             )
         return None
+
+    def _vswitchd_alive(self) -> bool:
+        try:
+            return (
+                subprocess.run(
+                    ["ovs-appctl", "-t", "ovs-vswitchd", "version"],
+                    capture_output=True,
+                    timeout=3,
+                ).returncode
+                == 0
+            )
+        except (subprocess.SubprocessError, OSError):
+            return False
 
     def start(self):
         """Initialize and start the worker"""
@@ -517,22 +539,13 @@ class OvsWorker:
                 )
 
         elif final_status == "reconnect":
-            # Always reapply flows
-            if state.running:
-                self._task_counter += 1
-                self.process_queue.put(
-                    (
-                        1,
-                        self._task_counter,
-                        lambda d=domain, c=event_count: self._flow_del(d, c),
-                    )
-                )
+            # One task: a separate del queued at stop priority would run after the add.
             self._task_counter += 1
             self.process_queue.put(
                 (
                     0,
                     self._task_counter,
-                    lambda d=domain, x=final_xml, c=event_count: self._flow_add(
+                    lambda d=domain, x=final_xml, c=event_count: self._flow_reconnect(
                         d, x, c
                     ),
                 )
@@ -574,7 +587,11 @@ class OvsWorker:
                 port_num = int(result.stdout.strip())
                 if port_num > 0:
                     return port_num
-            except (subprocess.CalledProcessError, ValueError):
+            except (
+                subprocess.CalledProcessError,
+                subprocess.TimeoutExpired,
+                ValueError,
+            ):
                 pass
 
             if attempt < retries - 1:
@@ -626,6 +643,13 @@ class OvsWorker:
         Returns:
             True if successful, False otherwise
         """
+        try:
+            return self._add_port_to_ovs_or_raise(port_name, vlan_tag, bridge_name)
+        except subprocess.TimeoutExpired as e:
+            log({"event": "add_port_timeout", "port": port_name, "error": str(e)})
+            return False
+
+    def _add_port_to_ovs_or_raise(self, port_name, vlan_tag, bridge_name) -> bool:
         if not self._bridge_exists(bridge_name):
             log(
                 {
@@ -871,6 +895,7 @@ class OvsWorker:
                                arrived from geneve (already rewritten back),
                                with no geneve bucket so it cannot loop.
         Callers wrap this so a failure never breaks domain start/stop."""
+        self._refresh_geneve_port()
         for vlan in vlans:
             ofports = sorted(
                 {
@@ -1405,6 +1430,22 @@ class OvsWorker:
             )
             return
 
+        # add-port against a dead ovs-vswitchd hangs until the timeout and leaves the port half-made.
+        if any(i.get("type") == "ethernet" for i in interfaces) and not (
+            self._vswitchd_alive()
+        ):
+            log(
+                {
+                    "event": "flow_add_failed",
+                    "id": domain,
+                    "reason": "ovs_vswitchd_down",
+                    "count": count,
+                    "duration": now_ms() - start_ms,
+                }
+            )
+            return
+        self._refresh_geneve_port()
+
         flows = []
         meter_specs = []  # Collect (meter_id, rate, burst) for batch creation
         ports_managed = []  # Ports we add to OVS (ethernet type)
@@ -1789,6 +1830,19 @@ class OvsWorker:
                         f"priority=221,dl_dst={mac},dl_vlan=4095,actions=strip_vlan,output:{nport}"
                     )
 
+        if not ports_managed:
+            log(
+                {
+                    "event": "flow_add_failed",
+                    "id": domain,
+                    "reason": "no_port_added",
+                    "count": count,
+                    "interfaces": len(interfaces),
+                    "duration": now_ms() - start_ms,
+                }
+            )
+            return
+
         # Create all meters in batch (single subprocess call)
         meters = self._create_meters_batch(meter_specs)
 
@@ -1836,6 +1890,27 @@ class OvsWorker:
             }
         )
 
+    @staticmethod
+    def _delete_matches(flows: list) -> list:
+        """Flow specs without priority and actions, as del-flows takes them."""
+        matches = []
+        for flow in flows:
+            match_part = re.sub(r"^priority=\d+,", "", flow)
+            matches.append(re.sub(r",actions=.*$", "", match_part))
+        return matches
+
+    def _flow_reconnect(self, domain: str, xml_str: str, count: int = 1):
+        """Reapply a domain's flows in place; its ports, and so its ofports, are kept."""
+        with self.lock:
+            state = self.domains.get(domain)
+            flows = list(state.flows) if state else []
+            meters = list(state.meters) if state else []
+        if flows:
+            self._ofctl_del_flows(self._delete_matches(flows))
+        if meters:
+            self._delete_meters(meters)
+        self._flow_add(domain, xml_str, count)
+
     def _flow_del(self, domain: str, count: int = 1):
         """Delete flows for domain using in-memory cache"""
         start_ms = now_ms()
@@ -1859,14 +1934,7 @@ class OvsWorker:
                 log({"event": "bpdu_sync_error", "id": domain, "error": str(e)})
 
         if flows:
-            # Convert to delete format (remove priority and actions)
-            del_matches = []
-            for flow in flows:
-                match_part = re.sub(r"^priority=\d+,", "", flow)
-                match_part = re.sub(r",actions=.*$", "", match_part)
-                del_matches.append(match_part)
-
-            self._ofctl_del_flows(del_matches)
+            self._ofctl_del_flows(self._delete_matches(flows))
 
         # Clean up per-VM meters
         if meters:

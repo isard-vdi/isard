@@ -1036,3 +1036,119 @@ def test_flow_add_mac_spoofing_unicast_meter_unchanged(monkeypatch):
         ),
     )
     assert _meter_rate(meters, _METER_UNICAST) == ovs_worker.MAC_SPOOF_UNICAST_RATE
+
+
+# --------------------------------------------------------------------------
+# Lifecycle against a restarted or dead ovs-vswitchd
+# --------------------------------------------------------------------------
+
+
+def _cp(returncode=0, stdout=b""):
+    return type("CP", (), {"returncode": returncode, "stdout": stdout, "stderr": b""})()
+
+
+def _queueing_worker(monkeypatch, tmp_path, flows, meters):
+    from queue import PriorityQueue
+
+    monkeypatch.setattr(ovs_worker, "LOG_FILE", tmp_path / "worker.log")
+    worker = _worker_ready_for_flow_add(monkeypatch, flows, meters)
+    worker.process_queue = PriorityQueue()
+    worker._task_counter = 0
+    worker.stats = {"processed": 0, "skipped": 0, "coalesced": 0}
+    worker.deleted_ports = []
+    worker._del_ports_batch = lambda infos: worker.deleted_ports.extend(infos) or 0
+    return worker
+
+
+def _drain(worker):
+    while not worker.process_queue.empty():
+        _, _, task = worker.process_queue.get()
+        task()
+
+
+@pytest.mark.parametrize("reconnects", [1, 2])
+def test_reconnect_of_a_running_domain_keeps_its_flows_and_ports(
+    monkeypatch, tmp_path, reconnects
+):
+    flows, meters = [], []
+    worker = _queueing_worker(monkeypatch, tmp_path, flows, meters)
+    xml = _domain_xml_with_vlan("52:54:00:00:20:01", "4095")
+    worker._flow_add("dom", xml)
+    before = list(worker.domains["dom"].flows)
+
+    for _ in range(reconnects):
+        worker._handle_event({"domain": "dom", "status": "reconnect", "xml": xml})
+        _drain(worker)
+
+    state = worker.domains.get("dom")
+    assert state is not None and state.running, "reconnect left the domain unmanaged"
+    assert state.flows == before
+    assert worker.deleted_ports == []
+
+
+def test_reconnect_of_an_unknown_domain_adds_it(monkeypatch, tmp_path):
+    flows, meters = [], []
+    worker = _queueing_worker(monkeypatch, tmp_path, flows, meters)
+    xml = _domain_xml_with_vlan("52:54:00:00:20:03", "4095")
+    worker._handle_event({"domain": "dom", "status": "reconnect", "xml": xml})
+    _drain(worker)
+    assert worker.domains["dom"].running and flows
+
+
+def test_flow_add_reads_the_geneve_ofport_again(monkeypatch):
+    flows, meters = [], []
+    worker = _worker_ready_for_flow_add(monkeypatch, flows, meters)
+    worker.geneve_port = "1"
+    monkeypatch.setenv("DOMAIN", "")
+    fake = ovs_worker.subprocess.run
+
+    def geneve_moved(cmd, **kwargs):
+        if cmd == ["ovs-vsctl", "get", "Interface", "vpn-geneve", "ofport"]:
+            return _cp(stdout="3\n")
+        return fake(cmd, **kwargs)
+
+    monkeypatch.setattr(ovs_worker.subprocess, "run", geneve_moved)
+    worker._flow_add("dom", _domain_xml_with_vlan("52:54:00:00:20:02", "4095"))
+
+    delivery = [f for f in flows if f.startswith("priority=221")]
+    assert delivery and all("in_port=3," in f for f in delivery), delivery
+
+
+def test_flow_add_against_a_dead_ovs_vswitchd_adds_no_port(monkeypatch):
+    flows, meters = [], []
+    worker = _worker_ready_for_flow_add(monkeypatch, flows, meters)
+    added = []
+    worker._add_port_to_ovs = lambda *a, **k: added.append(a) or True
+    fake = ovs_worker.subprocess.run
+
+    def vswitchd_dead(cmd, **kwargs):
+        if cmd[0] == "ovs-appctl":
+            return _cp(returncode=1)
+        return fake(cmd, **kwargs)
+
+    monkeypatch.setattr(ovs_worker.subprocess, "run", vswitchd_dead)
+    worker._flow_add("dom", _domain_xml_with_vlan("52:54:00:00:20:04", "4095"))
+
+    assert added == []
+    assert not worker.domains["dom"].running
+
+
+def test_an_add_port_timeout_is_a_failed_port_not_a_crash(monkeypatch):
+    worker = _worker_without_init()
+
+    def hung(cmd, **kwargs):
+        if "add-port" in cmd:
+            raise ovs_worker.subprocess.TimeoutExpired(cmd, 5)
+        return _cp(returncode=1 if "port-to-br" in cmd else 0)
+
+    monkeypatch.setattr(ovs_worker.subprocess, "run", hung)
+    assert worker._add_port_to_ovs("vnet1", vlan_tag=4095) is False
+
+
+def test_a_domain_whose_ports_all_failed_is_not_marked_running(monkeypatch):
+    flows, meters = [], []
+    worker = _worker_ready_for_flow_add(monkeypatch, flows, meters)
+    worker._add_port_to_ovs = lambda *a, **k: False
+    worker._flow_add("dom", _domain_xml_with_vlan("52:54:00:00:20:05", "4095"))
+    assert not worker.domains["dom"].running
+    assert flows == []
