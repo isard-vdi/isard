@@ -370,8 +370,13 @@ unit-test-vmalert:
   # Both OVS lines, because what differs between them is what these assert.
   stage: unit-test
   needs: []
+  image: alpine:3.24@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+  variables:
+    OVS_PACKAGE: openvswitch
   before_script:
-    - apk add --no-cache openvswitch python3 py3-pytest make
+    - echo "@community https://dl-cdn.alpinelinux.org/alpine/edge/community" >> /etc/apk/repositories
+    - apk add --no-cache "$OVS_PACKAGE" bash python3 py3-pytest make
+    - ovs-vsctl --version | head -1
   script:
     - make ci-test-ovs-behaviour
   artifacts:
@@ -381,14 +386,13 @@ unit-test-vmalert:
 
 unit-test-ovs-behaviour-3.7:
   extends: .ovs-behaviour-job
-  image: alpine:3.24
 
 unit-test-ovs-behaviour-4.0:
-  # alpine:edge moves under us; a break here is news about the next OVS, not
-  # about this commit, so it must not block a merge.
+  # The reference line: the same package and constraint the hypervisor, vpn and
+  # bastion images install, so a break here is a break in what ships.
   extends: .ovs-behaviour-job
-  image: alpine:edge
-  allow_failure: true
+  variables:
+    OVS_PACKAGE: openvswitch@community=~4.0
 
 unit-test-sparsify:
   stage: unit-test

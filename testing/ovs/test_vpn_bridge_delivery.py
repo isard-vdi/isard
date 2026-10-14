@@ -76,6 +76,9 @@ def test_before_ovs4_the_flood_reached_an_internal_port_added_before_rstp(switch
 
 
 def test_the_flood_never_reaches_an_internal_port_added_after_rstp(switch):
+    """Upstream 7b00b31dd1 (branch-4.0, after 4.0.0) makes internal ports floodable
+    again; when a release carries it these two flood tests flip, and the explicit
+    deliveries stay correct either way."""
     assert "vlan-wg" not in _flood_to_internal(switch, internal_port_first=False)
 
 

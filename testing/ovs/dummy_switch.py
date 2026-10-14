@@ -79,20 +79,119 @@ class DummySwitch:
             ]
         )
         self._vsctl("--no-wait", "init")
+        self.start_vswitchd()
+        return self
+
+    def vswitchd_argv(self):
+        return [
+            shutil.which("ovs-vswitchd"),
+            "--enable-dummy=override",
+            "--disable-system",
+            f"unix:{self.sock}",
+            "--no-chdir",
+            f"--log-file={self.rundir}/ovs-vswitchd.log",
+        ]
+
+    def start_vswitchd(self):
+        # ovs-appctl only ever looks for this exact name under OVS_RUNDIR.
         self._run(
             [
-                "ovs-vswitchd",
-                "--enable-dummy=override",
-                "--disable-system",
-                f"unix:{self.sock}",
+                *self.vswitchd_argv(),
                 "--detach",
-                "--no-chdir",
-                # ovs-appctl only ever looks for this exact name under OVS_RUNDIR.
                 f"--pidfile={self.rundir}/ovs-vswitchd.pid",
-                f"--log-file={self.rundir}/ovs-vswitchd.log",
             ]
         )
-        return self
+
+    def vswitchd_alive(self):
+        return (
+            subprocess.run(
+                ["ovs-appctl", "-t", "ovs-vswitchd", "version"],
+                capture_output=True,
+                env={**_base_env(), **self._env},
+                check=False,
+                timeout=5,
+            ).returncode
+            == 0
+        )
+
+    def kill_vswitchd(self, signal="KILL"):
+        """What production saw: the daemon dies, ovsdb-server and the database stay."""
+        pid = (self.rundir / "ovs-vswitchd.pid").read_text().strip()
+        subprocess.run(["kill", f"-{signal}", pid], check=True)
+        deadline = time.monotonic() + 10
+        while self.vswitchd_alive() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert not self.vswitchd_alive(), "ovs-vswitchd survived the kill"
+
+    @property
+    def env(self):
+        """Environment under which an unmodified ovs-vsctl/ovs-ofctl reaches this switch."""
+        return {**_base_env(), **self._env}
+
+    def tool_dir(self, extra_stubs=None):
+        """A PATH directory that lets a product script run here unmodified.
+
+        The daemons it would start are already running (ovs-vswitchd is wrapped so
+        a relaunch comes back on the dummy datapath), and the host-only commands
+        are recorded and succeed.
+        """
+        bindir = self.rundir / "bin"
+        bindir.mkdir(exist_ok=True)
+        record = '#!/bin/sh\necho "$(basename "$0") $*" >> "{log}"\nexit 0\n'
+        stubs = {
+            name: record.format(log=self.rundir / "calls")
+            for name in ("ovsdb-server", "ovsdb-tool", "ip", "sleep", "renice", "virsh")
+        }
+        stubs["ovs-vswitchd"] = (
+            "#!/bin/sh\n"
+            f'echo "ovs-vswitchd $*" >> "{self.rundir / "calls"}"\n'
+            f"exec {' '.join(self.vswitchd_argv())} \"$@\"\n"
+        )
+        stubs.update(extra_stubs or {})
+        for name, body in stubs.items():
+            path = bindir / name
+            path.write_text(body)
+            path.chmod(0o755)
+        return bindir
+
+    def run_script(self, script, env=None, extra_stubs=None, timeout=120):
+        bindir = self.tool_dir(extra_stubs)
+        full_env = {
+            **self.env,
+            "PATH": f"{bindir}:{_base_env()['PATH']}",
+            **(env or {}),
+        }
+        return subprocess.run(
+            ["bash", str(script)],
+            env=full_env,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+
+    def calls(self):
+        path = self.rundir / "calls"
+        return path.read_text().splitlines() if path.is_file() else []
+
+    def ofport(self, name):
+        return int(self._vsctl("get", "interface", name, "ofport").strip())
+
+    def dump_flows(self, bridge):
+        """The flow table with the counters stripped, so two dumps can be compared."""
+        out = self._appctl_tool(["ovs-ofctl", "-O", "OpenFlow13", "dump-flows", bridge])
+        flows = []
+        for line in out.splitlines():
+            line = line.strip()
+            if not line or line.startswith(("OFPST_", "NXST_")):
+                continue
+            line = re.sub(
+                r"\b(cookie|duration|n_packets|n_bytes|idle_age|hard_age)=[^,\s]*,?\s*",
+                "",
+                line,
+            )
+            flows.append(line.strip())
+        return sorted(flows)
 
     def stop(self):
         for name in ("ovs-vswitchd", "ovsdb-server"):
