@@ -16,6 +16,8 @@ echo "$(date): INFO: Tunnel traffic (UDP $_wg_users_port, $_wg_hypers_port, $_ge
 
 # Start conntrackd
 echo "1" > /host-proc/sys/net/netfilter/nf_conntrack_acct
+# A restarted container keeps its /var/lock, and conntrackd refuses to start on its own stale lock.
+rm -f /var/lock/conntrack.lock
 conntrackd &
 
 function extract_conntrack () {
@@ -60,6 +62,15 @@ cd /
 # python3 networking.py
 
 /ovs/ovs_setup.sh
+
+# Without ovs-vswitchd no tunnel forwards: end the vpn server so the container exits and is
+# restarted with the whole bridge rebuilt. PID 1 ignores SIGTERM, so it is not the target.
+(while sleep 10; do
+    if ! ovs-appctl -t ovs-vswitchd version >/dev/null 2>&1; then
+        echo "$(date): ERROR: ovs-vswitchd is not running, stopping so the container restarts"
+        pkill -TERM -f isardvdi-vpn-admin
+    fi
+done) &
 
 echo "$(date): INFO: Starting vpn server"
 isardvdi-vpn-admin

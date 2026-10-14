@@ -2,6 +2,8 @@ services:
   isard-vpn:
     container_name: isard-vpn
     image: ${DOCKER_IMAGE_PREFIX}vpn:${DOCKER_IMAGE_TAG:-latest}
+    # run.sh exits when ovs-vswitchd dies; the restart rebuilds the bridge.
+    restart: unless-stopped
     logging:
       driver: "json-file"
       options:
