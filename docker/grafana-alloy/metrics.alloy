@@ -19,8 +19,6 @@ prometheus.exporter.unix "exporter_node_exporter" {
 		"meminfo",
 		"mountstats",
 		"netclass",
-		"nfs",
-		"nfsd",
 		"pressure",
 		"schedstat",
 		"stat",
@@ -72,6 +70,24 @@ prometheus.scrape "metrics_host_netns" {
 	forward_to      = [prometheus.relabel.process_metrics_containers.receiver]
 	job_name        = "node_exporter_host_netns"
 	scrape_interval = "30s"
+}
+
+// /proc/net/rpc is per network namespace too. Scraped at 10s so that an NFS
+// server silent for under a minute shows as a gap instead of a dip.
+prometheus.exporter.unix "exporter_host_nfs" {
+	procfs_path    = "/proc/1"
+	set_collectors = [
+		"nfs",
+		"nfsd",
+	]
+}
+
+prometheus.scrape "metrics_host_nfs" {
+	targets = prometheus.exporter.unix.exporter_host_nfs.targets
+
+	forward_to      = [prometheus.relabel.process_metrics_containers.receiver]
+	job_name        = "node_exporter_host_nfs"
+	scrape_interval = "10s"
 }
 
 prometheus.scrape "metrics_node_exporter" {
