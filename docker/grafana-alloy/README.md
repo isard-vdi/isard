@@ -31,12 +31,19 @@ tasks, OOM kills, a cluster resource moving.
   nothing.
 - **Allow-list, not deny-list:** the kernel plus the units named in the relabel
   rule. `sshd`, `sudo` and `systemd-logind` stay on the host on purpose: they name
-  people. Adding a unit means adding it to the regex. `nvidia-vgpu-mgr` is there
+  people. Adding a unit for every installation means adding it to the regex; a
+  unit only one host runs goes in `HOST_JOURNAL_EXTRA_UNITS` instead (comma or
+  space separated, a bare name means `<name>.service`), which `run.sh` turns into
+  an extra alternative of the same rule. Invalid names are logged and skipped.
+  `nvidia-vgpu-mgr` is there
   because it is the only place that says a vGPU was disabled at start (a guest
   driver older than the host accepts): the desktop boots without its GPU and
   nothing else records it.
 - **Dropped:** firewall per-packet kernel lines (`[UFW …]`, `IN=… OUT=… SRC=`),
-  which carry client IPs and can be thousands per minute on a public host.
+  which carry client IPs and can be thousands per minute on a public host, plus
+  lines containing any of the `|`-separated texts in `HOST_JOURNAL_EXTRA_DROP`.
+  `run.sh` escapes them into the drop expression: they are plain text on purpose,
+  because a regex that does not compile stops the whole collector, metrics included.
 - **Rate limit:** 20 lines/s with a burst of 200, so a kernel stuck in a loop cannot
   flood Loki; the first lines are the useful ones.
 - **Off switch:** `HOST_JOURNAL_LOGS=false` (the file is removed on the next start).

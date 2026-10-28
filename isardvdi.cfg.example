@@ -1,4 +1,4 @@
-# Isard main config v3.0.22
+# Isard main config v3.0.23
 
 # ------ Docker Compose ------------------------------------------------------
 
@@ -965,6 +965,17 @@ WG_GUESTS_RESERVED_HOSTS=20
 # docker, time sync). Login and privilege logs (sshd, sudo) never leave the
 # host, and firewall per-packet lines are dropped. On by default.
 #HOST_JOURNAL_LOGS=true
+#
+# Extra units to ship on top of that list, for services specific to this host,
+# separated by commas or spaces. A bare name means <name>.service.
+#   HOST_JOURNAL_EXTRA_UNITS="iscsi,lvm2-monitor,NetworkManager,fstrim.service"
+#HOST_JOURNAL_EXTRA_UNITS=""
+#
+# Lines containing any of these texts, separated by |, are dropped before
+# reaching Loki, on top of the firewall per-packet ones. Plain text, not a
+# regular expression. Keep the quotes: this file is read by a shell.
+#   HOST_JOURNAL_EXTRA_DROP="Reloading|nothing to do"
+#HOST_JOURNAL_EXTRA_DROP=""
 
 # ------ Pyroscope -----------------------------------------------------
 #
