@@ -63,18 +63,28 @@ the work done to keep this container cheap at rest), `sockstat`, `softnet`,
 `systemd` (usable only with `unit-include`), and `powersupplyclass` — server
 boards expose no `/sys/class/power_supply`, so on real hardware it is silent.
 
-### Why there are two unix exporters
+### Why there are three unix exporters
 
 The container has its own network namespace, so anything the kernel serves from
 `/proc/net` — `netdev`, `netstat`, `conntrack`, `sockstat`, `softnet`, `arp`,
 `nfs`, `nfsd` — describes the container and not the host. The compose runs this
 container with `pid: host`, so PID 1 is the host init and **`/proc/1/net` is the
-host namespace**; those collectors therefore live in a second exporter with
-`procfs_path = "/proc/1"` and reach the real interfaces, sockets and conntrack.
+host namespace**; those collectors therefore live in exporters with
+`procfs_path = "/proc/1"` and reach the real interfaces, sockets and RPC counters.
+From the container namespace the nfsd request counter reads 0 for ever while the
+thread count is the host's, which is what `NfsServerCounterFlat` looks for.
+
+There are two of them only because `nfs` and `nfsd` emit about 190 series of
+which three have a consumer: the third exporter keeps
+`node_nfsd_server_rpcs_total`, `node_nfsd_server_threads` and
+`node_nfs_rpc_retransmissions_total` and drops the rest before remote write. Its
+series carry `job="node_exporter_host_nfs"`; the other two keep the exporter's
+`job="integrations/unix"`.
 
 Keep the split when adding a collector: per-namespace ones go in the second
-exporter, everything else in the first. Putting the same collector in both
-produces duplicate series — `lo` exists in every namespace.
+exporter (or the third, adding the series to its keep list), everything else in
+the first. Putting the same collector in two produces duplicate series — `lo`
+exists in every namespace.
 
 `netclass` is the exception that stays in the first: it reads the bind-mounted
 host `/sys`, so it already sees the real interfaces — it does still report every
