@@ -1,7 +1,5 @@
 apiVersion: 1
 
-# Only the NFS server's own RPC counter keeps flowing while nfsd is stalled: the
-# clients' exporters hang on the mount and leave a gap instead of a value.
 # Telegram is opt-in: docker/grafana/run.sh removes this file without a bot token.
 # An install overrides it with a file of the same name in /custom/alerting.
 
@@ -26,7 +24,7 @@ groups:
       - uid: nfs-server-not-answering
         title: NfsServerNotAnswering
         condition: C
-        for: 20s
+        for: 30s
         noDataState: OK
         execErrState: Error
         labels:
@@ -34,13 +32,14 @@ groups:
           service: nfs-server
           area: storage
         annotations:
-          summary: 'The NFS server {{ $labels.domain }} is not answering'
+          summary: 'The NFS server at {{ $labels.mountaddr }} is not answering its clients'
           description: >-
-            The NFS server {{ $labels.domain }} has served almost no requests for
-            about 30s while it was busy just before. Running desktops wait on it
-            and new starts may be refused. A stall that clears by itself in under
-            a minute is a short nfsd hang; if it goes on, read the stacks of the
-            nfsd threads in D state before restarting anything.
+            More than half of the hosts that mount {{ $labels.mountaddr }} have
+            requests waiting on it that it is not answering: by Little's law their
+            requests wait more than 2s on average, where a healthy server answers
+            in milliseconds. Running desktops wait on it and new starts may be
+            refused. If it does not clear by itself, read the stacks of the nfsd
+            threads in D state on the server before restarting anything.
         notification_settings:
           receiver: nfs-server-telegram
         data:
@@ -55,10 +54,23 @@ groups:
                 type: prometheus
                 uid: PBFA97CFB590B2093
               editorMode: code
-              # The baseline ends 2m back so the stall itself does not drag it to zero while it lasts.
+              # with nconnect only the first connection's transport counters exist, hence the scaling
               expr: >-
-                irate(node_nfsd_server_rpcs_total[30s])
-                / (min_over_time(irate(node_nfsd_server_rpcs_total[30s])[5m:10s] offset 2m) > 100)
+                count by (mountaddr) (
+                  (
+                    (
+                        max by (domain, mountaddr) (last_over_time(node_mountstats_nfs_transport_sends_total[2m]) - last_over_time(node_mountstats_nfs_transport_receives_total[2m]))
+                      - sum by (domain, mountaddr) (last_over_time(node_mountstats_nfs_operations_transmissions_total[2m]) - last_over_time(node_mountstats_nfs_operations_requests_total[2m]))
+                      * clamp_max(
+                          max by (domain, mountaddr) (last_over_time(node_mountstats_nfs_transport_sends_total[2m]))
+                          / sum by (domain, mountaddr) (last_over_time(node_mountstats_nfs_operations_transmissions_total[2m])),
+                        1)
+                    ) >= 1
+                  )
+                  / clamp_min(max by (domain, mountaddr) (irate(node_mountstats_nfs_transport_receives_total[2m])), 0.01)
+                  > 2
+                )
+                / count by (mountaddr) (max by (domain, mountaddr) (last_over_time(node_mountstats_nfs_transport_sends_total[2m])))
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -90,8 +102,8 @@ groups:
               conditions:
                 - type: query
                   evaluator:
-                    type: lt
-                    params: [0.1]
+                    type: gt
+                    params: [0.5]
 
   - orgId: 1
     name: nfs-server-counter
@@ -109,18 +121,20 @@ groups:
           service: nfs-server
           area: storage
         annotations:
-          summary: 'The NFS server counter of {{ $labels.domain }} has not moved for 30 min'
+          summary: 'nfsd runs on {{ $labels.domain }} but its request counter has not moved for 30 min'
           description: >-
-            The nfsd request counter of {{ $labels.domain }} moved in the last day
-            and has been flat for 30 min. Either nfsd serves nothing or the counter
-            is read from the wrong network namespace, and NfsServerNotAnswering
-            cannot fire. Check the node_exporter_host_nfs scrape of grafana-alloy.
+            nfsd has threads on {{ $labels.domain }} and its request counter has
+            not moved for 30 min. Either nobody mounts it, or the counter is read
+            from the wrong network namespace (it then stays at 0 for ever while the
+            thread count is the host's) and the NFS server panels and
+            isardvdi:nfs_server_host see nothing. Check the
+            job="node_exporter_host_nfs" series from grafana-alloy (metrics.alloy).
         notification_settings:
           receiver: nfs-server-telegram
         data:
           - refId: A
             relativeTimeRange:
-              from: 86400
+              from: 1800
               to: 0
             datasourceUid: PBFA97CFB590B2093
             model:
@@ -129,16 +143,17 @@ groups:
                 type: prometheus
                 uid: PBFA97CFB590B2093
               editorMode: code
+              # A failover standby keeps its old counter but has no threads.
               expr: >-
                 sum by (domain) (rate(node_nfsd_server_rpcs_total[30m]))
-                and on (domain) (sum by (domain) (increase(node_nfsd_server_rpcs_total[1d])) > 0)
+                and on (domain) (max by (domain) (node_nfsd_server_threads) > 0)
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
           - refId: B
             datasourceUid: __expr__
             relativeTimeRange:
-              from: 86400
+              from: 1800
               to: 0
             model:
               refId: B
@@ -151,7 +166,7 @@ groups:
           - refId: C
             datasourceUid: __expr__
             relativeTimeRange:
-              from: 86400
+              from: 1800
               to: 0
             model:
               refId: C
