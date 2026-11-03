@@ -2453,7 +2453,12 @@ class Storage(RethinkCustomBase):
                                 {
                                     "queue": "core",
                                     "task": "storage_update_parent",
-                                    "job_kwargs": {"kwargs": {"storage_id": self.id}},
+                                    "job_kwargs": {
+                                        "kwargs": {
+                                            "storage_id": self.id,
+                                            "disconnected": True,
+                                        }
+                                    },
                                 }
                             ],
                         }
