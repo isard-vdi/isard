@@ -216,8 +216,40 @@ $(document).ready(function () {
           { data: "memory" },
           { data: "units" },
           { data: null, title: "Variant", orderable: false, defaultContent: "" },
+          {
+            data: null,
+            title: 'Placement <i class="fa fa-info-circle" title="' + PLACEMENT_HELP + '"></i>',
+            orderable: false,
+            defaultContent: "",
+          },
         ],
         columnDefs: [
+          {
+            targets: 7,
+            orderable: false,
+            render: function (data, type, full, meta) {
+              var enabledId = (rowData.profiles_enabled || []).find(function (p) {
+                return p === full.id || p.indexOf(full.id + "~") === 0;
+              });
+              if (!enabledId) return '<span class="text-muted">&mdash;</span>';
+              var current = (full.placements || {})[enabledId] || "pack";
+              var html =
+                '<select class="form-control input-sm vgpu-placement-select" data-id="' +
+                enabledId + '" data-current="' + current + '" title="' + PLACEMENT_HELP +
+                '" style="width:auto; display:inline-block; height:24px; padding:0 4px;">';
+              ["pack", "spread", "round_robin"].forEach(function (o) {
+                html += '<option value="' + o + '"' + (o === current ? " selected" : "") + ">" + o + "</option>";
+              });
+              html += "</select>";
+              var shared = gpuCardsSharing(enabledId);
+              if (shared.length > 1) {
+                var names = shared.map(function (c) { return gpuEscapeAttr(c.name); }).join("&#10;");
+                html += ' <span class="label label-default vgpu-placement-shared" title="Also applies to:&#10;' +
+                  names + '"><i class="fa fa-link"></i> shared by ' + shared.length + " cards</span>";
+              }
+              return html;
+            },
+          },
           {
             targets: 0,
             render: function (data, type, full, meta) {
@@ -431,6 +463,58 @@ $(document).ready(function () {
             enableProfile(reservable_type, item_id, subitem_id, enabled, null, null, false);
           }
       }
+    });
+
+  $("#table-gpus")
+    .find("tbody")
+    .on("change", "select.vgpu-placement-select", function () {
+      var $sel = $(this);
+      var reservable_id = $sel.attr("data-id");
+      var previous = $sel.attr("data-current");
+      var placement = $sel.val();
+      $.ajax({
+        type: "PUT",
+        url: "/api/v4/admin/reservables/vgpu/" + encodeURIComponent(reservable_id) + "/placement",
+        data: JSON.stringify({ placement: placement }),
+        contentType: "application/json",
+        success: function () {
+          $("#table-gpus select.vgpu-placement-select")
+            .filter(function () { return $(this).attr("data-id") === reservable_id; })
+            .val(placement)
+            .attr("data-current", placement);
+          $("#table-gpus table[id^='cl']").each(function () {
+            $(this).DataTable().rows().every(function () {
+              var d = this.data();
+              if (reservable_id.split("~")[0] === d.id) {
+                d.placements = d.placements || {};
+                d.placements[reservable_id] = placement;
+              }
+            });
+          });
+          var shared = gpuCardsSharing(reservable_id);
+          new PNotify({
+            title: "Placement updated",
+            text: reservable_id + " set to " + placement +
+              (shared.length > 1 ? " on its " + shared.length + " cards" : ""),
+            hide: true,
+            delay: 2500,
+            opacity: 1,
+            type: "success",
+          });
+        },
+        error: function (data) {
+          $sel.val(previous);
+          new PNotify({
+            title: "ERROR updating placement",
+            text: data.responseJSON ? data.responseJSON.description : "Something went wrong",
+            hide: true,
+            delay: 3000,
+            icon: "fa fa-warning",
+            opacity: 1,
+            type: "error",
+          });
+        },
+      });
     });
 
   $('#modalDeleteGPUForm #notify-user').on("ifUnchecked", function () {
@@ -1189,4 +1273,21 @@ function renderProgressGPU(progress, total) {
               aria-valuemin="0" aria-valuemax="${total}" style="width:${(progress / total) * 100}%;">
             </div>
           </div></span>`;
+}
+
+var PLACEMENT_HELP =
+  "Applies to every card that enables this profile/variant, and orders the cards within each hypervisor. " +
+  "pack: fill a card before the next. spread: emptiest card first. round_robin: rotate.";
+
+function gpuEscapeAttr(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+function gpuCardsSharing(reservable_id) {
+  var out = [];
+  gpus_table.rows().every(function () {
+    var d = this.data();
+    if ((d.profiles_enabled || []).indexOf(reservable_id) >= 0) out.push(d);
+  });
+  return out;
 }

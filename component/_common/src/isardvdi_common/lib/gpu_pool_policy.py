@@ -224,3 +224,48 @@ def decide_reconcile_action(
         }
 
     return {"action": "apply", "profile": effective}
+
+
+PLACEMENT_MODES = ("pack", "spread", "round_robin")
+PLACEMENT_DEFAULT = "pack"
+
+
+def order_free_cards(free_cards, mode, cursor=None):
+    """Pick a card from free_cards (each with gpu_id, free) per mode; returns (chosen, new_cursor)."""
+    if not free_cards:
+        return None, cursor
+
+    if mode == "spread":
+        chosen = min(
+            free_cards, key=lambda c: (-int(c.get("free", 0)), c.get("gpu_id", ""))
+        )
+        return chosen, None
+
+    if mode == "round_robin":
+        # Rotate by gpu_id (not index) so rotation survives the free-card set changing.
+        ordered = sorted(free_cards, key=lambda c: c.get("gpu_id", ""))
+        chosen = None
+        if cursor is not None:
+            for c in ordered:
+                if c.get("gpu_id", "") > cursor:
+                    chosen = c
+                    break
+        if chosen is None:  # cursor None, or >= last -> wrap to first
+            chosen = ordered[0]
+        return chosen, chosen.get("gpu_id")
+
+    return free_cards[0], None
+
+
+def apply_pending(free_cards, pending_by_gpu):
+    """Copies of free_cards with each free reduced by its in-flight starts (clamped at 0)."""
+    if not pending_by_gpu:
+        return [dict(c) for c in free_cards]
+    out = []
+    for c in free_cards:
+        c2 = dict(c)
+        pend = int(pending_by_gpu.get(c.get("gpu_id"), 0))
+        if pend:
+            c2["free"] = max(0, int(c2.get("free", 0)) - pend)
+        out.append(c2)
+    return out

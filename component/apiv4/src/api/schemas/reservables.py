@@ -106,6 +106,7 @@ class BookableItemResponse(BaseModel):
     units: Optional[int] = None
     total_units: Optional[int] = None
     categories: List[str] = []
+    placement: str = "pack"
 
 
 class AvailableReservable(BaseModel):

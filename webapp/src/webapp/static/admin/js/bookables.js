@@ -70,6 +70,15 @@ $(document).ready(function () {
       { data: "units", defaultContent: "Any" },
       { data: "total_units" },
       {
+        data: "placement",
+        defaultContent: "pack",
+        render: function (data, type, full) {
+          if (full.id === "None") return "-";
+          if (type !== "display") return data || "pack";
+          return '<span class="label label-default vgpu-placement">' + (data || "pack") + "</span>";
+        },
+      },
+      {
         className: "actions-control",
         orderable: false,
         data: null,

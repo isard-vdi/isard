@@ -29,6 +29,7 @@ _BOOKABLES = [
         "name": "GPU X 8Q",
         "total_units": 2,
         "categories": [],
+        "placement": "round_robin",
     },
 ]
 
@@ -48,6 +49,21 @@ def test_list_bookables_returns_enriched_categories(test_client):
     assert items["NVIDIA-X-8Q"]["categories"] == []
     # response model whitelists fields: the stray key must not leak
     assert "item_id" not in items["NVIDIA-X-passthrough"]
+
+
+def test_list_bookables_carries_the_placement_mode(test_client):
+    with patch(
+        "isardvdi_common.lib.bookings.reservables.ResourceItemsGpus.list_bookables",
+        return_value=_BOOKABLES,
+    ):
+        response = test_client(
+            url="/items/bookables/gpus", method="GET", jwt=MockJWT(role_id="admin")
+        )
+
+    assert response.status_code == 200
+    items = {it["id"]: it for it in response.json()}
+    assert items["NVIDIA-X-8Q"]["placement"] == "round_robin"
+    assert items["NVIDIA-X-passthrough"]["placement"] == "pack"
 
 
 def test_list_bookables_unknown_type_404(test_client):
