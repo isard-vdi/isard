@@ -1,0 +1,45 @@
+<!-- extend base layout -->
+{% extends "base.html" %} {% block css %}
+{% endblock %} {% block content %}
+<div class="row">
+  <div class="col-md-12 col-sm-12 col-xs-12">
+    <div class="x_panel">
+      <div class="x_title">
+        <h3><i class="fa fa-briefcase"></i> GPUs <small></small></h3>
+        <ul class="nav navbar-right panel_toolbox">
+          <li><a class="btn-new-gpu" data-panel="gpus"><span style="color: #5499c7; "><i class="fa fa-plus"></i> Add new</span></a></li>
+        </ul>
+        <div class="clearfix"></div>
+      </div>
+      <div class="x_content">
+        <table id="table-gpus" class="table">
+          <thead>
+            <tr>
+              <th></th>
+              <th>Name</th>
+              <th>Description</th>
+              <th>Physical Dev</th>
+              <th>Active Profile</th>
+              <th>Plans</th>
+              <th>Desktops started</th>
+              <th>Brand</th>
+              <th>Model</th>
+              <th>Architecture</th>
+              <th>Memory</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  {% include '/admin/pages/gpus_modals.html' %}
+</div>
+{% endblock %} {% block pagescript %}
+
+<script src="/isard-admin/static/js/restful.js"></script>
+<script src="/isard-admin/static/admin/js/gpus.js"></script>
+<script src="/isard-admin/static/admin/js/domain_info_modal.js"></script>
+{% endblock %}

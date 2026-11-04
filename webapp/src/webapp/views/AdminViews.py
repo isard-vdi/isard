@@ -410,6 +410,18 @@ def admin_hypervisors():
     )
 
 
+@app.route("/isard-admin/admin/gpus", methods=["GET"])
+@login_required
+@isAdmin
+def admin_gpus():
+    return render_webapp(
+        "admin/pages/gpus.html",
+        title="GPUs",
+        header="GPUs",
+        nav="GPUs",
+    )
+
+
 if show_operations:
 
     @app.route("/isard-admin/admin/operations", methods=["GET"])

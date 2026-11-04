@@ -8,9 +8,9 @@ contract for the E2E test `tests/webapp/gpus.spec.js`.
 ## Scope
 
 - **Component**: admininistration panel.
-- **Screen**: **GPUs** section inside the **Hypervisors** view. The
-  **Bookables** screen is secondary: we check side effects of the
-  profile flow there.
+- **Screen**: the **GPUs** page (`/isard-admin/admin/gpus`), with its own
+  entry in the sidebar next to **Hypervisors**. The **Bookables** screen is
+  secondary: we check side effects of the profile flow there.
 - **Actions covered**:
   - Create a new GPU tied to an existing GPU profile.
   - Edit the name and description of an existing GPU.
@@ -43,13 +43,31 @@ recover and clean it up even if assertions fail.
 
 ---
 
+## Scenario 0 — *the GPUs page has its own sidebar entry*
+
+### Given
+
+1. The administrator is authenticated in the webapp.
+
+### When
+
+1. They open the **Hypervisors** page.
+2. They pick **GPUs** in the sidebar.
+
+### Then
+
+1. The Hypervisors page shows no GPU table and no **Add new GPU** button.
+2. The browser is on `/isard-admin/admin/gpus`, with the GPU table and the
+   **Add new GPU** button visible.
+
+---
+
 ## Scenario 1 — *admin creates a GPU and sees it listed*
 
 ### Given
 
 1. The administrator is authenticated in the webapp.
-2. They are on the **Hypervisors** page and the **GPUs** section table
-   has loaded.
+2. They are on the **GPUs** page and its table has loaded.
 
 ### When
 
@@ -452,7 +470,7 @@ If the admin picks a profile **different** from the active one:
 
 ## Scenario 13 — *end-to-end check on the Bookables screen*
 
-> Minimal cross-check between the **Hypervisors** screen and the
+> Minimal cross-check between the **GPUs** screen and the
 > **Bookables** screen: when enabling a GPU profile from the details
 > subtable, the matching entry must appear in Bookables.
 
@@ -466,7 +484,7 @@ If the admin picks a profile **different** from the active one:
 
 ### When
 
-1. The admin enters the **Hypervisors** screen and locates the GPU row
+1. The admin enters the **GPUs** screen and locates the GPU row
    in `#table-gpus`.
 2. They click the row's detail button to expand it and see the
    profiles subtable.
