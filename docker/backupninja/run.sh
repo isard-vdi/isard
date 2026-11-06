@@ -112,7 +112,16 @@ borg init -e none /backup/stats > /dev/null 2>&1 || true
 mkdir -p /backup/config
 borg init -e none /backup/config > /dev/null 2>&1 || true
 mkdir -p /backup/disks
-borg init -e none /backup/disks > /dev/null 2>&1 || true
+DISKS_REPO_CREATED=""
+if borg init -e none /backup/disks > /dev/null 2>&1; then
+    DISKS_REPO_CREATED="--created"
+fi
+# the repository decides: another chunker would store every disk again
+DISKS_REPO_CREATE_OPTIONS=""
+if [ "$BACKUP_DISKS_ENABLED" = "true" ]; then
+    DISKS_REPO_CREATE_OPTIONS="$(isardvdi-backup-create-options /backup/disks $DISKS_REPO_CREATED)" || DISKS_REPO_CREATE_OPTIONS=""
+fi
+export DISKS_REPO_CREATE_OPTIONS
 mkdir -p /backup/pools
 borg init -e none /backup/pools > /dev/null 2>&1 || true
 mkdir -p /backup/extract
@@ -263,8 +272,8 @@ if [ "$BACKUP_DISKS_ENABLED" = "true" ]; then
         echo "               - TEMPLATES: $BACKUP_DISKS_TEMPLATES_ENABLED"
         echo "               -    GROUPS: $BACKUP_DISKS_GROUPS_ENABLED"
         echo "               -     MEDIA: $BACKUP_DISKS_MEDIA_ENABLED"
-        if [ -n "$BACKUP_DISKS_CREATE_OPTIONS" ]; then
-            echo "               Extra borg create options: $BACKUP_DISKS_CREATE_OPTIONS"
+        if [ -n "$DISKS_REPO_CREATE_OPTIONS" ]; then
+            echo "               Chunker options of the repository: $DISKS_REPO_CREATE_OPTIONS"
         fi
         echo "               Logs can be found at $LOG_FILE folder"
     fi
@@ -300,9 +309,6 @@ if [ "$BACKUP_POOLS_ENABLED" = "true" ]; then
     if [ -z "$1" ]; then
         echo "POOLS ENABLED: Enabled storage-pools backup $BACKUP_POOLS_WHEN with $BACKUP_POOLS_PRUNE prune policy"
         echo "               Excluding: $BACKUP_POOLS_EXCLUDE"
-        if [ -n "$BACKUP_POOLS_CREATE_OPTIONS" ]; then
-            echo "               Extra borg create options: $BACKUP_POOLS_CREATE_OPTIONS"
-        fi
         echo "               Logs can be found at $LOG_FILE folder"
     fi
 
