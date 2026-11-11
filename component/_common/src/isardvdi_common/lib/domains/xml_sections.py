@@ -52,6 +52,32 @@ class XmlSectionsProcessed(RethinkSharedConnection):
             ).run(cls._rdb_connection)
 
     @classmethod
+    def get_domain_xml_options(cls, domain_id: str) -> dict:
+        """Read a domain's create_dict.hardware.xml_options dict, or {}."""
+        with cls._rdb_context():
+            options = (
+                r.table("domains")
+                .get(domain_id)
+                .default({})
+                .get_field("create_dict")
+                .default({})
+                .get_field("hardware")
+                .default({})
+                .get_field("xml_options")
+                .default({})
+                .run(cls._rdb_connection)
+            )
+        return options or {}
+
+    @classmethod
+    def update_domain_xml_options(cls, domain_id: str, options: dict) -> None:
+        """Replace a domain's xml_options (r.literal, not a recursive merge)."""
+        with cls._rdb_context():
+            r.table("domains").get(domain_id).update(
+                {"create_dict": {"hardware": {"xml_options": r.literal(options)}}}
+            ).run(cls._rdb_connection)
+
+    @classmethod
     def get_domain_capabilities(cls) -> dict:
         """Fetch ``info.domain_capabilities`` from any hypervisor that
         has populated it.

@@ -25,6 +25,15 @@ from rethinkdb import r
 
 _get_config_cache: SynchronizedTTLCache = SynchronizedTTLCache(maxsize=10, ttl=1)
 
+GUEST_PERF_DEFAULTS_KEYS = (
+    "disk_cache",
+    "disk_io",
+    "disk_discard",
+    "memballoon_model",
+    "cpu_mode",
+    "cpu_migratable",
+)
+
 
 class Config(RethinkCustomBase):
 
@@ -407,3 +416,28 @@ class Config(RethinkCustomBase):
                 cls._rdb_connection
             )
         cls.clear_get_config_cache()
+
+    @classmethod
+    def get_guest_perf_defaults(cls) -> dict:
+        """Read guest_perf_defaults, every key defaulting to "default"."""
+        with cls._rdb_context():
+            row = (
+                r.table(cls._rdb_table)
+                .get(1)
+                .pluck("guest_perf_defaults")
+                .default({})
+                .run(cls._rdb_connection)
+            )
+        stored = (row or {}).get("guest_perf_defaults") or {}
+        return {key: stored.get(key, "default") for key in GUEST_PERF_DEFAULTS_KEYS}
+
+    @classmethod
+    def set_guest_perf_defaults(cls, data: dict) -> dict:
+        """Persist guest_perf_defaults as a full-block replace; returns the new values."""
+        block = {key: data.get(key, "default") for key in GUEST_PERF_DEFAULTS_KEYS}
+        with cls._rdb_context():
+            r.table(cls._rdb_table).get(1).update(
+                {"guest_perf_defaults": r.literal(block)}
+            ).run(cls._rdb_connection)
+        cls.clear_get_config_cache()
+        return cls.get_guest_perf_defaults()

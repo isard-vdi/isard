@@ -39,6 +39,7 @@ from api.schemas.admin.domains import (
     AdminDomainViewerDataResponse,
     AdminDomainXmlCapabilitiesResponse,
     AdminDomainXmlData,
+    AdminDomainXmlOptionsData,
     AdminDomainXmlParseData,
     AdminDomainXmlResponse,
     AdminDomainXmlSectionsGetResponse,
@@ -71,6 +72,39 @@ from isardvdi_common.schemas.domains import DomainKindEnum
 from pydantic import ValidationError
 
 tag = "admin_domains"
+
+
+_XML_OPTIONS_LABELS = {
+    "disk_cache": "Disk cache",
+    "disk_io": "Disk I/O engine",
+    "disk_discard": "Disk discard",
+    "memballoon_model": "Memory balloon",
+    "cpu_mode": "CPU mode",
+    "cpu_migratable": "CPU migratable",
+}
+
+
+def _xml_option_values(key: str) -> list[str]:
+    """Canonical value list of an XML option, from its field annotation."""
+    from typing import get_args
+
+    annotation = AdminDomainXmlOptionsData.model_fields[key].annotation
+    return list(get_args(annotation))
+
+
+def _build_xml_options_spec(caps: dict) -> dict:
+    """xml_options_spec; cpu_mode is narrowed to the hypervisor's modes."""
+    reported = caps.get("cpu_modes") if isinstance(caps, dict) else None
+    spec = {}
+    for key, label in _XML_OPTIONS_LABELS.items():
+        values = _xml_option_values(key)
+        if key == "cpu_mode" and reported:
+            allowed = set(reported)
+            values = ["default"] + [
+                value for value in values if value != "default" and value in allowed
+            ]
+        spec[key] = {"label": label, "values": values}
+    return spec
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -711,6 +745,88 @@ async def admin_domain_hardware(request: Request, domain_id: str):
             request,
             "internal_server",
             "Failed to get domain hardware",
+            traceback.format_exc(),
+        )
+
+
+@admin_router.get(
+    "/admin/item/domain/{domain_id}/xml_options",
+    tags=[tag],
+    response_model=AdminDomainXmlOptionsData,
+    summary="Get domain XML performance options",
+    description=(
+        "Returns the per-domain libvirt-XML performance overrides "
+        "(disk cache/io/discard, memballoon, cpu mode/migratable). "
+        "Every key defaults to ``default`` (unset) when the "
+        "domain has no stored override. Applied on the NEXT desktop start."
+    ),
+    responses={
+        200: {"description": "Domain XML options retrieved"},
+        500: {"model": ErrorResponse},
+    },
+)
+async def admin_domain_xml_options_get(request: Request, domain_id: str):
+    try:
+        result = await asyncio.to_thread(
+            AdminDomainsService.get_domain_xml_options,
+            request.token_payload,
+            domain_id,
+        )
+        return JSONResponse(
+            content=AdminDomainXmlOptionsData(**result).model_dump(mode="json"),
+            status_code=200,
+        )
+    except Error:
+        raise
+    except Exception:
+        raise await Error.create(
+            request,
+            "internal_server",
+            "Failed to get domain XML options",
+            traceback.format_exc(),
+        )
+
+
+@admin_router.post(
+    "/admin/item/domain/{domain_id}/xml_options",
+    tags=[tag],
+    response_model=AdminDomainXmlOptionsData,
+    summary="Set domain XML performance options",
+    description=(
+        "Persists the per-domain libvirt-XML performance overrides under "
+        "``create_dict.hardware.xml_options``. The body is validated by the "
+        "``AdminDomainXmlOptionsData`` model (a buffered disk_cache with "
+        "disk_io='native' is rejected). Keys reset to ``default`` disappear "
+        "from storage. Takes effect on the NEXT desktop start."
+    ),
+    responses={
+        200: {"description": "Domain XML options saved"},
+        422: {"model": ErrorResponse},
+        500: {"model": ErrorResponse},
+    },
+)
+async def admin_domain_xml_options_set(
+    request: Request, domain_id: str, data: AdminDomainXmlOptionsData
+):
+    try:
+        options = data.model_dump(mode="json")
+        await asyncio.to_thread(
+            AdminDomainsService.set_domain_xml_options,
+            request.token_payload,
+            domain_id,
+            options,
+        )
+        return JSONResponse(
+            content=AdminDomainXmlOptionsData(**options).model_dump(mode="json"),
+            status_code=200,
+        )
+    except Error:
+        raise
+    except Exception:
+        raise await Error.create(
+            request,
+            "internal_server",
+            "Failed to set domain XML options",
             traceback.format_exc(),
         )
 
@@ -1482,10 +1598,12 @@ async def admin_domain_xml_capabilities(request: Request):
         from api.services.xml_sections import get_domain_capabilities
 
         caps = get_domain_capabilities()
+        caps = dict(caps) if isinstance(caps, dict) else {}
+        caps["xml_options_spec"] = _build_xml_options_spec(caps)
         return JSONResponse(
-            content=AdminDomainXmlCapabilitiesResponse(
-                root=caps if isinstance(caps, dict) else {}
-            ).model_dump(mode="json"),
+            content=AdminDomainXmlCapabilitiesResponse(root=caps).model_dump(
+                mode="json"
+            ),
             status_code=200,
         )
     except Error:

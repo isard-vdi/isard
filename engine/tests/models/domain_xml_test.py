@@ -674,6 +674,35 @@ def test_set_vdisk_does_not_apply_cache_attribute(monkeypatch):
     assert driver.get("type") == "qcow2"
 
 
+def test_set_disk_driver_perf_io_downgrade_is_per_disk():
+    """The native->io_uring downgrade is decided per disk."""
+    xml = (
+        '<domain type="kvm">'
+        "<devices>"
+        "<emulator>/usr/bin/qemu-kvm</emulator>"
+        '<disk type="file" device="disk">'
+        '  <driver name="qemu" type="qcow2" cache="writeback"/>'
+        '  <source file="/var/isard/a.qcow2"/>'
+        '  <target dev="vda" bus="virtio"/>'
+        "</disk>"
+        '<disk type="file" device="disk">'
+        '  <driver name="qemu" type="qcow2" cache="none"/>'
+        '  <source file="/var/isard/b.qcow2"/>'
+        '  <target dev="vdb" bus="virtio"/>'
+        "</disk>"
+        "</devices>"
+        "</domain>"
+    )
+    x = DomainXML(xml)
+    x.set_disk_driver_perf(io="native", discard="unmap")
+    drivers = _parse(x.return_xml()).xpath('//disk[@device="disk"]/driver')
+    # disk0 (buffered) downgraded; disk1 (none/O_DIRECT) keeps native
+    assert drivers[0].get("io") == "io_uring"
+    assert drivers[1].get("io") == "native"
+    for d in drivers:
+        assert d.get("discard") == "unmap"
+
+
 def test_set_disk_driver_cache_top_level_still_applies():
     """Top-level set_disk_driver_cache (the legitimate apply path used by
     recreate_xml_to_start when disk_cache is NOT protected) still mutates
@@ -2245,3 +2274,161 @@ def test_recreate_xml_if_start_paused_inserts_missing_emulator():
     devices = tree.xpath("/domain/devices")[0]
     assert devices[0].tag == "emulator"
     assert devices[0].text == "/usr/bin/qemu-kvm"
+
+
+# ---- per-domain XML performance options (xml_options) ----------------------
+
+
+def test_set_disk_driver_cache_override_beats_env(monkeypatch):
+    """A per-domain disk_cache override wins over the env default."""
+    monkeypatch.setenv("ENGINE_GUESTS_DISK_DRIVER_CACHE", "writeback")
+    x = DomainXML(_two_disk_domain_xml())
+    x.set_disk_driver_cache(override="none")
+    drivers = _parse(x.return_xml()).xpath('//disk[@device="disk"]/driver')
+    assert len(drivers) == 2
+    assert all(d.get("cache") == "none" for d in drivers)
+
+
+def test_set_disk_driver_perf_downgrades_native_when_cache_buffered():
+    """Native io is downgraded to io_uring under a buffered cache."""
+    xml = (
+        '<domain type="kvm">'
+        "<devices>"
+        '<disk type="file" device="disk">'
+        '  <driver name="qemu" type="qcow2" cache="writeback"/>'
+        '  <source file="/a.qcow2"/>'
+        '  <target dev="vda" bus="virtio"/>'
+        "</disk>"
+        "</devices>"
+        "</domain>"
+    )
+    x = DomainXML(xml)
+    x.set_disk_driver_perf(io="native")
+    driver = _parse(x.return_xml()).xpath('//disk[@device="disk"]/driver')[0]
+    assert driver.get("io") == "io_uring"
+    assert driver.get("cache") == "writeback"
+
+
+def test_set_disk_driver_perf_sets_io_uring_and_discard():
+    """With an unbuffered cache, io and discard apply to every data disk."""
+    x = DomainXML(_two_disk_domain_xml())
+    x.set_disk_driver_perf(io="io_uring", discard="unmap")
+    drivers = _parse(x.return_xml()).xpath('//disk[@device="disk"]/driver')
+    assert len(drivers) == 2
+    assert all(d.get("io") == "io_uring" for d in drivers)
+    assert all(d.get("discard") == "unmap" for d in drivers)
+
+
+def test_set_memballoon_model_sets_and_creates():
+    """set_memballoon_model sets an existing <memballoon> or creates one."""
+    # existing memballoon
+    xml = (
+        '<domain type="kvm">'
+        "<devices>"
+        '<memballoon model="virtio"/>'
+        "</devices>"
+        "</domain>"
+    )
+    x = DomainXML(xml)
+    x.set_memballoon_model("none")
+    mb = _parse(x.return_xml()).xpath("/domain/devices/memballoon")
+    assert len(mb) == 1
+    assert mb[0].get("model") == "none"
+
+    # no memballoon -> created
+    x2 = DomainXML('<domain type="kvm"><devices/></domain>')
+    x2.set_memballoon_model("virtio")
+    mb2 = _parse(x2.return_xml()).xpath("/domain/devices/memballoon")
+    assert len(mb2) == 1
+    assert mb2[0].get("model") == "virtio"
+
+
+def test_set_cpu_migratable_sets_attr():
+    """set_cpu_migratable sets @migratable on an existing <cpu>."""
+    xml = '<domain type="kvm"><cpu mode="host-model"/></domain>'
+    x = DomainXML(xml)
+    x.set_cpu_migratable("off")
+    cpu = _parse(x.return_xml()).xpath("/domain/cpu")[0]
+    assert cpu.get("migratable") == "off"
+
+
+def test_xml_options_all_default_is_noop():
+    """xml_options all at "default" add no attribute."""
+    xo = {
+        "disk_cache": "default",
+        "disk_io": "default",
+        "disk_discard": "default",
+        "memballoon_model": "default",
+        "cpu_mode": "default",
+        "cpu_migratable": "default",
+    }
+    # every key resolves to None
+    for key in xo:
+        assert dxml._opt(xo, key) is None
+    # get_xml_options unwraps create_dict.hardware.xml_options
+    assert (
+        dxml.get_xml_options({"create_dict": {"hardware": {"xml_options": xo}}}) == xo
+    )
+    assert dxml.get_xml_options({}) == {}
+
+    x = DomainXML(_two_disk_domain_xml())
+    x.set_disk_driver_cache(override=dxml._opt(xo, "disk_cache"))
+    x.set_disk_driver_perf(
+        io=dxml._opt(xo, "disk_io"), discard=dxml._opt(xo, "disk_discard")
+    )
+    drivers = _parse(x.return_xml()).xpath('//disk[@device="disk"]/driver')
+    for d in drivers:
+        assert d.get("cache") is None
+        assert d.get("io") is None
+        assert d.get("discard") is None
+
+
+# ---- global guest_perf_defaults precedence (_opt 3rd arg) ------------------
+
+
+def test_opt_per_domain_beats_global():
+    """A per-domain xml_options value wins over the global default."""
+    xo = {"disk_cache": "none"}
+    assert dxml._opt(xo, "disk_cache", "writeback") == "none"
+
+
+def test_opt_global_used_when_per_domain_unset():
+    """An unset per-domain value falls back to the global default."""
+    assert dxml._opt({}, "disk_cache", "writeback") == "writeback"
+    assert dxml._opt({"disk_cache": "default"}, "disk_cache", "none") == "none"
+    assert dxml._opt({"disk_cache": ""}, "disk_cache", "unmap") == "unmap"
+    assert dxml._opt(None, "cpu_mode", "host-passthrough") == "host-passthrough"
+
+
+def test_opt_both_unset_is_none():
+    """Both unset resolve to None, leaving the env or hardcoded default."""
+    assert dxml._opt({}, "disk_cache") is None
+    assert dxml._opt({}, "disk_cache", "default") is None
+    assert dxml._opt({"disk_cache": "default"}, "disk_cache", "default") is None
+    assert dxml._opt({"disk_cache": ""}, "disk_cache", "") is None
+
+
+def test_opt_global_native_io_downgraded_at_apply():
+    """A global native io still gets the buffered-cache downgrade."""
+    # Resolve as the engine does: no per-domain override, global says native.
+    io = dxml._opt({}, "disk_io", "native")
+    assert io == "native"
+    # A buffered cache is already present (e.g. via global disk_cache=writeback).
+    cache = dxml._opt({}, "disk_cache", "writeback")
+    x = DomainXML(_two_disk_domain_xml())
+    x.set_disk_driver_cache(override=cache)
+    x.set_disk_driver_perf(io=io)
+    drivers = _parse(x.return_xml()).xpath('//disk[@device="disk"]/driver')
+    assert len(drivers) == 2
+    assert all(d.get("cache") == "writeback" for d in drivers)
+    assert all(d.get("io") == "io_uring" for d in drivers)
+
+
+def test_opt_env_still_applies_when_global_and_per_domain_unset(monkeypatch):
+    """With both unset, the env still sets the cache."""
+    monkeypatch.setenv("ENGINE_GUESTS_DISK_DRIVER_CACHE", "writeback")
+    x = DomainXML(_two_disk_domain_xml())
+    # override resolves to None (both unset) -> env is the fallback.
+    x.set_disk_driver_cache(override=dxml._opt({}, "disk_cache"))
+    drivers = _parse(x.return_xml()).xpath('//disk[@device="disk"]/driver')
+    assert all(d.get("cache") == "writeback" for d in drivers)

@@ -715,3 +715,69 @@
         </div>
     </div>
 </div>
+
+<div class="modal fade" id="modalEditGuestPerfDefaults" tabindex="-1" role="dialog" aria-labelledby="myModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal">
+                    <span aria-hidden="true">&times;</span>
+                    <span class="sr-only">Close</span>
+                </button>
+                <h4 class="modal-title"><i class="fa fa-sliders"></i> Guest performance defaults</h4>
+            </div>
+            <div class="modal-body">
+                <p class="text-muted">Applied by the engine to every desktop at start. A per-domain XML override, when set, takes precedence. "Default" leaves the engine's current behaviour untouched.</p>
+                <form id="modalEditGuestPerfDefaultsForm">
+                    <div class="row">
+                        <div class="form-group col-md-4 col-sm-6 col-xs-12">
+                            <label>Disk cache</label>
+                            <select class="form-control guest-perf-default" data-perf-key="disk_cache">
+                                <option value="default">Default</option>
+                            </select>
+                        </div>
+                        <div class="form-group col-md-4 col-sm-6 col-xs-12">
+                            <label>Disk I/O engine</label>
+                            <select class="form-control guest-perf-default" data-perf-key="disk_io">
+                                <option value="default">Default</option>
+                            </select>
+                            <small id="guestPerfDiskIoHint" class="text-muted" style="display: none;">native is invalid with a buffered cache; switched to io_uring.</small>
+                        </div>
+                        <div class="form-group col-md-4 col-sm-6 col-xs-12">
+                            <label>Disk discard</label>
+                            <select class="form-control guest-perf-default" data-perf-key="disk_discard">
+                                <option value="default">Default</option>
+                            </select>
+                        </div>
+                        <div class="form-group col-md-4 col-sm-6 col-xs-12">
+                            <label>Memory balloon</label>
+                            <select class="form-control guest-perf-default" data-perf-key="memballoon_model">
+                                <option value="default">Default</option>
+                            </select>
+                        </div>
+                        <div class="form-group col-md-4 col-sm-6 col-xs-12">
+                            <label>CPU mode</label>
+                            <select class="form-control guest-perf-default" data-perf-key="cpu_mode">
+                                <option value="default">Default</option>
+                            </select>
+                        </div>
+                        <div class="form-group col-md-4 col-sm-6 col-xs-12">
+                            <label>CPU migratable</label>
+                            <select class="form-control guest-perf-default" data-perf-key="cpu_migratable">
+                                <option value="default">Default</option>
+                            </select>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <ul class="nav navbar-left panel_toolbox">
+                    <li><button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button></li>
+                </ul>
+                <ul class="nav navbar-right panel_toolbox">
+                    <li><button id="guestPerfDefaultsSend" type="button" class="btn btn-success">Update defaults</button></li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>

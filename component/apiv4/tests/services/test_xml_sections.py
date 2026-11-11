@@ -771,3 +771,82 @@ def test_vgpu_mdev_hostdev_roundtrips():
         == "4b20d080-1b54-4048-85b3-a6a62d165c01"
     )
     assert _canonical(merged) == _canonical(_VGPU_MDEV_DOMAIN)
+
+
+# Per-domain XML performance options (xml_options).
+
+from unittest.mock import patch
+
+from pydantic import ValidationError
+
+JWT_PAYLOAD_ADMIN = {
+    "user_id": "u-admin",
+    "category_id": "default",
+    "group_id": "default-default",
+    "role_id": "admin",
+}
+
+
+def test_xml_options_rejects_buffered_cache_with_native_io():
+    """The POST body model rejects writeback with native io."""
+    from api.schemas.admin.domains import AdminDomainXmlOptionsData
+
+    with pytest.raises(ValidationError):
+        AdminDomainXmlOptionsData(disk_cache="writeback", disk_io="native")
+
+
+def test_xml_options_allows_buffered_cache_with_io_uring():
+    """A buffered cache is fine with io_uring (the safe replacement)."""
+    from api.schemas.admin.domains import AdminDomainXmlOptionsData
+
+    model = AdminDomainXmlOptionsData(disk_cache="writeback", disk_io="io_uring")
+    assert model.disk_cache == "writeback"
+    assert model.disk_io == "io_uring"
+
+
+def test_set_domain_xml_options_persists_and_drops_defaults():
+    """A valid POST persists through the common lib without default keys."""
+    from api.services.admin.domains import AdminDomainsService
+
+    options = {
+        "disk_cache": "writeback",
+        "disk_io": "io_uring",
+        "disk_discard": "default",
+        "memballoon_model": "default",
+        "cpu_mode": "host-passthrough",
+        "cpu_migratable": "default",
+    }
+    with patch.object(AdminDomainsService, "owns_domain_id", return_value=None), patch(
+        "isardvdi_common.lib.domains.xml_sections.XmlSectionsProcessed."
+        "update_domain_xml_options"
+    ) as mock_update:
+        AdminDomainsService.set_domain_xml_options(JWT_PAYLOAD_ADMIN, "d-1", options)
+    mock_update.assert_called_once()
+    domain_id_arg, persisted = mock_update.call_args.args
+    assert domain_id_arg == "d-1"
+    # Only the non-default keys survive.
+    assert persisted == {
+        "disk_cache": "writeback",
+        "disk_io": "io_uring",
+        "cpu_mode": "host-passthrough",
+    }
+
+
+def test_get_domain_xml_options_backfills_all_keys():
+    """GET always returns all keys defaulting to 'default'."""
+    from api.services.admin.domains import AdminDomainsService
+
+    with patch.object(AdminDomainsService, "owns_domain_id", return_value=None), patch(
+        "isardvdi_common.lib.domains.xml_sections.XmlSectionsProcessed."
+        "get_domain_xml_options",
+        return_value={"disk_cache": "none"},
+    ):
+        result = AdminDomainsService.get_domain_xml_options(JWT_PAYLOAD_ADMIN, "d-1")
+    assert result == {
+        "disk_cache": "none",
+        "disk_io": "default",
+        "disk_discard": "default",
+        "memballoon_model": "default",
+        "cpu_mode": "default",
+        "cpu_migratable": "default",
+    }
