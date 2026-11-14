@@ -2601,9 +2601,13 @@ class HypervisorsProcessed(RethinkSharedConnection):
                 "not_found", "Hypervisor with ID " + hyper_id + " does not exist."
             )
 
+        # The orchestrator only clears an only_forced it set itself
+        if not only_forced and not hypervisor.get("only_forced_by_orchestrator"):
+            return
+
         with cls._rdb_context():
             r.table("hypervisors").get(hyper_id).update(
-                {"only_forced": only_forced}
+                {"only_forced": only_forced, "only_forced_by_orchestrator": only_forced}
             ).run(cls._rdb_connection)
 
     @classmethod
