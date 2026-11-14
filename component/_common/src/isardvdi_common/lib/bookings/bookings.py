@@ -19,6 +19,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import logging as log
+import os
 import traceback
 import uuid
 from datetime import datetime, timedelta
@@ -851,6 +852,8 @@ class BookingsProcessed(RethinkSharedConnection):
 
     @classmethod
     def get_booking_profile_count_within_one_hour(cls):
+        power_on_minutes = int(os.environ.get("BOOKINGS_GPU_POWER_ON_MINUTES") or 30)
+        power_off_minutes = int(os.environ.get("BOOKINGS_GPU_POWER_OFF_MINUTES") or 60)
         with cls._rdb_context():
             forecast_0 = list(
                 r.table("bookings")
@@ -876,7 +879,7 @@ class BookingsProcessed(RethinkSharedConnection):
         with cls._rdb_context():
             forecast_30 = list(
                 r.table("bookings")
-                .filter(r.row["start"] <= r.now().add(60 * 30))
+                .filter(r.row["start"] <= r.now().add(60 * power_on_minutes))
                 .filter(r.row["end"] >= r.now())
                 .concat_map(
                     lambda booking: booking["reservables"]["vgpus"]
@@ -898,7 +901,7 @@ class BookingsProcessed(RethinkSharedConnection):
         with cls._rdb_context():
             forecast_60 = list(
                 r.table("bookings")
-                .filter(r.row["start"] <= r.now().add(60 * 60))
+                .filter(r.row["start"] <= r.now().add(60 * power_off_minutes))
                 .filter(r.row["end"] >= r.now())
                 .concat_map(
                     lambda booking: booking["reservables"]["vgpus"]
@@ -949,13 +952,15 @@ class BookingsProcessed(RethinkSharedConnection):
                 "to_create": {
                     "units": cls.bookings_max_units(forecast_30_plans),
                     "date": (
-                        datetime.now().astimezone() + timedelta(minutes=30)
+                        datetime.now().astimezone()
+                        + timedelta(minutes=power_on_minutes)
                     ).isoformat(),
                 },
                 "to_destroy": {
                     "units": cls.bookings_max_units(forecast_60_plans),
                     "date": (
-                        datetime.now().astimezone() + timedelta(minutes=60)
+                        datetime.now().astimezone()
+                        + timedelta(minutes=power_off_minutes)
                     ).isoformat(),
                 },
             }
