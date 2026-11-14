@@ -154,7 +154,9 @@ availHypersLoop:
 			// Ensure we don't play with buffering hypervisors or non orchestrator managed ones! :)
 			if !h.BufferingHyper && h.OrchestratorManaged && len(h.Gpus) != 0 {
 				// Check if we need to kill the hypervisor (because it's time to kill it or it has 0 desktops started)
-				if !h.DestroyTime.Or(time.Time{}).IsZero() && (h.DestroyTime.Or(time.Time{}).Before(time.Now()) || h.DesktopsStarted == 0 || h.BookingsEndTime.Or(time.Time{}).Before(time.Now())) {
+				destroyTime := h.DestroyTime.Or(time.Time{})
+				bookingEnded := !h.BookingsEndTime.IsNull() && h.BookingsEndTime.Or(time.Time{}).Before(time.Now())
+				if !destroyTime.IsZero() && (destroyTime.Before(time.Now()) || h.DesktopsStarted == 0 || bookingEnded) {
 					hypersToDestroy = append(hypersToDestroy, h.ID)
 				}
 			}
