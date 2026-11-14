@@ -77,8 +77,8 @@ availHypersLoop:
 						totalUnits[g.Profile] += g.TotalUnits
 					}
 
-					// Only work with hypervisors we manage
-					if h.OrchestratorManaged {
+					// A category-delegated host is never sentenced.
+					if h.OrchestratorManaged && !chamaleonHasDelegatedGPU(h) {
 						hypersAvail = append(hypersAvail, h)
 					}
 				}
@@ -152,7 +152,7 @@ availHypersLoop:
 		switch h.Status {
 		case apiv4.HypervisorStatusOnline:
 			// Ensure we don't play with buffering hypervisors or non orchestrator managed ones! :)
-			if !h.BufferingHyper && h.OrchestratorManaged && len(h.Gpus) != 0 {
+			if !h.BufferingHyper && h.OrchestratorManaged && !chamaleonHasDelegatedGPU(h) && len(h.Gpus) != 0 {
 				// Check if we need to kill the hypervisor (because it's time to kill it or it has 0 desktops started)
 				destroyTime := h.DestroyTime.Or(time.Time{})
 				bookingEnded := !h.BookingsEndTime.IsNull() && h.BookingsEndTime.Or(time.Time{}).Before(time.Now())
@@ -181,6 +181,17 @@ availHypersLoop:
 	}
 
 	return NeedToScaleHypervisorsResult{}, nil
+}
+
+// chamaleonHasDelegatedGPU reports whether any of the hypervisor's GPUs is delegated to a category.
+func chamaleonHasDelegatedGPU(h *apiv4.OrchestratorHypervisor) bool {
+	for _, g := range h.Gpus {
+		if cat, ok := g.Category.Get(); ok && cat != "" {
+			return true
+		}
+	}
+
+	return false
 }
 
 func chamaleonMaximumBookings(times ...apiv4.GpuForecastUnit) apiv4.GpuForecastUnit {
