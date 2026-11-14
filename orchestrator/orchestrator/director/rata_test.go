@@ -837,6 +837,7 @@ func TestRataExtraOperations(t *testing.T) {
 	assert := assert.New(t)
 
 	cases := map[string]struct {
+		DryRun      bool
 		PrepareAPI  func(*apiv4.MockInvoker)
 		Hypers      []*apiv4.OrchestratorHypervisor
 		HyperMinCPU int
@@ -865,6 +866,26 @@ func TestRataExtraOperations(t *testing.T) {
 			PrepareAPI: func(c *apiv4.MockInvoker) {
 				c.Mock.On("AdminOrchestratorOnlyForcedSet", mock.AnythingOfType("*context.cancelCtx"), &apiv4.OrchestratorOnlyForcedData{OnlyForced: true}, apiv4.AdminOrchestratorOnlyForcedSetParams{HypervisorID: "second"}).Return(&apiv4.AdminOrchestratorOnlyForcedSetNoContent{}, nil)
 			},
+			Hypers: []*apiv4.OrchestratorHypervisor{{
+				ID:                  "first",
+				Status:              apiv4.HypervisorStatusOffline,
+				OrchestratorManaged: true,
+				RAM: apiv4.OrchestratorResourceLoad{
+					Free: 10,
+				},
+			}, {
+				ID:                  "second",
+				Status:              apiv4.HypervisorStatusOnline,
+				OrchestratorManaged: true,
+				RAM: apiv4.OrchestratorResourceLoad{
+					Free: 30,
+				},
+			}},
+			HyperMinRAM: 50,
+		},
+		"should not set the hypervisor to only forced if dry run is enabled": {
+			DryRun:     true,
+			PrepareAPI: func(c *apiv4.MockInvoker) {},
 			Hypers: []*apiv4.OrchestratorHypervisor{{
 				ID:                  "first",
 				Status:              apiv4.HypervisorStatusOffline,
@@ -1295,7 +1316,7 @@ func TestRataExtraOperations(t *testing.T) {
 				HyperMinCPU: tc.HyperMinCPU,
 				HyperMinRAM: tc.HyperMinRAM,
 				HyperMaxRAM: tc.HyperMaxRAM,
-			}, false, &log, api)
+			}, tc.DryRun, &log, api)
 
 			err := rata.ExtraOperations(t.Context(), tc.Hypers)
 

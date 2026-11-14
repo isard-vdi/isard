@@ -39,6 +39,8 @@ func TestStart(t *testing.T) {
 		CfgRata           cfg.DirectorRata
 		CfgDisabled       bool
 		StorageStalled    bool
+		DryRun            bool
+		PrepareDirector   func(*director.MockDirector)
 	}{
 		"should remove an hypervisor from the dead row if it's available, instead of scaling up": {
 			PrepareOperations: func(s *grpcmock.Server) {
@@ -679,6 +681,42 @@ func TestStart(t *testing.T) {
 			PrepareAPI:        func(cancel context.CancelFunc, m *apiv4.MockInvoker) {},
 			CfgDisabled:       true,
 		},
+		"should not write anything to the api if dry run is enabled": {
+			PrepareOperations: func(s *grpcmock.Server) {
+				s.ExpectUnary("operations.v1.OperationsService/ListHypervisors").Return(&operationsv1.ListHypervisorsResponse{})
+			},
+			PrepareAPI: func(cancel context.CancelFunc, m *apiv4.MockInvoker) {
+				oHypers := []apiv4.OrchestratorHypervisor{{
+					ID:                  "zombie",
+					Status:              apiv4.HypervisorStatusOffline,
+					OrchestratorManaged: true,
+				}}
+				m.On("AdminOrchestratorHypervisorsList", mock.AnythingOfType("*context.cancelCtx")).Return(
+					func(ctx context.Context) (apiv4.AdminOrchestratorHypervisorsListRes, error) {
+						res := apiv4.AdminOrchestratorHypervisorsListOKApplicationJSON(oHypers)
+						return &res, nil
+					},
+				)
+			},
+			DryRun: true,
+			PrepareDirector: func(d *director.MockDirector) {
+				hypers := []*apiv4.OrchestratorHypervisor{{
+					ID:                  "zombie",
+					Status:              apiv4.HypervisorStatusOffline,
+					OrchestratorManaged: true,
+				}}
+
+				d.On("String").Return("mock")
+				d.On("ExtraOperations", mock.AnythingOfType("*context.cancelCtx"), hypers).Return(nil)
+				d.On("NeedToScaleHypervisors", mock.AnythingOfType("*context.cancelCtx"), []*operationsv1.ListHypervisorsResponseHypervisor(nil), hypers).Return(director.NeedToScaleHypervisorsResult{
+					HypersToRemoveFromDeadRow:    []string{"pardon-me"},
+					HypersToRemoveFromOnlyForced: []string{"unlimit-me"},
+					Create:                       &operationsv1.CreateHypervisorsRequest{Ids: []string{"create-me"}},
+					HypersToAddToDeadRow:         []string{"sentence-me"},
+					Destroy:                      &operationsv1.DestroyHypervisorsRequest{Ids: []string{"destroy-me"}},
+				}, nil)
+			},
+		},
 	}
 
 	for name, tc := range cases {
@@ -716,12 +754,17 @@ func TestStart(t *testing.T) {
 				&apiv4.SharedStorageStallResponse{Active: apiv4.NewOptBool(tc.StorageStalled)}, nil,
 			).Maybe()
 
-			rata := director.NewRata(
+			var dir director.Director = director.NewRata(
 				tc.CfgRata,
 				false,
 				&log,
 				apiCli,
 			)
+			if tc.PrepareDirector != nil {
+				d := director.NewMockDirector(t)
+				tc.PrepareDirector(d)
+				dir = d
+			}
 
 			pollingInterval := 1 * time.Second
 
@@ -731,11 +774,11 @@ func TestStart(t *testing.T) {
 
 				CfgWatcher: cfgWatcher,
 
-				DryRun:            false,
+				DryRun:            tc.DryRun,
 				PollingInterval:   pollingInterval,
 				OperationsTimeout: pollingInterval,
 
-				Director:      rata,
+				Director:      dir,
 				OperationsCli: operationsCli,
 
 				CheckCfg: cfg.Check{
@@ -766,6 +809,16 @@ func TestStart(t *testing.T) {
 				cancel()
 
 				apiCli.AssertNotCalled(t, "AdminOrchestratorHypervisorsList", mock.AnythingOfType("*context.cancelCtx"))
+				assert.NoError(s.ExpectationsWereMet())
+				assert.Empty(logBuf)
+
+				return
+			}
+
+			if tc.DryRun {
+				time.Sleep(2*pollingInterval + 100*time.Millisecond)
+				cancel()
+
 				assert.NoError(s.ExpectationsWereMet())
 				assert.Empty(logBuf)
 
