@@ -61,7 +61,7 @@ import { ErrorUtils } from '@/utils/errorUtils'
 import i18n from '@/i18n'
 
 // The backend refuses more vGPU profiles per desktop than this.
-const MAX_VGPU_PROFILES = 4
+const MAX_VGPU_PROFILES = 8
 
 export default {
   setup (props, context) {

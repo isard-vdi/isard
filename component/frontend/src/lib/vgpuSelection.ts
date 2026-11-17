@@ -7,7 +7,7 @@
 // `duplicate_vgpu_profiles`); this mirrors them client-side so the selector can
 // grey out choices that would be rejected — matching the Vue 2 old-frontend.
 
-export const MAX_VGPU_PROFILES = 4
+export const MAX_VGPU_PROFILES = 8
 
 export const NO_VGPU_ID = 'None'
 

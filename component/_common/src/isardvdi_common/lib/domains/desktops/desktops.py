@@ -94,7 +94,7 @@ _get_domain_enrichment_cache: SynchronizedTTLCache = SynchronizedTTLCache(
     maxsize=50, ttl=30
 )
 
-MAX_VGPU_PROFILES_PER_DESKTOP = 4
+MAX_VGPU_PROFILES_PER_DESKTOP = 8
 
 _BASTION_TARGETS_MISSING = object()
 
