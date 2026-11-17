@@ -307,6 +307,7 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
                 cls.check_plan_subitem_id_overlapped(plan)
 
             replanned = False
+            joined_after = None
             if subitem_join_before:
                 joined_plan = (
                     ReservablesPlannerCompute.join_existing_plan_after_new_plan_start(
@@ -323,6 +324,7 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
                     if subitem_shedule:
                         cls.reschedule_existing_plan_start(plan, joined_plan)
                     replanned = joined_plan["id"]
+                    joined_after = joined_plan
 
             if subitem_join_after:
                 joined_plan = (
@@ -340,6 +342,8 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
                     if subitem_shedule:
                         cls.reschedule_existing_plan_end(plan, joined_plan)
                     replanned = joined_plan["id"]
+                    if joined_after:
+                        cls.merge_bridged_plans(joined_plan, joined_after)
 
             if replanned:
                 # It has been already updated at scheduler and db
@@ -896,6 +900,35 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
         if len(set(chosen_item_ids)) != len(chosen_item_ids):
             return {}
         return non_empty
+
+    @classmethod
+    def merge_bridged_plans(cls, earlier, later):
+        """Fold ``later`` into ``earlier`` once a new plan has joined both."""
+        with cls._rdb_context():
+            r.table("resource_planner").get(earlier["id"]).update(
+                {"end": later["end"]}
+            ).run(cls._rdb_connection)
+        with cls._rdb_context():
+            r.table("bookings").filter(
+                lambda b: b["plans"].contains(lambda p: p["plan_id"] == later["id"])
+            ).update(
+                lambda b: {
+                    "plans": b["plans"].map(
+                        lambda p: r.branch(
+                            p["plan_id"] == later["id"],
+                            p.merge({"plan_id": earlier["id"]}),
+                            p,
+                        )
+                    )
+                }
+            ).run(
+                cls._rdb_connection
+            )
+        with cls._rdb_context():
+            r.table("resource_planner").get(later["id"]).delete().run(
+                cls._rdb_connection
+            )
+        SchedulerHelper.remove_scheduler_startswith_id(later["id"])
 
     ##### Scheduling
     @classmethod
