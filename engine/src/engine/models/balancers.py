@@ -700,6 +700,19 @@ def _parse_extra_gpu_info(gpu_selected):
         "framework": gpu_selected.get("framework"),
         "vf_bdf": gpu_selected.get("vf_bdf"),
         "companion_pci_bdfs": gpu_selected.get("companion_pci_bdfs") or [],
+        "group_cards": [
+            {
+                "uid": card["uuid"],
+                "gpu_id": card["gpu_id"],
+                "pci_bus_id": card.get("pci_bus_id"),
+                "gpu_numa_node": card.get("gpu_numa_node"),
+                "mig": card.get("mig", False),
+                "framework": card.get("framework"),
+                "vf_bdf": card.get("vf_bdf"),
+                "companion_pci_bdfs": card.get("companion_pci_bdfs") or [],
+            }
+            for card in gpu_selected.get("group_cards") or []
+        ],
         "hugepages": gpu_selected.get("hugepages_info", {}),
         "hugepages_free_kb": gpu_selected.get("hugepages_free_kb", 0),
         "numa_hugepages_free_kb": gpu_selected.get("numa_hugepages_free_kb", {}),

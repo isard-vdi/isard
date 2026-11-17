@@ -4,9 +4,11 @@ import ast
 import copy
 import time
 from contextlib import contextmanager
+from datetime import datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
+import pytz
 from isardvdi_common.lib import gpu_pool_policy
 from tests.helpers import ENGINE_SRC
 
@@ -18,8 +20,10 @@ _FUNCS = {
     "update_vgpu_rr_last",
     "_vgpus_rr_last",
     "_host_rr_cursor",
+    "_planned_cards_now",
 }
 PROFILE = "NVIDIA-A40-4Q"
+GROUP_PROFILE = "NVIDIA-A40-4Q~nvl2"
 CARD_A = "pci_0000_41_00_0"
 CARD_B = "pci_0000_86_00_0"
 
@@ -42,6 +46,15 @@ class _Expr:
 
     def contains(self, value):
         return _Expr(lambda d: value in self.fn(d))
+
+    def __le__(self, value):
+        return _Expr(lambda d: self.fn(d) <= value)
+
+    def __ge__(self, value):
+        return _Expr(lambda d: self.fn(d) >= value)
+
+    def __and__(self, other):
+        return _Expr(lambda d: self.fn(d) and other.fn(d))
 
 
 def _has(doc, spec):
@@ -90,6 +103,11 @@ class _Query:
     def get(self, key):
         return _Query(self.db, self.table, key=key, single=True)
 
+    def get_all(self, keys):
+        return _Query(
+            self.db, self.table, rows=[d for d in self._docs() if d["id"] in keys]
+        )
+
     def default(self, value):
         return _Query(self.db, self.table, key=self.key, single=True, fallback=value)
 
@@ -108,8 +126,12 @@ class _FakeR:
     def __init__(self, db):
         self.db = db
         self.row = _Expr(lambda d: d)
+        self.args = list
+        self.unreadable = set()
 
     def table(self, name):
+        if name in self.unreadable:
+            raise ConnectionError(name)
         return _Query(self.db, name)
 
 
@@ -119,7 +141,13 @@ def _mdevs(n):
 
 
 def _db(placement, free_a=4, free_b=4):
-    db = {"hypervisors": {}, "gpus": {}, "vgpus": {}, "reservables_vgpus": {}}
+    db = {
+        "hypervisors": {},
+        "gpus": {},
+        "vgpus": {},
+        "reservables_vgpus": {},
+        "resource_planner": {},
+    }
     db["reservables_vgpus"][PROFILE] = {"id": PROFILE, "placement": placement}
     for host in ("h1", "h2"):
         db["hypervisors"][host] = {
@@ -184,6 +212,8 @@ class _Engine:
         ns = {
             "r": _FakeR(db),
             "time": time,
+            "datetime": datetime,
+            "pytz": pytz,
             "logs": MagicMock(),
             "rethink_conn": rethink_conn,
             "new_rethink_connection": lambda: None,
@@ -198,6 +228,12 @@ class _Engine:
         }
         exec(compile(ast.Module(body=fns, type_ignores=[]), _SRC, "exec"), ns)
         return ns
+
+    def offers(self, profile=PROFILE):
+        hypers = self.ns["get_hypers_gpu_online"](
+            gpu_brand_model_profile=profile, storage_pool_id="sp"
+        )
+        return {h["id"]: h["gpu_selected"]["next_gpu_id"] for h in hypers}
 
     def start(self, host, domain):
         hypers = self.ns["get_hypers_gpu_online"](
@@ -287,3 +323,48 @@ def test_spread_picks_the_emptiest_card_of_the_host(monkeypatch):
     assert card == CARD_B
     engine.stop(binding)
     assert engine.start("h2", "d1")[0] == CARD_B
+
+
+def _plan(db, cards, profile, start=-1, end=1):
+    now = datetime.now(pytz.utc)
+    db["resource_planner"]["plan"] = {
+        "id": "plan",
+        "item_id": cards[0],
+        "item_ids": cards,
+        "subitem_id": profile,
+        "start": now + timedelta(hours=start),
+        "end": now + timedelta(hours=end),
+    }
+
+
+def test_a_single_card_start_skips_the_cards_planned_for_another_profile(monkeypatch):
+    db = _db("pack")
+    _plan(db, [f"h1-{CARD_A}"], GROUP_PROFILE)
+    assert _Engine(db, monkeypatch).offers() == {
+        "h1": f"h1-{CARD_B}",
+        "h2": f"h2-{CARD_A}",
+    }
+
+
+def test_a_host_whose_cards_are_all_planned_for_a_group_is_not_offered(monkeypatch):
+    db = _db("pack")
+    _plan(db, [f"h1-{CARD_A}", f"h1-{CARD_B}"], GROUP_PROFILE)
+    assert _Engine(db, monkeypatch).offers() == {"h2": f"h2-{CARD_A}"}
+
+
+@pytest.mark.parametrize(
+    "profile, start, end", [(PROFILE, -1, 1), (GROUP_PROFILE, 1, 2)]
+)
+def test_an_own_or_a_future_plan_keeps_the_card_available(
+    monkeypatch, profile, start, end
+):
+    db = _db("pack")
+    _plan(db, [f"h1-{CARD_A}"], profile, start, end)
+    assert _Engine(db, monkeypatch).offers()["h1"] == f"h1-{CARD_A}"
+
+
+def test_a_start_is_refused_when_the_group_size_cannot_be_read(monkeypatch):
+    engine = _Engine(_db("pack"), monkeypatch)
+    assert engine.offers()
+    engine.ns["r"].unreadable.add("reservables_vgpus")
+    assert engine.offers() == {}
