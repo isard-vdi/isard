@@ -439,6 +439,30 @@ def test_get_reservable_items(monkeypatch, test_client):
     assert body["items"][0]["id"] == "gpu-1"
 
 
+def test_reservable_items_carry_the_nvlink_group(monkeypatch, test_client):
+    from isardvdi_common.lib.bookings.reservables import Reservables
+
+    card = {
+        **_stub_reservable_item("auto-hyp-pci_0000_03_00_0"),
+        "nvlink_group": ["hyp-pci_0000_03_00_0", "hyp-pci_0000_04_00_0"],
+        "nvlink_peers": [{"id": "auto-hyp-pci_0000_04_00_0", "name": "GPU 04"}],
+    }
+    del card["plans"]
+    monkeypatch.setattr(Reservables, "list_items", lambda self, t: [card])
+    monkeypatch.setattr(
+        "api.services.reservables.ReservableService._get_item_plans",
+        staticmethod(lambda r, t, i: {"current": 0, "active": False}),
+    )
+
+    response = test_client(url="/items/reservables/gpus", jwt=MockJWT())
+
+    assert response.status_code == 200
+    item = response.json()["items"][0]
+    assert item["nvlink_group"] == card["nvlink_group"]
+    assert item["nvlink_peers"] == card["nvlink_peers"]
+    assert item["nvlink_switch"] is False
+
+
 def test_list_reservable_profiles(monkeypatch, test_client):
     """GET /items/reservables/profiles/{type} — this route is
     registered BEFORE /items/reservables/{reservable_type}; if the

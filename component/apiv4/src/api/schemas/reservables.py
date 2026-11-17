@@ -53,6 +53,13 @@ class ReservablePlans(BaseModel):
     profile: Optional[str] = None
 
 
+class NvlinkPeer(BaseModel):
+    """A card bridged to this one by NVLink."""
+
+    id: str
+    name: Optional[str] = None
+
+
 class ReservableItemResponse(BaseModel):
     """Response model for individual reservable item details"""
 
@@ -75,6 +82,9 @@ class ReservableItemResponse(BaseModel):
     # GPUs only: the auto per-card passthrough identity used as the default variant
     # suggestion in the admin Variant column; declared so FastAPI keeps it.
     passthrough_variant: Optional[str] = None
+    nvlink_group: List[str] = []
+    nvlink_peers: List[NvlinkPeer] = []
+    nvlink_switch: bool = False
     profiles_enabled: List[str]
     plans: ReservablePlans
     desktops_started: List[str] = []

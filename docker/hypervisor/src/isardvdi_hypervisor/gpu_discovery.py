@@ -320,6 +320,69 @@ def _normalize_pci_bus_id(pci_bus_id):
     return pci_bus_id
 
 
+_NVLINK_GPU_RE = re.compile(r"^GPU\s+\d+:.*\(UUID:\s*(\S+?)\)\s*$")
+_NVLINK_REMOTE_RE = re.compile(
+    r"^\s*Link\s+\d+:\s*Remote Device\s+"
+    r"([0-9a-fA-F]+:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7])"
+)
+
+
+def _parse_nvlink_remote(text):
+    """GPU UUID -> sysfs BDFs at the far end of its active NVLinks (``nvlink -R``)."""
+    peers = {}
+    current = None
+    for line in (text or "").splitlines():
+        m = _NVLINK_GPU_RE.match(line.strip())
+        if m:
+            current = m.group(1)
+            peers.setdefault(current, set())
+            continue
+        m = _NVLINK_REMOTE_RE.match(line)
+        if m and current:
+            peers[current].add(_normalize_pci_bus_id(m.group(1)).lower())
+    return peers
+
+
+def _is_gpu_function(sysfs_pci_id):
+    """True when the BDF is an NVIDIA display/3D controller."""
+    dev = f"{_SYSFS_PCI_BASE}/{sysfs_pci_id}"
+    vendor = _read_sysfs_attr(dev, "vendor")
+    dev_class = _read_sysfs_attr(dev, "class")
+    return (
+        bool(vendor)
+        and vendor.lower() == _NVIDIA_VENDOR_ID
+        and bool(dev_class)
+        and dev_class.startswith("03")
+    )
+
+
+def _nvlink_topology(text, is_gpu=_is_gpu_function):
+    """GPU UUID -> {"peers": [GPU BDFs], "switch": bool}; a non-GPU far end is a switch."""
+    out = {}
+    for uuid, remotes in _parse_nvlink_remote(text).items():
+        gpus = sorted(b for b in remotes if is_gpu(b))
+        switch = len(gpus) < len(remotes)
+        if gpus or switch:
+            out[uuid] = {"peers": gpus, "switch": switch}
+    return out
+
+
+def _get_nvlink_topology():
+    """Read-only; a vfio-bound card has no entry: unknown, never "no bridge"."""
+    try:
+        result = subprocess.run(
+            ["nvidia-smi", "nvlink", "-R"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    if result.returncode != 0:
+        return {}
+    return _nvlink_topology(result.stdout)
+
+
 def _parse_description_framebuffer(description):
     """Extract framebuffer size in MB from mdev_supported_types description file.
 
@@ -1635,6 +1698,8 @@ def discover_gpus():
     # _aggregate_subdevice_profiles before enumeration. Stamp the same run
     # timestamp so admins / scripts can confirm the reset fired.
     gpu_reset_at = mdevs_reset_at
+    # Read before any per-card reset can drop the links.
+    nvlink_topology = _get_nvlink_topology()
 
     gpus = []
     for gpu_index, gpu in enumerate(raw_gpus):
@@ -1779,6 +1844,12 @@ def discover_gpus():
         }
         if discovery_errors:
             gpu_info["errors"] = discovery_errors
+        nvlink = nvlink_topology.get(gpu.get("gpu_uuid"))
+        if nvlink:
+            if nvlink["peers"]:
+                gpu_info["nvlink_peers"] = nvlink["peers"]
+            if nvlink["switch"]:
+                gpu_info["nvlink_switch"] = True
 
         if mig_mode != "[N/A]":
             mig_profiles = _get_mig_profiles(gpu_index)

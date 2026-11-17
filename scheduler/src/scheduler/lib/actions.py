@@ -648,11 +648,7 @@ class Actions:
             return
 
         answer = engine_client.get("/engine/profile/gpu/" + gpu_device)
-        # Compare the card's applied profile to the booked reservable's BARE
-        # suffix: drop any "~<variant>" qualifier and canonicalize (a plain
-        # split("-")[-1] would keep "1_24Q~lab" / mis-split dash-form "1-2Q",
-        # falsely differ from the card's "1_24Q", and trigger a needless re-carve
-        # that empties the mdev pool and races the desktop start).
+        # Compare bare canonical suffixes: a false mismatch re-carves and races the start.
         if answer.get("vgpu_profile") and canonical_suffix(
             answer["vgpu_profile"]
         ) == profile_suffix_from_id(kwargs["subitem_id"]):

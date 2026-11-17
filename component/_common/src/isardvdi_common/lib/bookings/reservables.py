@@ -19,6 +19,7 @@ from isardvdi_common.helpers.helpers import Helpers
 from isardvdi_common.helpers.resource_lock import resource_lock
 from isardvdi_common.lib.api_admin import ApiAdmin
 from isardvdi_common.lib.bookings.gpu_realizability import bare_suffix, split_qualifier
+from isardvdi_common.lib.gpu_nvlink import nvlink_peer_cards
 from pydantic import BaseModel, Field
 from rethinkdb import r
 
@@ -360,6 +361,8 @@ class ResourceItemsGpus(RethinkSharedConnection):
         )
         with cls._rdb_context():
             items = list(query.run(cls._rdb_connection))
+        for item in items:
+            item["nvlink_peers"] = nvlink_peer_cards(item, items)
         # Cache gpu_warnings / gpu_notes per hypervisor to avoid repeated queries
         hyp_gpu_warnings = {}
         hyp_gpu_notes = {}
@@ -637,10 +640,7 @@ class ResourceItemsGpus(RethinkSharedConnection):
                     "Gpu id not found in gpu table",
                     description_code="not_found",
                 )
-            # Idempotent: a repeated enable must not duplicate the id in
-            # profiles_enabled (a double-click / retried PUT otherwise leaves a
-            # dangling copy that only an equal number of disables can clear), and a
-            # disable strips every occurrence so the reservable is fully released.
+            # Idempotent both ways: a retried enable must not leave a duplicate id behind.
             enabled_profiles = item["profiles_enabled"]
             if enabled:
                 if subitem_id not in enabled_profiles:

@@ -85,6 +85,9 @@ class ReservableService:
             # enabling passthrough. Dropping it here leaves the Variant column blank
             # for passthrough cards that have no explicit "~<variant>".
             "passthrough_variant": item.get("passthrough_variant"),
+            "nvlink_group": item.get("nvlink_group") or [],
+            "nvlink_peers": item.get("nvlink_peers") or [],
+            "nvlink_switch": bool(item.get("nvlink_switch")),
             "profiles_enabled": item.get("profiles_enabled", []),
             "plans": ReservableService._get_item_plans(
                 reservables, reservable_type, item
