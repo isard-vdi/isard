@@ -30,6 +30,7 @@ from isardvdi_common.connections.rethink_connection_factory import (
     RethinkSharedConnection,
 )
 from isardvdi_common.helpers.bookings import Bookings as BookingsHelper
+from isardvdi_common.helpers.caches import Caches
 from isardvdi_common.helpers.error_factory import Error
 from isardvdi_common.helpers.helpers import Helpers
 from isardvdi_common.helpers.resource_lock import resource_lock
@@ -450,6 +451,7 @@ class BookingsProcessed(RethinkSharedConnection):
                 r.table("domains").get(item_id).update(
                     {"booking_id": booking["id"]}
                 ).run(cls._rdb_connection)
+            Caches.invalidate_cache("domains", item_id)
         cls._invalidate_bookings_caches()
         SchedulerHelper.bookings_schedule(
             booking["id"], item_type, item_id, booking["start"], booking["end"]
@@ -594,6 +596,7 @@ class BookingsProcessed(RethinkSharedConnection):
                         r.table("domains").get(booking.get("item_id")).update(
                             {"booking_id": False}
                         ).run(cls._rdb_connection)
+                    Caches.invalidate_cache("domains", booking.get("item_id"))
                     SchedulerHelper.remove_desktop_timeouts(booking.get("item_id"))
             elif booking.get("item_type") == "deployment":
                 with cls._rdb_context():
