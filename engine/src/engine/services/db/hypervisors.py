@@ -484,6 +484,22 @@ def get_hyp_machine_types(hyp_id):
     return ((out or {}).get("machine_types") or {}).get("machines") or []
 
 
+def get_hyp_pci_numa_nodes(hyp_id):
+    """Host NUMA node of each PCI device of the hypervisor, keyed by its BDF."""
+    r_conn = new_rethink_connection()
+    try:
+        out = r.table("hypervisors").get(hyp_id).pluck("pci_devices").run(r_conn)
+    except Exception:
+        return {}
+    finally:
+        close_rethink_connection(r_conn)
+    return {
+        bdf.lower(): dev["numa_node"]
+        for bdf, dev in ((out or {}).get("pci_devices") or {}).items()
+        if isinstance(dev, dict) and dev.get("numa_node") is not None
+    }
+
+
 def get_hyp_info(hyp_id):
     with rethink_conn() as r_conn:
         rtable = r.table("hypervisors")

@@ -18,6 +18,7 @@ from rethinkdb import r
 from engine.models.balancers import release_pending_start
 from engine.models.domain_xml import (
     BUS_TYPES,
+    add_gpu_numa_spread,
     add_iothread_pinning,
     add_memory_backing,
     add_numa_pinning,
@@ -27,6 +28,7 @@ from engine.models.domain_xml import (
     hostdev_locked,
     normalize_machine_type,
     numa_opts_allowed,
+    passthrough_gpu_numa_nodes,
     pinned_cpuset_from_xml,
     recreate_xml_if_gpu,
     recreate_xml_if_start_paused,
@@ -49,7 +51,7 @@ from engine.services.db import (
     update_vgpu_info_if_stopped,
     update_vgpu_uuid_domain_action,
 )
-from engine.services.db.hypervisors import get_hyp_machine_types
+from engine.services.db.hypervisors import get_hyp_machine_types, get_hyp_pci_numa_nodes
 from engine.services.db.storage_pool import get_category_storage_pool_id
 from engine.services.log import *
 
@@ -770,6 +772,12 @@ class UiActions(object):
                         or []
                     )
                     needs_locality = is_gpu or "<hugepages>" in xml
+                    gpu_nodes = {}
+                    if is_gpu and len(numa_nodes) > 1 and not cputune_locked:
+                        gpu_nodes = passthrough_gpu_numa_nodes(
+                            xml, get_hyp_pci_numa_nodes(next_hyp)
+                        )
+                    spread_nodes = sorted(set(gpu_nodes.values()))
                     if cputune_locked:
                         log.info(
                             f"{id_domain}: <cputune> is admin-protected; keeping the "
@@ -777,6 +785,24 @@ class UiActions(object):
                         )
                     elif not needs_locality:
                         target_node = None
+                    elif len(spread_nodes) > 1:
+                        xml = add_gpu_numa_spread(
+                            xml,
+                            gpu_nodes,
+                            numa_nodes,
+                            numa_hugepages_free_kb=numa_hp_free,
+                            emit_numatune=(libvirt_numa_ok and _allow["numatune"]),
+                            emit_cputune=_allow["cputune"],
+                        )
+                        target_node = ",".join(str(n) for n in spread_nodes)
+                        if _allow["iothreads"]:
+                            xml = add_iothread_pinning(
+                                xml,
+                                ",".join(
+                                    numa_nodes[str(n)].get("cpulist", "")
+                                    for n in spread_nodes
+                                ),
+                            )
                     elif target_node is not None and target_node in numa_nodes:
                         cpulist = numa_nodes[target_node].get("cpulist", "")
                         if cpulist:
