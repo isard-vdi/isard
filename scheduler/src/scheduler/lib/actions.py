@@ -100,6 +100,88 @@ STG_ACTION_MAX_ATTEMPTS = 60
 GPU_NOTIFY_DEFAULT_MESSAGE = "This desktop will be stopped soon"
 
 
+def _job_card_ids(kwargs):
+    """The cards a plan boundary job acts on: every card of a group plan."""
+    return list(kwargs.get("item_ids") or [kwargs["item_id"]])
+
+
+def _started_domains_on_cards(card_ids, subitem_id=None):
+    """Started desktops on the cards, leaving out cards that keep the profile."""
+    domains = []
+    for card_id in card_ids:
+        with app.app_context():
+            gpu_device = (
+                r.table("gpus")
+                .get(card_id)
+                .pluck("physical_device")
+                .run(db.conn)["physical_device"]
+            )
+        if not gpu_device:
+            raise Error(
+                "bad_request",
+                "The gpu " + card_id + " has no associated physical_device right now!",
+                traceback.format_exc(),
+            )
+        if subitem_id and _card_keeps_profile(
+            engine_client.get("/engine/profile/gpu/" + gpu_device), subitem_id
+        ):
+            log.info(
+                "-> Gpu "
+                + gpu_device
+                + " keeps profile "
+                + str(subitem_id)
+                + ", its desktops are left alone."
+            )
+            continue
+        for domain_id in engine_client.get(
+            "/engine/profile/gpu/started_domains/" + gpu_device
+        ):
+            if domain_id not in domains:
+                domains.append(domain_id)
+    return domains
+
+
+def _gpu_profile_set_card(card_id, subitem_id):
+    kwargs = {"item_id": card_id, "subitem_id": subitem_id}
+    with app.app_context():
+        gpu_device = (
+            r.table("gpus")
+            .get(card_id)
+            .pluck("physical_device")
+            .run(db.conn)["physical_device"]
+        )
+    if not gpu_device:
+        log.error(
+            "The gpu " + card_id + " has no associated physical_device right now!"
+        )
+        return
+
+    answer = engine_client.get("/engine/profile/gpu/" + gpu_device)
+    # Compare bare canonical suffixes: a false mismatch re-carves and races the start.
+    if answer.get("vgpu_profile") and canonical_suffix(
+        answer["vgpu_profile"]
+    ) == profile_suffix_from_id(kwargs["subitem_id"]):
+        raise Error(
+            "bad_request",
+            "-> The actual profile at vgpu is the same we want to put: "
+            + str(kwargs["subitem_id"])
+            + ", so doing nothing.",
+        )
+
+    answer = engine_client.put(
+        "/engine/profile/gpu/" + gpu_device,
+        {"profile_id": kwargs["subitem_id"]},
+    )
+    log.debug(
+        "-> Profile "
+        + kwargs["subitem_id"]
+        + " set to gpu "
+        + gpu_device
+        + ": "
+        + str(answer)
+    )
+
+
 def _qmp_notify(desktop_id, message):
     engine_client.post(
         "/engine/qmp/notify/" + desktop_id,
@@ -484,36 +566,8 @@ class Actions:
         ]
 
     def gpu_desktops_notify(**kwargs):
-        with app.app_context():
-            gpu_device = (
-                r.table("gpus")
-                .get(kwargs["item_id"])
-                .pluck("physical_device")
-                .run(db.conn)["physical_device"]
-            )
-        if not gpu_device:
-            raise Error(
-                "bad_request",
-                "The gpu "
-                + kwargs["item_id"]
-                + " has no associated physical_device right now!",
-                traceback.format_exc(),
-            )
-
-        if kwargs.get("subitem_id") and _card_keeps_profile(
-            engine_client.get("/engine/profile/gpu/" + gpu_device),
-            kwargs["subitem_id"],
-        ):
-            log.info(
-                "-> Gpu "
-                + gpu_device
-                + " keeps profile "
-                + str(kwargs["subitem_id"])
-                + ", desktops not notified."
-            )
-            return
-        domains_ids = engine_client.get(
-            "/engine/profile/gpu/started_domains/" + gpu_device
+        domains_ids = _started_domains_on_cards(
+            _job_card_ids(kwargs), kwargs.get("subitem_id")
         )
         log.debug("-> We got " + str(domains_ids) + " domains id to be notified...")
         message = kwargs.get("message") or GPU_NOTIFY_DEFAULT_MESSAGE
@@ -547,36 +601,8 @@ class Actions:
         ]
 
     def gpu_desktops_destroy(**kwargs):
-        with app.app_context():
-            gpu_device = (
-                r.table("gpus")
-                .get(kwargs["item_id"])
-                .pluck("physical_device")
-                .run(db.conn)["physical_device"]
-            )
-        if not gpu_device:
-            raise Error(
-                "bad_request",
-                "The gpu "
-                + kwargs["item_id"]
-                + " has no associated physical_device right now!",
-                traceback.format_exc(),
-            )
-
-        if kwargs.get("subitem_id") and _card_keeps_profile(
-            engine_client.get("/engine/profile/gpu/" + gpu_device),
-            kwargs["subitem_id"],
-        ):
-            log.info(
-                "-> Gpu "
-                + gpu_device
-                + " keeps profile "
-                + str(kwargs["subitem_id"])
-                + ", desktops left running."
-            )
-            return
-        domains_ids = engine_client.get(
-            "/engine/profile/gpu/started_domains/" + gpu_device
+        domains_ids = _started_domains_on_cards(
+            _job_card_ids(kwargs), kwargs.get("subitem_id")
         )
         log.debug("-> We got " + str(domains_ids) + " domains id to be destroyed...")
 
@@ -631,46 +657,16 @@ class Actions:
         ]
 
     def gpu_profile_set(**kwargs):
-        # Will set profile_id on selected card.
-        with app.app_context():
-            gpu_device = (
-                r.table("gpus")
-                .get(kwargs["item_id"])
-                .pluck("physical_device")
-                .run(db.conn)["physical_device"]
-            )
-        if not gpu_device:
-            log.error(
-                "The gpu "
-                + kwargs["item_id"]
-                + " has no associated physical_device right now!"
-            )
-            return
-
-        answer = engine_client.get("/engine/profile/gpu/" + gpu_device)
-        # Compare bare canonical suffixes: a false mismatch re-carves and races the start.
-        if answer.get("vgpu_profile") and canonical_suffix(
-            answer["vgpu_profile"]
-        ) == profile_suffix_from_id(kwargs["subitem_id"]):
-            raise Error(
-                "bad_request",
-                "-> The actual profile at vgpu is the same we want to put: "
-                + str(kwargs["subitem_id"])
-                + ", so doing nothing.",
-            )
-
-        answer = engine_client.put(
-            "/engine/profile/gpu/" + gpu_device,
-            {"profile_id": kwargs["subitem_id"]},
-        )
-        log.debug(
-            "-> Profile "
-            + kwargs["subitem_id"]
-            + " set to gpu "
-            + gpu_device
-            + ": "
-            + str(answer)
-        )
+        # Raises only when every card already runs the profile.
+        card_ids = _job_card_ids(kwargs)
+        unchanged = []
+        for card_id in card_ids:
+            try:
+                _gpu_profile_set_card(card_id, kwargs["subitem_id"])
+            except Error as e:
+                unchanged.append(e)
+        if unchanged and len(unchanged) == len(card_ids):
+            raise unchanged[0]
 
     def domain_reservable_set_kwargs(**kwargs):
         return []
@@ -758,7 +754,11 @@ class Actions:
             if not item_id or not subitem_id:
                 continue
             try:
-                Actions.gpu_profile_set(item_id=item_id, subitem_id=subitem_id)
+                Actions.gpu_profile_set(
+                    item_id=item_id,
+                    item_ids=plan.get("item_ids"),
+                    subitem_id=subitem_id,
+                )
                 log.info(
                     "-> Booking "
                     + booking_id

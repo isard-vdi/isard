@@ -77,8 +77,11 @@ def _first_line_calling(node, name):
 )
 def test_plan_jobs_check_the_profile_before_acting(method, action):
     node = _method(method)
-    assert _first_line_calling(node, "_card_keeps_profile") < _first_line_calling(
+    assert _first_line_calling(node, "_started_domains_on_cards") < _first_line_calling(
         node, action
+    )
+    assert _first_line_calling(
+        _method("_started_domains_on_cards"), "_card_keeps_profile"
     )
 
 
