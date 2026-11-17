@@ -244,6 +244,27 @@ def test_another_category_cannot_book_a_delegated_card(world: dict):
     assert rows == [], f"wanted no booking for the other category, got {rows!r}"
 
 
+def test_another_category_sees_no_availability_on_a_delegated_card(world: dict):
+    """On main the owner category's booking shows up as a free slot."""
+    owner = world["owner"]
+    booked = _book(owner, world["d_owner"], _now(120), _now(150))
+    assert (
+        booked.status_code == 201
+    ), f"owner booking: wanted 201, got {booked.status_code} {booked.text[:300]}"
+    try:
+        resp = world["other"].raw(
+            "GET", f"/api/v4/item/booking/availability/desktop/{world['d_other']}"
+        )
+        assert (
+            resp.status_code == 200
+        ), f"availability: wanted 200, got {resp.status_code} {resp.text[:300]}"
+        assert (
+            resp.json() == []
+        ), f"wanted no availability for the other category, got {resp.text[:500]}"
+    finally:
+        owner.raw("DELETE", f"/api/v4/item/booking/event/{booked.json()['id']}")
+
+
 def test_owner_category_books_its_delegated_card(world: dict):
     """Positive twin: the owner category books and the booking lands on the card."""
     owner = world["owner"]
@@ -318,6 +339,49 @@ def test_owner_category_leaves_the_shared_card_to_the_others(
         assert other_booking.status_code == 201, other_booking.text[:300]
         bookings.append((world["other"], other_booking.json()["id"]))
         assert _booking_cards(bookings[-1][1]) == [shared_card]
+    finally:
+        for client, booking_id in bookings:
+            client.raw("DELETE", f"/api/v4/item/booking/event/{booking_id}")
+
+
+def _parse(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def test_a_booking_on_the_owner_card_leaves_the_shared_card_free(
+    world: dict, shared_card: str
+):
+    """On main the shared card shows as full and moving a booking there gets 409."""
+    start, end = _now(75), _now(105)
+    bookings = []
+    try:
+        owner_booking = _book(world["owner"], world["d_owner"], start, end)
+        assert owner_booking.status_code == 201, owner_booking.text[:300]
+        bookings.append((world["owner"], owner_booking.json()["id"]))
+        assert _booking_cards(bookings[-1][1]) == [world["card"]]
+
+        resp = world["other"].raw(
+            "GET", f"/api/v4/item/booking/availability/desktop/{world['d_other']}"
+        )
+        assert resp.status_code == 200, resp.text[:300]
+        free = [
+            w
+            for w in resp.json()
+            if w.get("event_type") == "available"
+            and _parse(w["start"]) <= start
+            and _parse(w["end"]) >= end
+        ]
+        assert free, f"wanted the shared card free, got {resp.text[:500]}"
+
+        other_booking = _book(world["other"], world["d_other"], _now(120), _now(150))
+        assert other_booking.status_code == 201, other_booking.text[:300]
+        bookings.append((world["other"], other_booking.json()["id"]))
+        moved = world["other"].raw(
+            "PUT",
+            f"/api/v4/item/booking/event/{bookings[-1][1]}/edit",
+            json={"title": "moved", "start": _iso(start), "end": _iso(end)},
+        )
+        assert moved.status_code == 200, moved.text[:300]
     finally:
         for client, booking_id in bookings:
             client.raw("DELETE", f"/api/v4/item/booking/event/{booking_id}")

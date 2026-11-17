@@ -26,7 +26,10 @@ import pytz
 from isardvdi_common.connections.rethink_connection_factory import (
     RethinkSharedConnection,
 )
-from isardvdi_common.lib.bookings.gpu_multitenancy import filter_gpu_plans_by_category
+from isardvdi_common.lib.bookings.gpu_multitenancy import (
+    bookings_on_visible_plans,
+    filter_gpu_plans_by_category,
+)
 from rethinkdb import r
 
 
@@ -70,6 +73,7 @@ class ReservablesPlannerCompute(RethinkSharedConnection):
         # Resource planner intersection for subitems
         # First find same reservable_type intersection for each type keeping non overlapping
         resource_planner = {}
+        hidden_plan_ids = set()
         for k, v in subitems.items():
             ## NOTE: Here we add all them even if they are in the same item_type
             ##       Maybe an option in resource is needed to define if the resource
@@ -85,7 +89,11 @@ class ReservablesPlannerCompute(RethinkSharedConnection):
                 # when the category allows it), so per-category capacity is the
                 # sum over *their* cards, not every card that enables the
                 # profile.
-                all_plans = filter_gpu_plans_by_category(all_plans, payload)
+                visible_plans = filter_gpu_plans_by_category(all_plans, payload)
+                hidden_plan_ids |= {p["id"] for p in all_plans} - {
+                    p["id"] for p in visible_plans
+                }
+                all_plans = visible_plans
                 resource_planner[subitem] = cls.intersect_same_subitem_plan(
                     all_plans, subitem
                 )
@@ -123,6 +131,8 @@ class ReservablesPlannerCompute(RethinkSharedConnection):
         nonoverridable = cls.get_nonoverridable_bookings(
             priority, subitems, fromDate, toDate, skip_booking_id
         )
+        overridable = bookings_on_visible_plans(overridable, hidden_plan_ids)
+        nonoverridable = bookings_on_visible_plans(nonoverridable, hidden_plan_ids)
         # Substract both from resource_planner
         resource_planner = cls.compute_overridable_bookings(
             overridable, nonoverridable, resource_planner, units
@@ -1000,6 +1010,8 @@ class ReservablesPlannerCompute(RethinkSharedConnection):
         log.debug("NON OVERRIDABLE PLANS: " + str(len(nonoverridable)))
         log.debug("OVERRIDABLE PLANS: " + str(len(overridable)))
         plans = cls.convert_plans_to_portions(plans)
+        # combine() unions the domains; a booking must not add a window
+        planned = plans.domain()
 
         # Accumulate, per plan interval, units held by bookings the
         # caller must respect (nonoverridable, >= caller priority) and
@@ -1019,11 +1031,11 @@ class ReservablesPlannerCompute(RethinkSharedConnection):
         for interval in nonoverridable:
             i = P.closed(interval["start"], interval["end"])
             d = P.IntervalDict({i: {"units": interval["units"], "id": interval["id"]}})
-            plans = plans.combine(d, how=nonoverridable_op)
+            plans = plans.combine(d, how=nonoverridable_op)[planned]
         for interval in overridable:
             i = P.closed(interval["start"], interval["end"])
             d = P.IntervalDict({i: {"units": interval["units"], "id": interval["id"]}})
-            plans = plans.combine(d, how=overridable_op)
+            plans = plans.combine(d, how=overridable_op)[planned]
 
         items = []
         if len(plans):

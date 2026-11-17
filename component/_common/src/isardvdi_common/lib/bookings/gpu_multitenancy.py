@@ -147,6 +147,22 @@ def own_category_gpu_plans_first(plans, payload):
     )
 
 
+def bookings_on_visible_plans(bookings, hidden_plan_ids):
+    """Keep only the units each booking holds on plans outside ``hidden_plan_ids``."""
+    if not hidden_plan_ids:
+        return bookings
+    kept = []
+    for booking in bookings:
+        plans = booking.get("plans") or []
+        visible = [plan for plan in plans if plan.get("plan_id") not in hidden_plan_ids]
+        if len(visible) == len(plans):
+            kept.append(booking)
+        elif visible:
+            units = sum(plan.get("units_booked") or 0 for plan in visible)
+            kept.append({**booking, "units": units or booking["units"]})
+    return kept
+
+
 def filter_reservables_by_category(reservables, payload, keep_ids=None):
     """Keep only reservables enabled on at least one GPU card visible to the
     requester's category (Phase 2 visibility).
