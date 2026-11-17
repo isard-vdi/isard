@@ -88,6 +88,7 @@ class ReservableService:
             "nvlink_group": item.get("nvlink_group") or [],
             "nvlink_peers": item.get("nvlink_peers") or [],
             "nvlink_switch": bool(item.get("nvlink_switch")),
+            "nvlink_split": bool(item.get("nvlink_split")),
             "profiles_enabled": item.get("profiles_enabled", []),
             "plans": ReservableService._get_item_plans(
                 reservables, reservable_type, item
@@ -298,6 +299,7 @@ class ReservableService:
         subitem_id: str,
         enabled: bool,
         notify_user: bool = False,
+        group_size: Optional[int] = None,
     ) -> str:
         reservables = Reservables()
         if not enabled:
@@ -314,7 +316,7 @@ class ReservableService:
                 reservable_type, item_id, subitem_id
             )
         result = reservables.enable_subitems(
-            reservable_type, item_id, subitem_id, enabled
+            reservable_type, item_id, subitem_id, enabled, group_size
         )
         _invalidate_reservable_caches(reservable_type)
         return result["id"]
@@ -388,9 +390,12 @@ class ReservableService:
         # string clears the delegation (back to admin-only/global). (!4546)
         sentinel = object()
         category = data.pop("category", sentinel)
+        whole_group = bool(data.pop("nvlink_group", False))
+        confirm_split = bool(data.pop("confirm_nvlink_split", False))
         if category is not sentinel:
-            reservables = Reservables()
-            reservables.set_item_category(reservable_type, item_id, category or None)
+            ReservableService._delegate(
+                reservable_type, item_id, category or None, whole_group, confirm_split
+            )
         update_data = {}
         if "name" in data:
             if ReservablesProcessed.name_exists_for_other(table, data["name"], item_id):
@@ -400,6 +405,35 @@ class ReservableService:
             update_data["description"] = data["description"]
         ReservablesProcessed.update_item(table, item_id, update_data)
         _invalidate_reservable_caches(reservable_type)
+
+    @staticmethod
+    def _delegate(
+        reservable_type: str,
+        item_id: str,
+        category: Optional[str],
+        whole_group: bool,
+        confirm_split: bool,
+    ) -> None:
+        """Delegate a card or its NVLink group; splitting a group must be confirmed."""
+        reservables = Reservables()
+        plan = reservables.delegation_plan(
+            reservable_type, item_id, category, whole_group
+        )
+        if plan["splits"] and not confirm_split:
+            raise Error(
+                "precondition_required",
+                "GPU card %s is bridged by NVLink to %s: delegating it alone ends the "
+                "pair, which is removed and its cards become independent. Delegate "
+                "the whole group, or confirm the split."
+                % (item_id, ", ".join(plan["peers"])),
+                description_code="nvlink_group_split_needs_confirmation",
+            )
+        for subitem_id in plan["group_reservables"]:
+            ReservableService.enable_subitem(
+                reservable_type, item_id, subitem_id, False
+            )
+        for card_id in plan["cards"]:
+            reservables.set_item_category(reservable_type, card_id, category)
 
     @staticmethod
     def list_all_plans(payload: Optional[dict] = None) -> list[dict]:

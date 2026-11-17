@@ -322,6 +322,7 @@ async def enable_reservable_subitem(
             subitem_id,
             data.enabled,
             notify_user=notify_user,
+            group_size=data.group_size,
         )
         return SimpleResponse(id=item_id)
     except Error:

@@ -1685,7 +1685,7 @@ class Quotas(RethinkCustomBase):
                 "vgpus": Alloweds.get_items_allowed(
                     payload,
                     "reservables_vgpus",
-                    query_pluck=["id", "name", "description", "model"],
+                    query_pluck=["id", "name", "description", "model", "group_size"],
                     order="name",
                     query_merge=False,
                     extra_ids_allowed=(

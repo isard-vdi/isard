@@ -596,7 +596,9 @@ def test_enable_reservable_subitem(monkeypatch, test_client):
     jwt = MockJWT()
     captured = {}
 
-    def fake_enable(reservable_type, item_id, subitem_id, enabled, notify_user=False):
+    def fake_enable(
+        reservable_type, item_id, subitem_id, enabled, notify_user=False, **kwargs
+    ):
         captured["type"] = reservable_type
         captured["item_id"] = item_id
         captured["subitem_id"] = subitem_id
@@ -624,6 +626,26 @@ def test_enable_reservable_subitem(monkeypatch, test_client):
         "enabled": True,
         "notify_user": False,
     }
+
+
+def test_enable_a_group_reservable_passes_the_group_size(monkeypatch, test_client):
+    captured = {}
+    monkeypatch.setattr(
+        "api.services.reservables.ReservableService.enable_subitem",
+        staticmethod(lambda *a, **k: captured.update(k)),
+    )
+    url = "/item/reservable/enable/gpus/gpu-1/NVIDIA-H200NVL-passthrough~nvl2"
+
+    response = test_client(
+        url=url, method="PUT", body={"enabled": True, "group_size": 2}, jwt=MockJWT()
+    )
+    assert response.status_code == 200
+    assert captured["group_size"] == 2
+
+    response = test_client(
+        url=url, method="PUT", body={"enabled": True, "group_size": 1}, jwt=MockJWT()
+    )
+    assert response.status_code in (400, 422)
 
 
 def test_delete_planner_plan(monkeypatch, test_client):

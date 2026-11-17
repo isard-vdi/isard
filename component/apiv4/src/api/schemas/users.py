@@ -232,6 +232,10 @@ class ReservableVgpuItem(HardwareItem):
         default_factory=dict,
         description="NUMA nodes per hypervisor name (admins/managers only)",
     )
+    group_size: Optional[int] = Field(
+        default=None,
+        description="Cards of one NVLink group a booking of this vGPU takes",
+    )
 
 
 class Reservables(BaseModel):

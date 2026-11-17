@@ -78,3 +78,27 @@ def nvlink_peer_cards(card, cards):
         for c in sorted(cards, key=lambda c: c["id"])
         if c.get("physical_device") in group and c["id"] != card["id"]
     ]
+
+
+def reservable_total_units(reservable, enabling_cards):
+    """``total_units`` of a reservable from the attached cards that enable it."""
+    units = reservable.get("units") or 0
+    group_size = reservable.get("group_size")
+    if group_size:
+        return len(complete_groups(enabling_cards, group_size)) * units
+    return len(enabling_cards) * units
+
+
+def delegation_splits_group(members, target_ids, category):
+    """True when delegating ``target_ids`` to ``category`` splits a group delegated as one."""
+    before = {m.get("category") or None for m in members}
+    after = {
+        (category or None) if m["id"] in target_ids else (m.get("category") or None)
+        for m in members
+    }
+    return len(before) == 1 and len(after) > 1
+
+
+def group_is_split(members):
+    """True when the cards of one NVLink group are delegated differently."""
+    return len({m.get("category") or None for m in members}) > 1

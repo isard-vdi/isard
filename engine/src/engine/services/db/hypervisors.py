@@ -3,6 +3,7 @@ import time
 from datetime import datetime
 
 import pytz
+from isardvdi_common.lib.gpu_nvlink import reservable_total_units
 from isardvdi_common.lib.gpu_pool_policy import (
     PLACEMENT_DEFAULT,
     apply_pending,
@@ -1997,17 +1998,17 @@ def update_db_hyp_nvidia_info(hyp_id, d_info_nvidia):
                         )
                         if not surv:
                             continue
-                        cards = (
+                        cards = list(
                             r.table("gpus")
                             .filter(
                                 lambda g: g["profiles_enabled"].contains(reservable_id)
                                 & g["physical_device"].default(None).ne(None)
                             )
-                            .count()
+                            .pluck("id", "physical_device", "nvlink_group")
                             .run(r_conn)
                         )
                         r.table("reservables_vgpus").get(reservable_id).update(
-                            {"total_units": cards * (surv.get("units") or 0)}
+                            {"total_units": reservable_total_units(surv, cards)}
                         ).run(r_conn)
 
     return applied_flags

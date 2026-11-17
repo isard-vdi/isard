@@ -263,7 +263,7 @@ class TestEnableSubitemDoesNotLoseProfiles:
         monkeypatch.setattr(
             mod.ResourceItemsGpus,
             "add_reservable_vgpu",
-            classmethod(lambda cls, item_id, subitem_id: None),
+            classmethod(lambda cls, item_id, subitem_id, group_size=None: None),
         )
         card_id = f"card-{uuid.uuid4()}"
         db.gpus[card_id] = {"id": card_id, "profiles_enabled": [], "physical_device": 1}

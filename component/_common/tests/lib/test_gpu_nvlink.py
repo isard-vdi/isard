@@ -4,6 +4,8 @@ import pytest
 from isardvdi_common.lib.gpu_nvlink import (
     card_group_ids,
     complete_groups,
+    delegation_splits_group,
+    group_is_split,
     nvlink_groups_from_peers,
     nvlink_peer_cards,
     pci_bdf_to_vgpu_id,
@@ -112,3 +114,26 @@ def test_nvlink_peer_cards_names_the_other_cards_of_the_group():
     cards = [{**c, "name": "GPU " + c["physical_device"]} for c in PAIRS]
     assert nvlink_peer_cards(cards[0], cards) == [{"id": "auto-04", "name": "GPU 04"}]
     assert nvlink_peer_cards({"id": "x", "physical_device": "x"}, cards) == []
+
+
+def _deleg(cid, cat):
+    return {"id": cid, "category": cat}
+
+
+def test_delegating_one_card_of_a_shared_pair_splits_it():
+    members = [_deleg("a", None), _deleg("b", None)]
+    assert delegation_splits_group(members, ["a"], "X") is True
+    assert delegation_splits_group(members, ["a", "b"], "X") is False
+
+
+def test_clearing_one_card_of_a_delegated_pair_splits_it():
+    members = [_deleg("a", "X"), _deleg("b", "X")]
+    assert delegation_splits_group(members, ["a"], None) is True
+    assert delegation_splits_group(members, ["a", "b"], None) is False
+
+
+def test_an_already_split_group_is_not_split_again():
+    members = [_deleg("a", "X"), _deleg("b", None)]
+    assert delegation_splits_group(members, ["b"], "Y") is False
+    assert group_is_split(members) is True
+    assert group_is_split([_deleg("a", "X"), _deleg("b", "X")]) is False

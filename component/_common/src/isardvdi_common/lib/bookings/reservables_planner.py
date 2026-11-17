@@ -1289,7 +1289,7 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
             "vgpus": Alloweds.get_items_allowed(
                 payload,
                 "reservables_vgpus",
-                query_pluck=["id", "name", "description"],
+                query_pluck=["id", "name", "description", "group_size"],
                 order="name",
                 query_merge=False,
             )
@@ -1347,6 +1347,7 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
                             "name": reservable["name"],
                             "description": reservable["description"],
                             "max_booking_date": max_booking_date,
+                            "group_size": reservable.get("group_size"),
                         }
                     )
 
