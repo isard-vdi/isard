@@ -2149,8 +2149,64 @@ class DesktopsProcessed(RethinkSharedConnection):
         return data
 
     @classmethod
+    def _booking_running_now(cls, desktop_id):
+        """The desktop's (or its deployment's) booking that spans now, or None."""
+        desktop = Caches.get_document("domains", desktop_id) or {}
+        now = datetime.now(timezone.utc)
+        with cls._rdb_context():
+            bookings = list(
+                r.table("bookings")
+                .get_all(
+                    r.args([i for i in (desktop_id, desktop.get("tag")) if i]),
+                    index="item_id",
+                )
+                .filter((r.row["start"] <= now) & (r.row["end"] >= now))
+                .run(cls._rdb_connection)
+            )
+        for booking in bookings:
+            plan_ids = [
+                p.get("plan_id") for p in booking.get("plans") or [] if p.get("plan_id")
+            ]
+            plans = {}
+            if plan_ids:
+                with cls._rdb_context():
+                    plans = {
+                        p["id"]: p
+                        for p in r.table("resource_planner")
+                        .get_all(r.args(plan_ids))
+                        .run(cls._rdb_connection)
+                    }
+            if cls._booking_covers(booking, desktop, plans, now):
+                return booking
+        return None
+
+    @staticmethod
+    def _booking_covers(booking, desktop, plans, now):
+        """True if the booking is for the desktop's current GPU profiles and all its plans span now."""
+        booked = sorted((booking.get("reservables") or {}).get("vgpus") or [])
+        current = (desktop.get("create_dict") or {}).get("reservables") or {}
+        if not booked or booked != sorted(current.get("vgpus") or []):
+            return False
+        plan_ids = [p.get("plan_id") for p in booking.get("plans") or []]
+        return bool(plan_ids) and all(
+            plan_id in plans and plans[plan_id]["start"] <= now <= plans[plan_id]["end"]
+            for plan_id in plan_ids
+        )
+
+    @classmethod
     def check_current_plan(cls, payload, desktop_id):
         """_From api/libv2/api_desktops_persistent.py ApiDesktopsPersistent.check_current_plan()_"""
+        # Availability leaves out the desktop's own booking, so a booking that
+        # took the plan's last unit would otherwise never let it start.
+        booking = cls._booking_running_now(desktop_id)
+        if booking:
+            return [
+                {
+                    "start": booking["start"].strftime("%Y-%m-%dT%H:%M%z"),
+                    "end": booking["end"].strftime("%Y-%m-%dT%H:%M%z"),
+                    "event_type": "event",
+                }
+            ]
         fromDate = datetime.now(timezone.utc)
         toDate = fromDate + timedelta(minutes=cls.MAX_BOOKING_TIME)
         fromDate = fromDate.strftime("%Y-%m-%dT%H:%M%z")

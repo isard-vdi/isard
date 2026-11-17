@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Iterator
 
@@ -205,3 +206,36 @@ def test_book_now_then_start_at_once(
         resp.status_code == 200
     ), f"start right after booking: wanted 200, got {resp.status_code} {resp.text[:300]}"
 
+
+def test_a_booking_holding_the_last_unit_can_start(
+    bookable_card, desktops: list[str], test_namespace: str
+):
+    """On main this is 428 current_plan_doesnt_match: the booking took the only unit."""
+    # The booking must begin with the plan, whose start the planner rounds up to 5 minutes.
+    now = _now()
+    start = now - timedelta(minutes=now.minute % 5)
+    bookable_card("last_unit_card", ONE_UNIT_PROFILE, plan_start=start)
+    user = _login("user_e2e_13")
+    booked_desktop = _make_desktop(user, f"{test_namespace}last_unit", ONE_UNIT_PROFILE)
+    desktops.append(booked_desktop)
+    unbooked_desktop = _make_desktop(
+        user, f"{test_namespace}last_unit_control", ONE_UNIT_PROFILE
+    )
+    desktops.append(unbooked_desktop)
+
+    booked = _book_now(user, booked_desktop, 30, start=start)
+    assert (
+        booked.status_code == 201
+    ), f"start-now booking: wanted 201, got {booked.status_code} {booked.text[:300]}"
+    time.sleep(DOMAIN_CACHE_TTL + 1)
+
+    control = _start(user, unbooked_desktop)
+    assert control.status_code == 428, (
+        f"unbooked desktop on a full plan: wanted 428, got {control.status_code} "
+        f"{control.text[:300]}"
+    )
+
+    resp = _start(user, booked_desktop)
+    assert (
+        resp.status_code == 200
+    ), f"start inside its booking: wanted 200, got {resp.status_code} {resp.text[:300]}"
