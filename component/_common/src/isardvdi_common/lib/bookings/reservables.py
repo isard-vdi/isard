@@ -740,6 +740,14 @@ class ResourceItemsGpus(RethinkSharedConnection):
             "units": subitem["units"],
             "priority_id": "default",
         }
+        # Enabling it on one more card must keep what the admin set on it.
+        with cls._rdb_context():
+            existing = (
+                r.table("reservables_vgpus").get(reservable_id).run(cls._rdb_connection)
+            )
+        if existing:
+            for field in ("allowed", "priority_id", "name", "description"):
+                new_reservable_vgpu.pop(field)
         with cls._rdb_context():
             replaced = Helpers._check(
                 r.table("reservables_vgpus")

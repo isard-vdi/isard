@@ -136,6 +136,58 @@ class TestAddReservableVgpuGuards:
         assert _status(exc) == 500
 
 
+class TestAddReservableVgpuKeepsAdminFields:
+    """Enabling an existing reservable on one more card must not reset what the
+    admin set on it (who may book it, its priority rule, its name)."""
+
+    def _setup(self, gpu_stub, existing):
+        gpus = gpu_stub["router"]("gpus")
+        gpus.get.return_value.run.return_value = {"brand": "NVIDIA", "model": "A40"}
+        gpus.filter.return_value.count.return_value.run.return_value = 2
+        gpu_stub["monkeypatch"].setattr(
+            gpu_stub["Cls"],
+            "get_subitem",
+            classmethod(
+                lambda cls, i, s: {"profile": "1Q", "memory": "1G", "units": 8}
+            ),
+        )
+        rv = gpu_stub["router"]("reservables_vgpus")
+        rv.get.return_value.run.return_value = existing
+        rv.insert.return_value.run.return_value = {
+            "replaced": 1,
+            "unchanged": 0,
+            "errors": 0,
+        }
+        rv.filter.return_value.__getitem__.return_value.run.return_value = [8]
+        return rv
+
+    def test_existing_reservable_keeps_allowed_priority_name_description(
+        self, gpu_stub
+    ):
+        existing = {
+            "id": "NVIDIA-A40-1Q~lab",
+            "allowed": {"roles": ["advanced"], "categories": False},
+            "priority_id": "lab-rule",
+            "name": "Lab GPU",
+            "description": "Edited by the admin",
+        }
+        rv = self._setup(gpu_stub, existing)
+        gpu_stub["Cls"].add_reservable_vgpu("gpu-2", "NVIDIA-A40-1Q~lab")
+        written = rv.insert.call_args[0][0]
+        for field in ("allowed", "priority_id", "name", "description"):
+            assert field not in written, field
+        assert written["id"] == "NVIDIA-A40-1Q~lab"
+        assert written["units"] == 8
+
+    def test_new_reservable_gets_admin_only_defaults(self, gpu_stub):
+        rv = self._setup(gpu_stub, None)
+        gpu_stub["Cls"].add_reservable_vgpu("gpu-1", "NVIDIA-A40-1Q~lab")
+        written = rv.insert.call_args[0][0]
+        assert written["allowed"]["roles"] == ["admin"]
+        assert written["priority_id"] == "default"
+        assert written["name"] == "GPU NVIDIA A40 1G [lab]"
+
+
 # --------------------------------------------------------------------------- #
 # list_subitems_enabled guards + filtering
 # --------------------------------------------------------------------------- #
