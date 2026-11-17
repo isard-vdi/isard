@@ -1595,8 +1595,15 @@ class HypWorkerThread(threading.Thread):
 
         # For PCI passthrough desktops, ensure /dev/vfio/<group> exists
         # inside the hypervisor container before libvirt tries to use it
-        if action.get("profile") == "passthrough" and action.get("pci_bus_id"):
-            if not self._ensure_vfio_device(action["pci_bus_id"]):
+        pci_bus_ids = action.get("pci_bus_ids")
+        if pci_bus_ids is None:
+            pci_bus_ids = (
+                [action["pci_bus_id"]]
+                if action.get("profile") == "passthrough" and action.get("pci_bus_id")
+                else []
+            )
+        for pci_bus_id in pci_bus_ids:
+            if not self._ensure_vfio_device(pci_bus_id):
                 update_domain_status(
                     "Failed",
                     action["id_domain"],
