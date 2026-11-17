@@ -553,15 +553,16 @@ class Scheduler(RethinkSharedConnection):
         data["id"] = plan_id + ".gpu_user_advice-15"
         data["date"] = start_date - timedelta(0, 17 * 60)
         data["date"] = data["date"].astimezone(pytz.UTC).strftime("%Y-%m-%dT%H:%M%z")
-        data["message"] = "This desktop will be stopped in 15 minutes"
+        data["kwargs"]["message"] = "This desktop will be stopped in 15 minutes"
         _post_advanced_date("bookings", "gpu_desktops_notify", data)
 
         # end -5m: user message, immediate shutdown
         data["id"] = plan_id + ".gpu_user_advice-5"
         data["date"] = start_date - timedelta(0, 7 * 60)
         data["date"] = data["date"].astimezone(pytz.UTC).strftime("%Y-%m-%dT%H:%M%z")
-        data["message"] = "This desktop will be stopped in 5 minutes"
+        data["kwargs"]["message"] = "This desktop will be stopped in 5 minutes"
         _post_advanced_date("bookings", "gpu_desktops_notify", data)
+        del data["kwargs"]["message"]
 
         # end -2m: shutdown desktops
         data["id"] = plan_id + ".gpu_desktops_destroy"
