@@ -222,7 +222,16 @@ def stub_rdb(monkeypatch):
         "hypervisors": _Table("hypervisors", {}),
     }
     monkeypatch.setattr(mod.r, "table", lambda name: tables[name])
-    return {"tables": tables, "Processed": mod.HypervisorsProcessed}
+    from isardvdi_common.models import planning
+
+    groups = {"exist": False}
+
+    class _Exist:
+        def run(self, conn):
+            return groups["exist"]
+
+    monkeypatch.setattr(planning, "group_reservables_exist", lambda rdb=None: _Exist())
+    return {"tables": tables, "Processed": mod.HypervisorsProcessed, "groups": groups}
 
 
 # ── Fixture data ────────────────────────────────────────────────────────
@@ -276,6 +285,23 @@ class TestResolveGpuModels:
         new_card_id = "auto-isard-hypervisor-pci_0000_5e_00_0"
         assert new_card_id in stub_rdb["tables"]["gpus"].rows
         assert old_card_id not in stub_rdb["tables"]["gpus"].rows
+
+    @pytest.mark.parametrize("groups", [False, True])
+    def test_slot_move_repoints_group_plans_only_with_group_reservables(
+        self, stub_rdb, groups
+    ):
+        stub_rdb["groups"]["exist"] = groups
+        old_card_id = "auto-isard-hypervisor-pci_0000_3b_00_0"
+        stub_rdb["tables"]["gpus"].rows[old_card_id] = {
+            "id": old_card_id,
+            "model": "A100",
+            "gpu_uuid": "GPU-aaa",
+        }
+        gpus = [_gpu(pci="00000000:5e:00.0", uuid="GPU-aaa")]
+        stub_rdb["Processed"].resolve_gpu_models("isard-hypervisor", gpus)
+        keys = [k for k, _ in stub_rdb["tables"]["resource_planner"].update_log]
+        assert ("item_id=" + old_card_id) in keys
+        assert (("item_ids=" + old_card_id) in keys) is groups
 
     def test_pci_anchored_card_with_persisted_model_is_trusted(self, stub_rdb):
         card_id = "auto-isard-hypervisor-pci_0000_3b_00_0"

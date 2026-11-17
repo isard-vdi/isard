@@ -887,6 +887,8 @@ class HypervisorsProcessed(RethinkSharedConnection):
 
         Modifies each GPU dict in-place, setting ``_resolved_model``.
         """
+        from isardvdi_common.models.planning import group_reservables_exist
+
         for gpu in nvidia_gpus:
             pci_name = cls._gpu_pci_name(gpu["pci_bus_id"])
             card_id = f"auto-{hyper_id}-{pci_name}"
@@ -943,6 +945,20 @@ class HypervisorsProcessed(RethinkSharedConnection):
                         r.table("resource_planner").get_all(
                             uuid_match["id"], index="item_id"
                         ).update({"item_id": card_id}).run(cls._rdb_connection)
+                        if group_reservables_exist().run(cls._rdb_connection):
+                            r.table("resource_planner").get_all(
+                                uuid_match["id"], index="item_ids"
+                            ).update(
+                                lambda p: {
+                                    "item_ids": p["item_ids"].map(
+                                        lambda c: r.branch(
+                                            c == uuid_match["id"], card_id, c
+                                        )
+                                    )
+                                }
+                            ).run(
+                                cls._rdb_connection
+                            )
                 elif pci_id_fields and any(
                     uuid_match.get(k) != v for k, v in pci_id_fields.items()
                 ):
@@ -1729,12 +1745,12 @@ class HypervisorsProcessed(RethinkSharedConnection):
             canonical_profile_id,
             split_qualifier,
         )
+        from isardvdi_common.models.planning import plans_touching_card
 
         now = datetime.datetime.now(pytz.utc)
         with cls._rdb_context():
             plans = list(
-                r.table("resource_planner")
-                .get_all(card_id, index="item_id")
+                plans_touching_card(card_id)
                 .filter(lambda p: (p["start"] <= now) & (p["end"] >= now))
                 .pluck("subitem_id")
                 .run(cls._rdb_connection)

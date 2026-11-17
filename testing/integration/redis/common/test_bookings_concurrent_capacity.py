@@ -186,6 +186,11 @@ def store(monkeypatch):
         staticmethod(_new_booking_plans),
     )
     monkeypatch.setattr(
+        mod.ReservablesPlannerProccess,
+        "other_variant_plans_hint",
+        classmethod(lambda cls, booking: ""),
+    )
+    monkeypatch.setattr(
         mod.SchedulerHelper,
         "bookings_schedule",
         staticmethod(lambda *a, **kw: None),

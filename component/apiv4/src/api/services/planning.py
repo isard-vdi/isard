@@ -67,6 +67,7 @@ class PlanningService:
                     item_type=plan_data.get("item_type"),
                     units=plan_data.get("units"),
                     priority=plan_data.get("priority"),
+                    item_ids=plan_data.get("item_ids"),
                 )
                 plannings.append(planning_item)
 

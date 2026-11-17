@@ -221,6 +221,8 @@ class PlannerPlanResponse(BaseModel):
     event_type: str
     item: Optional[str] = None
     bookings: Optional[int] = None
+    item_ids: Optional[List[str]] = None
+    items: Optional[List[Optional[str]]] = None
 
 
 class CreatePlanRequest(BaseModel):
@@ -231,6 +233,7 @@ class CreatePlanRequest(BaseModel):
     subitem_id: str
     start: datetime
     end: datetime
+    item_ids: Optional[List[str]] = None
 
     _coerce_start = field_validator("start")(lambda cls, v: _ensure_aware_utc(v))
     _coerce_end = field_validator("end")(lambda cls, v: _ensure_aware_utc(v))

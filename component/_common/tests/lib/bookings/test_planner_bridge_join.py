@@ -52,6 +52,7 @@ def planner(monkeypatch):
     monkeypatch.setattr(mod, "resource_lock", lambda *keys: contextlib.nullcontext())
     reservables = MagicMock()
     reservables.get_subitem_units.return_value = 1
+    reservables.get_subitem_group_size.return_value = None
     reservables.planning_item_can_overlap.return_value = False
     reservables.planning_subitem_can_overlap.return_value = True
     reservables.planning_subitem_join_before.return_value = True

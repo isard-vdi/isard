@@ -2037,6 +2037,8 @@ def get_vgpu(vgpu_id):
 
 
 def get_vgpu_actual_profile(vgpu_id):
+    from isardvdi_common.models.planning import group_plans_led_elsewhere
+
     start = datetime.now(pytz.utc).strftime("%Y-%m-%dT%H:%M%z")
 
     with rethink_conn() as r_conn:
@@ -2055,6 +2057,7 @@ def get_vgpu_actual_profile(vgpu_id):
             data = list(
                 r.table("resource_planner")
                 .get_all(gpu["id"], index="item_id")
+                .union(group_plans_led_elsewhere(gpu["id"]))
                 .filter(
                     r.row["start"]
                     <= datetime.strptime(start, "%Y-%m-%dT%H:%M%z").astimezone(pytz.UTC)

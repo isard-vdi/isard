@@ -53,12 +53,14 @@ from .upgrade_helpers import (
     v215_limits_volatile,
     v216_storage_health,
     v216_storage_repair_allowed,
+    v219_resource_planner_item_ids_index,
 )
 
 """
 Update to new database release version when new code version release
 """
-release_version = 218
+release_version = 219
+# release 219: resource_planner item_ids multi index, the cards a group plan spans
 # release 218: store every bastion and branding host name in its idna ASCII form;
 #              the ones that are not host names are turned off
 # release 217: cleanup the orphaned bastion targets
@@ -353,6 +355,7 @@ tables = [
     "redis_tasks_cleanup",
     "task_index_backfill",
     "analytics",
+    "resource_planner",
 ]
 
 
@@ -8927,6 +8930,17 @@ password:s:%s"""
             except Exception as e:
                 log.error(f"v197 non-full-use GPU profile prune failed: {e}")
 
+        return True
+
+    def resource_planner(self, version):
+        if version == 219:
+            try:
+                created = v219_resource_planner_item_ids_index(
+                    r.table("resource_planner"), self.conn, log.warning
+                )
+                log.info(f"v219: resource_planner item_ids index created: {created}")
+            except Exception as e:
+                log.warning(f"v219: resource_planner item_ids index skipped: {e}")
         return True
 
     def task_index_backfill(self, version):

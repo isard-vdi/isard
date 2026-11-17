@@ -697,6 +697,8 @@ async def create_plan(request: Request, data: CreatePlanRequest) -> SimpleRespon
             "start": data.start,
             "end": data.end,
         }
+        if data.item_ids:
+            plan_data["item_ids"] = data.item_ids
         result = await asyncio.to_thread(
             ReservableService.add_plan, request.token_payload, plan_data
         )

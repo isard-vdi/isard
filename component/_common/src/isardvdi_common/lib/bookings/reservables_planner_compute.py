@@ -30,6 +30,7 @@ from isardvdi_common.lib.bookings.gpu_multitenancy import (
     bookings_on_visible_plans,
     filter_gpu_plans_by_category,
 )
+from isardvdi_common.models.planning import group_plans_led_elsewhere, plan_card_ids
 from rethinkdb import r
 
 
@@ -52,6 +53,10 @@ def _sorted_atomic_items(interval_dict):
             items.append((atomic, value))
     items.sort(key=lambda pair: pair[0].lower)
     return items
+
+
+def same_cards(plan, other):
+    return sorted(plan_card_ids(plan)) == sorted(plan_card_ids(other))
 
 
 class ReservablesPlannerCompute(RethinkSharedConnection):
@@ -160,22 +165,33 @@ class ReservablesPlannerCompute(RethinkSharedConnection):
         if now:
             end = start
 
+        queries = []
         if item_id:
-            query = r.table("resource_planner").get_all(
-                [item_id, r.args(subitems)], index="item-subitem"
+            queries.append(
+                r.table("resource_planner").get_all(
+                    [item_id, r.args(subitems)], index="item-subitem"
+                )
+            )
+            queries.append(
+                group_plans_led_elsewhere(item_id, r).filter(
+                    lambda plan: r.expr(subitems).contains(plan["subitem_id"])
+                )
             )
         else:
-            query = r.table("resource_planner").get_all(
-                r.args(subitems), index="subitem_id"
+            queries.append(
+                r.table("resource_planner").get_all(
+                    r.args(subitems), index="subitem_id"
+                )
             )
 
-        if start:
-            query = query.filter(lambda plan: plan["end"] > start)
-        if end:
-            query = query.filter(lambda plan: plan["start"] < end)
-
-        with cls._rdb_context():
-            plans = list(query.run(cls._rdb_connection))
+        plans = []
+        for query in queries:
+            if start:
+                query = query.filter(lambda plan: plan["end"] > start)
+            if end:
+                query = query.filter(lambda plan: plan["start"] < end)
+            with cls._rdb_context():
+                plans += list(query.run(cls._rdb_connection))
         if not item_id:
             log.debug("FOUND " + str(len(plans)) + " FOR ALL PROFILES " + str(subitems))
         return plans
@@ -1084,6 +1100,7 @@ class ReservablesPlannerCompute(RethinkSharedConnection):
                     .filter(r.row["start"] == plan["end"] + timedelta(0, 1))
                 ).run(cls._rdb_connection)
             )
+        joined_plan_start = [p for p in joined_plan_start if same_cards(p, plan)]
         if len(joined_plan_start):
             with cls._rdb_context():
                 r.table("resource_planner").get(joined_plan_start[0]["id"]).update(
@@ -1106,6 +1123,7 @@ class ReservablesPlannerCompute(RethinkSharedConnection):
                     .filter(r.row["end"] == plan["start"] - timedelta(0, 1))
                 ).run(cls._rdb_connection)
             )
+        joined_plan_end = [p for p in joined_plan_end if same_cards(p, plan)]
         if len(joined_plan_end):
             with cls._rdb_context():
                 r.table("resource_planner").get(joined_plan_end[0]["id"]).update(

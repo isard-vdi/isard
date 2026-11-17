@@ -7,36 +7,76 @@ import re
 from contextlib import nullcontext
 
 
+def _v(x, doc):
+    return x.f(doc) if isinstance(x, E) else x
+
+
 class E:
-    def __init__(self, value):
-        self.v = value
+    """A ReQL expression evaluated against the current document."""
+
+    def __init__(self, value=None, f=None):
+        self.f = f if f is not None else (lambda doc: value)
+
+    def _op(self, fn, *others):
+        return E(f=lambda d: fn(self.f(d), *[_v(o, d) for o in others]))
 
     def __getitem__(self, key):
-        if isinstance(self.v, dict):
-            return E(self.v.get(key))
-        return E([d.get(key) for d in self.v])
+        def get(v):
+            if isinstance(v, dict):
+                return v.get(key)
+            return [x.get(key) for x in v or []]
+
+        return self._op(get)
 
     def default(self, value):
-        return E(value if self.v is None else self.v)
+        return self._op(lambda v, dv: dv if v is None else v, value)
 
     def contains(self, other):
-        other = other.v if isinstance(other, E) else other
-        return E(other in (self.v or []))
+        return self._op(lambda v, o: o in (v or []), other)
 
     def eq(self, other):
-        return E(self.v == (other.v if isinstance(other, E) else other))
+        return self._op(lambda v, o: v == o, other)
 
     def ne(self, other):
-        return E(self.v != (other.v if isinstance(other, E) else other))
+        return self._op(lambda v, o: v != o, other)
+
+    __eq__ = eq
+    __ne__ = ne
+    __hash__ = None
+
+    def __le__(self, other):
+        return self._op(lambda v, o: v <= o, other)
+
+    def __ge__(self, other):
+        return self._op(lambda v, o: v >= o, other)
+
+    def __lt__(self, other):
+        return self._op(lambda v, o: v < o, other)
+
+    def __gt__(self, other):
+        return self._op(lambda v, o: v > o, other)
+
+    def during(self, start, end):
+        return self._op(lambda v, a, b: a <= v < b, start, end)
 
     def match(self, pattern):
-        return E(self.v is not None and re.search(pattern, self.v) is not None)
+        return self._op(lambda v: v is not None and re.search(pattern, v) is not None)
 
     def __and__(self, other):
-        return E(bool(self.v) and bool(other.v))
+        return self._op(lambda v, o: bool(v) and bool(o), other)
 
     def __or__(self, other):
-        return E(bool(self.v) or bool(other.v))
+        return self._op(lambda v, o: bool(v) or bool(o), other)
+
+
+def _not(expr):
+    return expr._op(lambda v: not v)
+
+
+def _keep(pred, doc):
+    if callable(pred) and not isinstance(pred, E):
+        pred = pred(E(doc))
+    return bool(_v(pred, doc))
 
 
 class _Seq:
@@ -45,11 +85,21 @@ class _Seq:
         self.table = table
 
     def filter(self, pred):
-        if callable(pred):
-            keep = [d for d in self.docs if pred(E(d)).v]
-        else:
+        if isinstance(pred, dict):
             keep = [d for d in self.docs if all(d.get(k) == v for k, v in pred.items())]
+        else:
+            keep = [d for d in self.docs if _keep(pred, d)]
         return _Seq(keep, self.table)
+
+    def union(self, other):
+        return _Seq(self.docs + other.docs, self.table)
+
+    def distinct(self):
+        out = []
+        for d in self.docs:
+            if d not in out:
+                out.append(d)
+        return _Seq(out, self.table)
 
     def pluck(self, *fields):
         return _Seq(
@@ -61,6 +111,9 @@ class _Seq:
 
     def count(self):
         return _Val(len(self.docs))
+
+    def is_empty(self):
+        return _Val(not self.docs)
 
     def update(self, changes):
         for d in self.docs:
@@ -82,6 +135,38 @@ class _Val:
 
     def run(self, conn=None):
         return copy.deepcopy(self.value)
+
+    def not_(self):
+        return _Val(not self.value)
+
+    def branch(self, if_true, if_false):
+        chosen = if_true if self.value else if_false
+        return chosen if isinstance(chosen, _Seq) else _Seq(_v(chosen, None))
+
+
+class _LazySeq(_Seq):
+    """A sequence read only when something consumes it, as a branch does."""
+
+    def __init__(self, thunk, table):
+        self._thunk, self.table = thunk, table
+
+    @property
+    def docs(self):
+        return self._thunk()
+
+
+def _lazy(name):
+    def op(self, *args):
+        return _LazySeq(
+            lambda: getattr(_Seq(self.docs, self.table), name)(*args).docs,
+            self.table,
+        )
+
+    return op
+
+
+for _name in ("filter", "union", "distinct", "pluck", "__getitem__"):
+    setattr(_LazySeq, _name, _lazy(_name))
 
 
 class _Doc:
@@ -110,6 +195,14 @@ class _Doc:
 class _Table(_Seq):
     def __init__(self, rows):
         self.rows = rows
+        self.index_reads = []
+        self.missing_indexes = set()
+
+    def _read_index(self, index, docs):
+        self.index_reads.append(index)
+        if index in self.missing_indexes:
+            raise RuntimeError("Index `%s` was not found" % index)
+        return docs
 
     @property
     def docs(self):
@@ -125,9 +218,38 @@ class _Table(_Seq):
     def get_all(self, *keys, index="id"):
         if len(keys) == 1 and isinstance(keys[0], _Args):
             keys = keys[0].values
+        expanded = []
+        for k in keys:
+            if isinstance(k, list) and any(isinstance(x, _Args) for x in k):
+                head = [x for x in k if not isinstance(x, _Args)]
+                for arg in next(x for x in k if isinstance(x, _Args)).values:
+                    expanded.append(head + [arg])
+            else:
+                expanded.append(k)
+        keys = expanded
         if index == "id":
             return _Seq([self.rows[k] for k in keys if k in self.rows], self)
-        fields = index.split("-")
+        if index == "item_ids":
+            return _LazySeq(
+                lambda: self._read_index(
+                    index,
+                    [
+                        d
+                        for d in self.docs
+                        for k in keys
+                        if k in (d.get("item_ids") or [])
+                    ],
+                ),
+                self,
+            )
+        if index in ("item_id", "subitem_id"):
+            return _Seq([d for d in self.docs for k in keys if d.get(index) == k], self)
+        if index == "item-subitem":
+            fields = ["item_id", "subitem_id"]
+        elif index == "type-item":
+            fields = ["item_type", "item_id"]
+        else:
+            fields = index.split("-")
         return _Seq(
             [d for d in self.docs for k in keys if [d.get(f) for f in fields] == k],
             self,
@@ -163,6 +285,8 @@ def install(monkeypatch, module, cls, db):
     monkeypatch.setattr(module.r, "table", db.table)
     monkeypatch.setattr(module.r, "expr", E)
     monkeypatch.setattr(module.r, "args", _Args)
+    monkeypatch.setattr(module.r, "row", E(f=lambda doc: doc))
+    monkeypatch.setattr(module.r, "not_", _not)
     monkeypatch.setattr(cls, "_rdb_context", classmethod(lambda c: nullcontext()))
     monkeypatch.setattr(
         type(cls), "_rdb_connection", property(lambda self: None), raising=False

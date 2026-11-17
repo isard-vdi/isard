@@ -19,6 +19,9 @@ class _Reservables:
     def list_subitems_enabled(self, item_type, item_id):
         return [{"id": i} for i in self._enabled]
 
+    def get_subitem_group_size(self, item_type, subitem_id):
+        return None
+
 
 def _data(subitem_id):
     now = datetime.datetime.now(datetime.timezone.utc)
