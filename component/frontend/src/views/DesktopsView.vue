@@ -70,6 +70,7 @@ import { QUOTA_STALE_TIME } from '@/lib/constants'
 import { sessionTokenName } from '@/lib/auth'
 import { withOptimisticItemStatus, withOptimisticItemRemoval } from '@/lib/optimistic'
 import { describeApiError } from '@/lib/api-errors'
+import { startBookingErrorAction } from '@/lib/start-booking-error'
 import { STORAGE_START_ERROR_CODES } from '@/lib/storage-problems'
 import { useStorageRepair } from '@/composables/useStorageRepair'
 import { StorageProblemsModal } from '@/components/storage-problems'
@@ -725,15 +726,15 @@ const {
   onError(error: ErrorResponse, variables, onMutateResult, context) {
     const desktop = desktops.value?.desktops.find((d) => d.id === variables)!
 
-    switch (error.description_code) {
-      case 'not_enough_advanced_time':
+    switch (startBookingErrorAction(error.description_code)) {
+      case 'not-enough-advanced-time':
         notEnoughAdvancedTimeModalDesktopData.value = {
           id: desktop.id,
           name: desktop.name,
           currentGpu: desktop.reservables?.vgpus?.[0] || 'N/A'
         }
         break
-      case 'current_plan_doesnt_match':
+      case 'change-or-reserve':
         unavailableStartNowModalDesktopData.value = {
           id: desktop.id,
           name: desktop.name,
@@ -741,7 +742,9 @@ const {
           currentGpus: desktop.reservables?.vgpus ?? []
         }
         break
-      // TODO: handle other error cases
+      case 'warn':
+        toast.error(describeApiError(error, { t, te }, 'start-desktop'))
+        break
     }
   }
 })

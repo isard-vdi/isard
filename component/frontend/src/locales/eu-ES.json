@@ -3599,7 +3599,8 @@
       "errors": {
         "desktop_not_booked": "Mahaigain honek erreserba aktibo bat behar du abiarazteko. Erreserbatu lehenik eta saiatu berriro.",
         "current_plan_doesnt_match": "Mahaigain honek ez du erreserba aktiborik une honetan. Erreserbatu uneko ordurako abiarazteko.",
-        "needs_deployment_booking": "Mahaigain honen hedapena erreserbatu behar da abiarazi aurretik.",
+        "needs_deployment_booking": "Mahaigaina ezin da orain abiarazi. Jarri harremanetan hedapenaren jabearekin, erreserba bat sor dezan.",
+        "bookings_max_time_reached": "Erreserbagarri diren mahaigainen gehienezko denbora-muga gainditu duzu.",
         "generic": "Ezin izan da mahaigaina abiarazi. Saiatu berriro.",
         "desktop_storage_not_ready": "Mahaigainaren diskoa ez dago prest oraindik. Itxaron minutu batzuk eta saiatu berriro.",
         "storage_not_found": "Ez da aurkitu mahaigainaren diskoa. Jarri harremanetan administratzailearekin.",
