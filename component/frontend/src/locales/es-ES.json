@@ -3668,6 +3668,9 @@
     "start-desktop": {
       "errors": {
         "service_temporarily_unavailable": "El servicio no está disponible temporalmente. Vuelve a intentarlo en unos minutos.",
+        "desktop_not_booked": "Este escritorio necesita una reserva activa para iniciarse. Resérvalo primero y vuelve a intentarlo.",
+        "current_plan_doesnt_match": "Este escritorio no tiene ninguna reserva activa ahora mismo. Resérvalo para la hora actual para iniciarlo.",
+        "needs_deployment_booking": "El despliegue de este escritorio debe reservarse antes de poder iniciarlo.",
         "generic": "No se ha podido iniciar el escritorio. Inténtalo de nuevo.",
         "desktop_storage_not_ready": "El disco del escritorio todavía no está listo. Espera unos minutos y vuelve a intentarlo.",
         "desktop_disk_not_its_own": "El disco del escritorio es también el de una plantilla y no se puede iniciar. Contacta con el administrador.",
