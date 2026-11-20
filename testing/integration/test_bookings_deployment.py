@@ -54,6 +54,14 @@ def _reset_deployment_bookings(admin, deployment):
         admin.raw("DELETE", f"/api/v4/item/booking/event/{booking['id']}")
 
 
+def test_deployment_booking_reserves_one_unit_per_desktop(admin, deployment):
+    dep_id, _ = deployment
+    start = bk.now(120)
+    resp = bk.book(admin, dep_id, "deployment", start, start + timedelta(minutes=30))
+    assert resp.status_code == 201, resp.text[:300]  # control: the booking is accepted
+    assert resp.json()["units"] == 2  # two members, one desktop each
+
+
 def test_now_booking_on_a_deployment_leaves_no_row(admin, deployment):
     dep_id, conn = deployment
     start = bk.now(0)

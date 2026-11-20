@@ -136,9 +136,13 @@ class Bookings(RethinkSharedConnection):
             # TODO: Imported here to avoid circular imports
             from isardvdi_common.lib.deployments.deployment_users import DeploymentUsers
 
+            # Count every allocated user: the default call drops those who
+            # already own a desktop, which collapsed the count (and units) to 0.
             users_amount = len(
                 DeploymentUsers.get_selected_users(
-                    payload, deployment.get("allowed"), ""
+                    payload,
+                    deployment.get("allowed"),
+                    include_existing_desktops=True,
                 )
             )
             units = len(valid_vgpus * users_amount)
