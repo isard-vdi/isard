@@ -115,6 +115,14 @@ class AvailableReservable(BaseModel):
     name: str
     description: str
     max_booking_date: str
+    hypervisor_groups: list[int] = Field(
+        default_factory=list,
+        description="Anonymized indices of the hypervisor groups that can host this vGPU",
+    )
+    numa_by_group: dict[str, list[int]] = Field(
+        default_factory=dict,
+        description="NUMA nodes per hypervisor-group index (keyed by group index)",
+    )
 
 
 class AvailableReservablesResponse(BaseModel):

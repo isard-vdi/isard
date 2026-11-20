@@ -680,14 +680,14 @@ async def get_item_plans(
     "/item/reservables-planner",
     dependencies=[Depends(can_manage_gpu_plannings)],
     tags=[tag],
-    response_model=dict,
+    response_model=SimpleResponse,
     summary="Create plan",
     description="Creates a new resource planner plan.",
     responses={
         500: {"model": ErrorResponse},
     },
 )
-async def create_plan(request: Request, data: CreatePlanRequest) -> dict:
+async def create_plan(request: Request, data: CreatePlanRequest) -> SimpleResponse:
     try:
         plan_data = {
             "item_type": data.item_type,
@@ -699,7 +699,7 @@ async def create_plan(request: Request, data: CreatePlanRequest) -> dict:
         result = await asyncio.to_thread(
             ReservableService.add_plan, request.token_payload, plan_data
         )
-        return result if isinstance(result, dict) else {}
+        return SimpleResponse(id=result)
     except Error:
         raise
     except Exception as e:
