@@ -847,8 +847,8 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
             end,
             skip_booking_id=booking["id"],
         )
-        portion_plans = ReservablesPlannerCompute.convert_plans_to_portions(plans)
-        new_booking = P.closed(start, end)
+        portion_plans = [P.closedopen(p["start"], p["end"]) for p in plans]
+        new_booking = P.closedopen(start, end)
         fits = [p for p in portion_plans if p.contains(new_booking)]
         if len(fits) == 1:
             return True

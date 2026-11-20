@@ -884,6 +884,9 @@ class ReservablesPlannerCompute(RethinkSharedConnection):
         """
         if value is None:
             return None
+        # The move/resize path passes a datetime; availability routes a string.
+        if isinstance(value, datetime):
+            return value.astimezone(pytz.UTC)
         return datetime.strptime(value, "%Y-%m-%dT%H:%M%z").astimezone(pytz.UTC)
 
     ## OVERRIDABLES
