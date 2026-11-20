@@ -142,6 +142,6 @@ class TestOwnsDeploymentId:
         with pytest.raises(Error) as exc:
             H.owns_deployment_id({"role_id": "user", "user_id": "u-other"}, "dep-1")
         assert exc.value.error["error"] == "forbidden"
-        assert exc.value.error["description_code"].startswith(
-            "not_enough_rights_deployment"
-        )
+        # B10: the code must be exactly this, not with the deployment id glued on
+        # (nothing can translate "not_enough_rights_deploymentdep-1").
+        assert exc.value.error["description_code"] == "not_enough_rights_deployment"
