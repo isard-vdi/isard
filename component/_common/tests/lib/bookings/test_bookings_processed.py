@@ -710,3 +710,211 @@ def _install_overlap_count(monkeypatch, mod, count):
         property(lambda self: MagicMock(name="conn")),
     )
     monkeypatch.setattr(mod.r, "table", lambda name: _Chain())
+
+
+class TestAddNowDeployment:
+    """B7: a now:true deployment booking must be refused BEFORE any insert, so
+    a rejected request leaves no orphan row (on main the row was inserted and
+    only then did the 400 fire).
+    """
+
+    @pytest.fixture
+    def add_stub(self, monkeypatch):
+        import contextlib
+
+        from isardvdi_common.lib.bookings import bookings as mod
+
+        class _Ctx:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        monkeypatch.setattr(
+            mod.BookingsProcessed, "_rdb_context", classmethod(lambda cls: _Ctx())
+        )
+        monkeypatch.setattr(
+            type(mod.BookingsProcessed),
+            "_rdb_connection",
+            property(lambda self: MagicMock(name="conn")),
+        )
+        mock_table = MagicMock(name="r.table")
+        monkeypatch.setattr(mod.r, "table", mock_table)
+        monkeypatch.setattr(
+            mod, "resource_lock", lambda *a, **k: contextlib.nullcontext()
+        )
+        monkeypatch.setattr(
+            mod.Helpers,
+            "owns_deployment_id",
+            classmethod(lambda cls, payload, deployment_id: True),
+        )
+        monkeypatch.setattr(
+            mod.BookingsHelper,
+            "_get_reservables",
+            staticmethod(
+                lambda item_type, item_id: ({"vgpus": ["NVIDIA-A16-2Q"]}, 2, "a dep")
+            ),
+        )
+        monkeypatch.setattr(
+            mod.BookingsProcessed,
+            "get_user_priority",
+            classmethod(
+                lambda cls, *a: {
+                    "priority": {"NVIDIA-A16-2Q": 1},
+                    "forbid_time": 0,
+                    "max_time": 600,
+                    "max_items": 99,
+                }
+            ),
+        )
+        monkeypatch.setattr(
+            mod.BookingsProcessed,
+            "get_total_user_bookings_count",
+            classmethod(lambda cls, user_id: 0),
+        )
+        monkeypatch.setattr(
+            mod.BookingsProcessed,
+            "get_start_now_max_minutes",
+            classmethod(lambda cls, *a: 600),
+        )
+        monkeypatch.setattr(
+            mod.ReservablesPlannerProccess,
+            "new_booking_plans",
+            classmethod(
+                lambda cls, payload, booking: {
+                    "vgpus": [
+                        {
+                            "id": "p1",
+                            "item_id": "card1",
+                            "subitem_id": "NVIDIA-A16-2Q",
+                            "units_booked": 2,
+                        }
+                    ]
+                }
+            ),
+        )
+        monkeypatch.setattr(
+            mod.SchedulerHelper, "bookings_schedule", lambda *a, **kw: None
+        )
+        return {"mod": mod, "insert": mock_table.return_value.insert}
+
+    def test_now_true_deployment_raises_without_inserting(self, add_stub):
+        from datetime import datetime, timedelta
+
+        import pytz
+        from isardvdi_common.helpers.error_base import ErrorBase
+
+        now = datetime.now(pytz.UTC)
+        with pytest.raises(ErrorBase) as exc:
+            add_stub["mod"].BookingsProcessed.add(
+                {"user_id": "u1", "role_id": "user"},
+                now.strftime("%Y-%m-%dT%H:%M%z"),
+                (now + timedelta(minutes=45)).strftime("%Y-%m-%dT%H:%M%z"),
+                "deployment",
+                "dep1",
+                now=True,
+            )
+        assert exc.value.error["description_code"] == "booking_now_deployment"
+        assert add_stub["insert"].call_count == 0
+
+
+class TestGetUserBookingsOwner:
+    """B9: a deployment's owner who has no desktop in it must still see the
+    booking they created (it carries their user_id).
+    """
+
+    def _dt(self, mins):
+        from datetime import datetime, timedelta
+
+        import pytz
+
+        return datetime.now(pytz.UTC) + timedelta(minutes=mins)
+
+    def test_owner_without_a_desktop_sees_their_deployment_booking(self, monkeypatch):
+        from isardvdi_common.lib.bookings import bookings as mod
+
+        owner_booking = {
+            "id": "bk-dep",
+            "item_type": "deployment",
+            "item_id": "dep1",
+            "user_id": "owner",
+            "units": 2,
+            "start": self._dt(60),
+            "end": self._dt(120),
+            "plans": [],
+        }
+        rows_map = {
+            ("bookings", "item_type_user", "desktop"): [],
+            ("bookings", "item_type-id", "deployment"): [],
+            ("bookings", "item_type_user", "deployment"): [owner_booking],
+            ("domains", "kind_user", "desktop"): [],
+        }
+
+        class _Ctx:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        class _Chain:
+            def __init__(self, table):
+                self.table, self.index, self.key0 = table, None, None
+
+            def get_all(self, key, index=None):
+                self.index = index
+                self.key0 = key[0] if isinstance(key, (list, tuple)) else key
+                return self
+
+            def filter(self, *a, **kw):
+                return self
+
+            def __getitem__(self, k):
+                return self
+
+            def run(self, _conn):
+                return list(rows_map.get((self.table, self.index, self.key0), []))
+
+        monkeypatch.setattr(
+            mod.BookingsProcessed, "_rdb_context", classmethod(lambda cls: _Ctx())
+        )
+        monkeypatch.setattr(
+            type(mod.BookingsProcessed),
+            "_rdb_connection",
+            property(lambda self: MagicMock(name="conn")),
+        )
+
+        class _RowExpr:
+            # r.row["x"] <= dt builds a ReQL term eagerly in Python; a bare
+            # MagicMock cannot be compared, so swallow the operators.
+            def __getitem__(self, k):
+                return self
+
+            def __le__(self, other):
+                return self
+
+            def __ge__(self, other):
+                return self
+
+        monkeypatch.setattr(mod.r, "table", lambda name: _Chain(name))
+        monkeypatch.setattr(mod.r, "args", lambda x: x)
+        monkeypatch.setattr(mod.r, "not_", lambda x: x)
+        monkeypatch.setattr(mod.r, "row", _RowExpr())
+
+        result = mod.BookingsProcessed.get_user_bookings(
+            _iso_g3(-60), _iso_g3(600), "owner"
+        )
+        ids = [b["id"] for b in result]
+        assert "bk-dep" in ids
+        assert ids.count("bk-dep") == 1  # no duplicate
+
+
+def _iso_g3(mins):
+    from datetime import datetime, timedelta
+
+    import pytz
+
+    return (datetime.now(pytz.UTC) + timedelta(minutes=mins)).strftime(
+        "%Y-%m-%dT%H:%M%z"
+    )

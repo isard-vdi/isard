@@ -325,6 +325,15 @@ class BookingsProcessed(RethinkSharedConnection):
         else:
             Helpers.owns_domain_id(payload=payload, domain_id=item_id)
 
+        # Reject a start-now deployment booking here, before anything is
+        # inserted, so a refused request leaves no orphan row.
+        if now and item_type == "deployment":
+            raise Error(
+                "bad_request",
+                "Can't set a booking starting now in a deployment",
+                description_code="booking_now_deployment",
+            )
+
         # CHECK: There is still empty room for this desktop resources.
 
         reservables, units, item_name = BookingsHelper._get_reservables(
@@ -436,15 +445,11 @@ class BookingsProcessed(RethinkSharedConnection):
             with cls._rdb_context():
                 r.table("bookings").insert(booking).run(cls._rdb_connection)
         if now:
-            if item_type == "desktop":
-                with cls._rdb_context():
-                    r.table("domains").get(item_id).update(
-                        {"booking_id": booking["id"]}
-                    ).run(cls._rdb_connection)
-            else:
-                raise Error(
-                    "bad_request", "Can't set a booking starting now in a deployment"
-                )
+            # Deployment start-now is refused up front, so now implies desktop.
+            with cls._rdb_context():
+                r.table("domains").get(item_id).update(
+                    {"booking_id": booking["id"]}
+                ).run(cls._rdb_connection)
         cls._invalidate_bookings_caches()
         SchedulerHelper.bookings_schedule(
             booking["id"], item_type, item_id, booking["start"], booking["end"]
@@ -754,6 +759,28 @@ class BookingsProcessed(RethinkSharedConnection):
                 )
                 .run(cls._rdb_connection)
             )
+        # Deployment bookings this user created, even with no desktop in the
+        # deployment (an owner with create_owner_desktop=false).
+        with cls._rdb_context():
+            bookings.extend(
+                r.table("bookings")
+                .get_all(["deployment", user_id], index="item_type_user")
+                .filter(
+                    r.row["start"]
+                    <= datetime.strptime(toDate, "%Y-%m-%dT%H:%M%z").astimezone(
+                        pytz.UTC
+                    )
+                )
+                .filter(
+                    r.row["end"]
+                    >= datetime.strptime(fromDate, "%Y-%m-%dT%H:%M%z").astimezone(
+                        pytz.UTC
+                    )
+                )
+                .run(cls._rdb_connection)
+            )
+        # A user who both owns and is a member of a deployment matches twice.
+        bookings = list({booking["id"]: booking for booking in bookings}.values())
         return [
             {
                 **booking,

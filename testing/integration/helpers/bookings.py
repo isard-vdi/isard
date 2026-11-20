@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta, timezone
 
 from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
@@ -54,6 +55,29 @@ def make_desktop(client: IsardClient, name: str, vgpu: str) -> str:
     return desktop["id"]
 
 
+def make_deployment(
+    client: IsardClient, name: str, user_ids: list[str], vgpu: str
+) -> str:
+    deployment = client.post(
+        "/api/v4/item/deployment",
+        json_body={
+            "name": name,
+            "description": "",
+            "allowed": {"users": user_ids, "groups": False},
+            "create_owner_desktop": False,
+            "desktops": [
+                {
+                    "template_id": allowed_template(client),
+                    "name": name[:40],
+                    "reservables": {"vgpus": [vgpu]},
+                }
+            ],
+        },
+        expected=(200, 201),
+    )
+    return deployment["id"]
+
+
 def book(client: IsardClient, item_id: str, item_type: str, start, end, **extra):
     body = {
         "item_id": item_id,
@@ -74,6 +98,32 @@ def db_connect():
         return r.connect(**rethink_connect_kwargs())
     except Exception as exc:  # pragma: no cover
         pytest.skip(f"RethinkDB not reachable: {exc}")
+
+
+def deployment_desktop_statuses(conn, deployment_id: str) -> list[str]:
+    return [
+        d["status"]
+        for d in r.table("domains")
+        .get_all(deployment_id, index="tag")
+        .pluck("status")
+        .run(conn)
+    ]
+
+
+def wait_deployment_stopped(conn, deployment_id: str, max_wait: int = 180) -> list[str]:
+    deadline = time.monotonic() + max_wait
+    statuses: list[str] = []
+    while time.monotonic() < deadline:
+        statuses = deployment_desktop_statuses(conn, deployment_id)
+        if statuses and all(s in ("Stopped", "Failed", "Unknown") for s in statuses):
+            return statuses
+        time.sleep(2)
+    return statuses
+
+
+def delete_deployment(client: IsardClient, conn, deployment_id: str) -> None:
+    wait_deployment_stopped(conn, deployment_id)
+    client.raw("DELETE", f"/api/v4/item/deployment/{deployment_id}?permanent=true")
 
 
 def delete_plan(client, plan_id):
