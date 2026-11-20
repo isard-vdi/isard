@@ -798,6 +798,7 @@ class ReservablesPlannerCompute(RethinkSharedConnection):
         log.debug("############ USER PRIORITY ###############")
         log.debug(pformat(payload))
         log.debug("##########################################")
+        catch_all = None
         for allowed_item in alloweds:
             log.debug("##### LOOP FOR " + allowed_item[0])
             for rule in rules:
@@ -825,25 +826,24 @@ class ReservablesPlannerCompute(RethinkSharedConnection):
                             not in rule["allowed"][allowed_item[0]]
                         )
                     )
-                    if len(
-                        rule["allowed"][allowed_item[0]]
-                    ) == 0 and cls._rule_restricts_another_dimension(
-                        rule, allowed_item[0]
-                    ):
-                        log.debug(
-                            "##### -> empty dimension ignored: rule restricts another"
-                        )
+                    if len(rule["allowed"][allowed_item[0]]) == 0:
+                        if cls._rule_restricts_another_dimension(rule, allowed_item[0]):
+                            # empty dimension ignored: the rule restricts another
+                            continue
+                        # Pure catch-all: defer it so a rule that names the user
+                        # on any dimension wins; keep the highest-priority one.
+                        if catch_all is None:
+                            catch_all = rule
                         continue
                     if (
-                        len(rule["allowed"][allowed_item[0]]) == 0
-                        or payload[allowed_item[1] + "_id"]
+                        payload[allowed_item[1] + "_id"]
                         in rule["allowed"][allowed_item[0]]
                     ):
                         log.debug("##### -> RULE MATCH!!! Ending priority search.")
                         return rule
                 else:
                     log.debug("Rule is NONE")
-        return False
+        return catch_all if catch_all is not None else False
 
     @classmethod
     def most_restrictive_rule(cls, subitem, new_priority, old_priority=None):
