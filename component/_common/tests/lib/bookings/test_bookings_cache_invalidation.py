@@ -153,6 +153,18 @@ class TestBookingsCacheInvalidation:
             "owns_domain_id",
             classmethod(lambda cls, payload, domain_id: None),
         )
+        # Window validation and overlap are covered in their own tests; this one
+        # is about cache invalidation, and the stub world has no counting query.
+        monkeypatch.setattr(
+            mod.BookingsProcessed,
+            "_validate_booking_times",
+            staticmethod(lambda *a, **kw: None),
+        )
+        monkeypatch.setattr(
+            mod.BookingsProcessed,
+            "_assert_no_item_overlap",
+            classmethod(lambda cls, *a, **kw: None),
+        )
 
         # The gate reads the cache before the booking exists: nothing yet.
         assert mod.BookingsProcessed.get_cached_desktop_bookings(desktop_id) == []

@@ -11,10 +11,16 @@ belong here rather than beside the mocked cases.
 Only the persistence layer is stubbed; the lock is the real one.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
 import pytest
+
+# Future window: update()'s new validation rejects a window set in the past.
+_NEW_START = (datetime.now(timezone.utc) + timedelta(days=1)).replace(
+    second=0, microsecond=0
+)
+_NEW_END = _NEW_START + timedelta(hours=2)
 
 
 def _make_booking(start_h=11, end_h=12):
@@ -50,6 +56,24 @@ def update_stub(monkeypatch):
     )
     mock_table = MagicMock(name="r.table")
     monkeypatch.setattr(mod.r, "table", mock_table)
+    # Stub the window-validation reads update() now does before the lock.
+    monkeypatch.setattr(
+        mod.BookingsProcessed,
+        "get_user_priority",
+        classmethod(
+            lambda cls, payload, item_type, item_id: {
+                "max_items": 1000,
+                "priority": {"NVIDIA-A40-1Q": 50},
+                "max_time": 100000,
+                "forbid_time": 0,
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        mod.BookingsProcessed,
+        "_assert_no_item_overlap",
+        classmethod(lambda cls, *a, **kw: None),
+    )
     return {"mod": mod, "mock_table": mock_table}
 
 
@@ -71,8 +95,8 @@ class TestBookingsUpdateUnderTheLock:
             booking_id="b1",
             payload={"user_id": "u1"},
             title="renamed",
-            start="2026-05-01T11:00+0000",
-            end="2026-05-01T12:00+0000",
+            start=_NEW_START.strftime("%Y-%m-%dT%H:%M%z"),
+            end=_NEW_END.strftime("%Y-%m-%dT%H:%M%z"),
         )
         # Assert the update payload reached r.table("bookings").get("b1").update(...)
         update_chain = update_stub["mock_table"].return_value.get.return_value.update
@@ -80,8 +104,8 @@ class TestBookingsUpdateUnderTheLock:
         call_payload = update_chain.call_args.args[0]
         assert call_payload["title"] == "renamed"
         # start/end were converted to tz-aware datetime
-        assert call_payload["start"] == datetime(2026, 5, 1, 11, 0, tzinfo=timezone.utc)
-        assert call_payload["end"] == datetime(2026, 5, 1, 12, 0, tzinfo=timezone.utc)
+        assert call_payload["start"] == _NEW_START
+        assert call_payload["end"] == _NEW_END
 
     def test_passes_new_dates_to_fits_check(self, update_stub, monkeypatch):
         """``BookingsProcessed.update`` must forward ``new_start`` and
@@ -112,8 +136,8 @@ class TestBookingsUpdateUnderTheLock:
             booking_id="b1",
             payload={"user_id": "u1"},
             title="renamed",
-            start="2026-05-01T13:00+0000",
-            end="2026-05-01T15:00+0000",
+            start=_NEW_START.strftime("%Y-%m-%dT%H:%M%z"),
+            end=_NEW_END.strftime("%Y-%m-%dT%H:%M%z"),
         )
-        assert captured["new_start"] == datetime(2026, 5, 1, 13, 0, tzinfo=timezone.utc)
-        assert captured["new_end"] == datetime(2026, 5, 1, 15, 0, tzinfo=timezone.utc)
+        assert captured["new_start"] == _NEW_START
+        assert captured["new_end"] == _NEW_END
