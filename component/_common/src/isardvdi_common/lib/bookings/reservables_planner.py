@@ -217,6 +217,15 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
                 description_code="invalid_end_date",
             )
 
+        # A wholly-past plan gives no availability but still schedules its
+        # boundary jobs at a past date, so reject it (the browser does too).
+        if end < datetime.now(pytz.UTC):
+            raise Error(
+                "bad_request",
+                "A plan cannot be set wholly in the past.",
+                description_code="plan_in_the_past",
+            )
+
         cls._assert_subitem_enabled(
             data["item_type"], data["item_id"], data["subitem_id"]
         )
