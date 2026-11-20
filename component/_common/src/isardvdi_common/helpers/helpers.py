@@ -1532,7 +1532,7 @@ class Helpers(RethinkSharedConnection):
             "forbidden",
             "Not enough access rights to access this media_id " + str(media_id),
             traceback.format_exc(),
-            description_code="not_enough_rights_media" + str(media_id),
+            description_code="not_enough_rights_media",
         )
 
     @classmethod

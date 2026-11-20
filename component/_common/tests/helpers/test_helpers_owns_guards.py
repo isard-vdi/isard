@@ -108,7 +108,8 @@ class TestOwnsMediaId:
         with pytest.raises(Error) as exc:
             H.owns_media_id({"role_id": "user", "user_id": "u-other"}, "m-1")
         assert exc.value.error["error"] == "forbidden"
-        assert exc.value.error["description_code"].startswith("not_enough_rights_media")
+        # Same defect as B10: the code must not have the media id glued on.
+        assert exc.value.error["description_code"] == "not_enough_rights_media"
 
 
 class TestOwnsDeploymentId:
