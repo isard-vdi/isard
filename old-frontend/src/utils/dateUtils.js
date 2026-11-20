@@ -53,6 +53,14 @@ export class DateUtils {
     return moment(date1).isAfter(moment(date2))
   }
 
+  static dateIsSameOrBefore (date1, date2) {
+    return moment(date1).isSameOrBefore(moment(date2))
+  }
+
+  static dateIsSameOrAfter (date1, date2) {
+    return moment(date1).isSameOrAfter(moment(date2))
+  }
+
   static dateIsToday (date) {
     return moment(date).isSame(moment(), 'day')
   }
