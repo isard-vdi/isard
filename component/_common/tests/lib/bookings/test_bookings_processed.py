@@ -383,6 +383,112 @@ class TestBookingsUpdate:
             )
         assert exc.value.error["description_code"] == "booking_does_not_fit_date"
 
+    def test_move_rebuilds_plans_and_reschedules_jobs(self, update_stub, monkeypatch):
+        """Bug B3: moving a booking must rebuild the stored ``plans`` for the new
+        window and re-register the boundary jobs at the new times, as add()
+        does. Uses a future window so the shared window validation passes.
+        """
+        import contextlib
+        from datetime import datetime
+
+        import pytz
+        from isardvdi_common.lib.bookings.reservables_planner import (
+            ReservablesPlannerProccess,
+        )
+
+        mod = update_stub["mod"]
+        monkeypatch.setattr(
+            mod, "resource_lock", lambda *a, **k: contextlib.nullcontext()
+        )
+        update_stub["mock_table"].return_value.get.return_value.run.return_value = (
+            _make_booking(start_h=11, end_h=12)
+        )
+        monkeypatch.setattr(
+            ReservablesPlannerProccess,
+            "existing_booking_update_fits",
+            classmethod(lambda cls, *a, **kw: True),
+        )
+        skipped = []
+
+        def _new_plans(cls, payload, booking, skip_booking_id=None):
+            skipped.append(skip_booking_id)
+            return {
+                "NVIDIA-A40-1Q": [
+                    {
+                        "id": "plan-new",
+                        "item_id": "card-1",
+                        "subitem_id": "NVIDIA-A40-1Q",
+                        "units_booked": 1,
+                    }
+                ]
+            }
+
+        monkeypatch.setattr(
+            ReservablesPlannerProccess, "new_booking_plans", classmethod(_new_plans)
+        )
+        monkeypatch.setattr(
+            mod.BookingsProcessed,
+            "get_user_priority",
+            classmethod(
+                lambda cls, payload, item_type, item_id: {
+                    "priority": {"NVIDIA-A40-1Q": 50},
+                    "forbid_time": 15,
+                    "max_time": 120,
+                    "max_items": 10,
+                }
+            ),
+        )
+        monkeypatch.setattr(
+            mod.BookingsProcessed,
+            "_assert_no_item_overlap",
+            classmethod(lambda cls, *a, **kw: None),
+        )
+        monkeypatch.setattr(
+            mod.BookingsProcessed,
+            "_invalidate_bookings_caches",
+            classmethod(lambda cls: None),
+        )
+        remove_jobs = MagicMock(name="remove_scheduler_startswith_id")
+        schedule = MagicMock(name="bookings_schedule")
+        monkeypatch.setattr(
+            mod.SchedulerHelper, "remove_scheduler_startswith_id", remove_jobs
+        )
+        monkeypatch.setattr(mod.SchedulerHelper, "bookings_schedule", schedule)
+
+        start_s, end_s = _iso(60), _iso(90)
+        mod.BookingsProcessed.update(
+            booking_id="b1",
+            payload={"user_id": "u1"},
+            title="moved",
+            start=start_s,
+            end=end_s,
+        )
+
+        new_start = datetime.strptime(start_s, "%Y-%m-%dT%H:%M%z").astimezone(pytz.UTC)
+        new_end = datetime.strptime(end_s, "%Y-%m-%dT%H:%M%z").astimezone(pytz.UTC)
+
+        # (B3a) the stored plans are rebuilt for the new window.
+        update_call = update_stub["mock_table"].return_value.get.return_value.update
+        assert update_call.called
+        written = update_call.call_args.args[0]
+        assert written["plans"] == [
+            {
+                "plan_id": "plan-new",
+                "item_id": "card-1",
+                "subitem_id": "NVIDIA-A40-1Q",
+                "priority": 50,
+                "units_booked": 1,
+            }
+        ]
+        assert written["start"] == new_start and written["end"] == new_end
+
+        # The rebuild does not count the booking being moved against itself.
+        assert skipped == ["b1"]
+
+        # (B3b) the boundary jobs are dropped and re-added at the new window.
+        remove_jobs.assert_called_once_with("b1")
+        schedule.assert_called_once_with("b1", "desktop", "d1", new_start, new_end)
+
     @pytest.fixture
     def _priority_stub(self, update_stub, monkeypatch):
         """Booking fetched + a priority rule, so update() reaches validation."""

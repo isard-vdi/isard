@@ -262,8 +262,12 @@ class ReservablesPlannerCompute(RethinkSharedConnection):
             ]
 
     @classmethod
-    def count_non_overridable_bookings(cls, plan_id, subitem_id, priority, start, end):
+    def count_non_overridable_bookings(
+        cls, plan_id, subitem_id, priority, start, end, skip_booking_id=None
+    ):
         query = r.table("bookings")
+        if skip_booking_id:
+            query = query.filter(r.row["id"] != skip_booking_id)
         query = query.filter(r.row["reservables"]["vgpus"].contains(subitem_id))
         query = query.filter(r.row["start"] < end).filter(r.row["end"] > start)
         query = query.filter(
@@ -350,6 +354,7 @@ class ReservablesPlannerCompute(RethinkSharedConnection):
         booking_end,
         units,
         keep_non_overlapped=True,
+        skip_booking_id=None,
     ):
         booking_interval = P.closed(booking_start, booking_end)
         # Remove plans that not fit in date or are full
@@ -384,7 +389,12 @@ class ReservablesPlannerCompute(RethinkSharedConnection):
                     + str(remaining_units_to_be_assigned)
                 )
                 avail_in_plan = plan["units"] - cls.count_non_overridable_bookings(
-                    plan["id"], subitem_id, priority, booking_start, booking_end
+                    plan["id"],
+                    subitem_id,
+                    priority,
+                    booking_start,
+                    booking_end,
+                    skip_booking_id,
                 )
                 log.debug("-> Available plan units: " + str(avail_in_plan))
                 if avail_in_plan > 0:
@@ -462,7 +472,12 @@ class ReservablesPlannerCompute(RethinkSharedConnection):
                     plan["units"]
                     - 1
                     - cls.count_non_overridable_bookings(
-                        plan["id"], subitem_id, priority, booking_start, booking_end
+                        plan["id"],
+                        subitem_id,
+                        priority,
+                        booking_start,
+                        booking_end,
+                        skip_booking_id,
                     )
                     >= 0
                 ):

@@ -505,15 +505,48 @@ class BookingsProcessed(RethinkSharedConnection):
                     description_code="booking_does_not_fit_date",
                 )
 
+            # Rebuild the stored plans for the new window, as add() does.
+            moved = {**booking, "start": new_start, "end": new_end}
+            plans = ReservablesPlannerProccess.new_booking_plans(
+                payload, moved, skip_booking_id=booking_id
+            )
+            if not plans or any(not v for v in plans.values()):
+                raise Error(
+                    "conflict",
+                    "The booking update does not fit in requested date",
+                    description_code="booking_does_not_fit_date",
+                )
+            new_planning = [
+                {
+                    "plan_id": item["id"],
+                    "item_id": item["item_id"],
+                    "subitem_id": item["subitem_id"],
+                    "priority": priorities["priority"][item["subitem_id"]],
+                    "units_booked": item["units_booked"],
+                }
+                for v in plans.values()
+                for item in v
+            ]
+
             with cls._rdb_context():
                 r.table("bookings").get(booking_id).update(
                     {
                         "title": title,
                         "start": new_start,
                         "end": new_end,
+                        "plans": new_planning,
                     }
                 ).run(cls._rdb_connection)
         cls._invalidate_bookings_caches()
+        # Reschedule the boundary jobs: drop and re-add, as delete() and add() do.
+        SchedulerHelper.remove_scheduler_startswith_id(booking_id)
+        SchedulerHelper.bookings_schedule(
+            booking_id,
+            booking["item_type"],
+            booking["item_id"],
+            new_start,
+            new_end,
+        )
 
     @classmethod
     def delete(

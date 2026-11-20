@@ -52,6 +52,7 @@ def _eval(term, scope):
         return _eval(args[0], scope)[_eval(args[1], scope)]
     ops = {
         ast.Eq: lambda a, b: a == b,
+        ast.Ne: lambda a, b: a != b,
         ast.Lt: lambda a, b: a < b,
         ast.Le: lambda a, b: a <= b,
         ast.Gt: lambda a, b: a > b,
