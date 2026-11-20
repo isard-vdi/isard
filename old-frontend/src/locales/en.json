@@ -1656,6 +1656,13 @@
         "loading": "Loading"
     },
     "errors": {
+        "booking_exceeds_max_time": "The booking exceeds the maximum allowed time",
+        "invalid_booking_date": "The booking date is not valid",
+        "deployment_reservables_not_equal": "All desktops in the deployment must have the same reservables",
+        "subitem_not_enabled_on_item": "This profile is not enabled on the selected resource",
+        "insufficient_permissions": "Insufficient permissions for this action",
+        "not_enough_rights_booking": "Not enough rights to access this booking",
+        "not_enough_time_to_start": "There is not enough time left to start before the booking ends",
         "storage_no_consumer_retry_later": "Storage is temporarily unable to accept new requests. Please try again in a few moments.",
         "service_temporarily_unavailable": "The service is temporarily unavailable. Please try again in a few minutes.",
         "desktop_new_user_quota_exceeded": "You've exceeded your desktop creation quota. You must delete a desktop in order to create a new one.",

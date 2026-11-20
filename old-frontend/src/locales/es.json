@@ -1671,6 +1671,13 @@
     "loading": "Cargando"
   },
   "errors": {
+    "booking_exceeds_max_time": "La reserva supera el tiempo máximo permitido",
+    "invalid_booking_date": "La fecha de la reserva no es válida",
+    "deployment_reservables_not_equal": "Todos los escritorios del despliegue deben tener los mismos reservables",
+    "subitem_not_enabled_on_item": "Este perfil no está habilitado en el recurso seleccionado",
+    "insufficient_permissions": "No tienes permisos suficientes para esta acción",
+    "not_enough_rights_booking": "Se necesitan más permisos para acceder a esta reserva",
+    "not_enough_time_to_start": "No queda tiempo suficiente para arrancar antes de que termine la reserva",
     "storage_no_consumer_retry_later": "El almacenamiento no puede aceptar nuevas peticiones temporalmente. Vuelve a intentarlo en unos momentos.",
     "service_temporarily_unavailable": "El servicio no está disponible temporalmente. Vuelve a intentarlo en unos minutos.",
     "desktop_new_user_quota_exceeded": "Has excedido tu cuota de creación de escritorios. Es necesario que elimines algún escritorio para crear otro.",
