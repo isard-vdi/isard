@@ -55,6 +55,7 @@ _get_cached_deployment_bookings_cache: SynchronizedTTLCache = SynchronizedTTLCac
 class BookingsProcessed(RethinkSharedConnection):
 
     _rdb_table = "bookings"
+    MIN_BOOKING_MINUTES = 5  # the minimum window the booking UIs offer
 
     @classmethod
     @cached(cache=_get_cached_desktop_bookings_cache)
@@ -257,9 +258,17 @@ class BookingsProcessed(RethinkSharedConnection):
                 "A booking cannot be set wholly in the past.",
                 description_code="booking_in_the_past",
             )
-        # now:true bookings start at once and have their own start-now limit, so
-        # forbid_time and the generic max_time gate only the scheduled path.
+        # now:true has its own start-now limit; the minimum, forbid_time and
+        # max_time gate only the scheduled path, as the browser does.
         if not now:
+            if end_dt - start_dt < timedelta(
+                minutes=BookingsProcessed.MIN_BOOKING_MINUTES
+            ):
+                raise Error(
+                    "bad_request",
+                    "The booking is shorter than the minimum allowed.",
+                    description_code="booking_too_short",
+                )
             if end_dt - start_dt > timedelta(minutes=priorities["max_time"]):
                 raise Error(
                     "bad_request",

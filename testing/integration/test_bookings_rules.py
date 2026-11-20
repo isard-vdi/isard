@@ -136,6 +136,17 @@ def test_booking_entirely_in_the_past_is_rejected(user_client, user_desktop):
     _refused(resp, 400, "booking_in_the_past")
 
 
+def test_booking_shorter_than_minimum_is_rejected(user_client, user_desktop):
+    ok_start = _now(60)
+    ok = _book(user_client, user_desktop, ok_start, ok_start + timedelta(minutes=30))
+    assert ok.status_code == 201
+    user_client.raw("DELETE", f"/api/v4/item/booking/event/{ok.json()['id']}")
+
+    start = _now(60)
+    resp = _book(user_client, user_desktop, start, start + timedelta(minutes=1))
+    _refused(resp, 400, "booking_too_short")
+
+
 def test_overlapping_bookings_of_the_same_desktop_are_rejected(
     user_client, user_desktop
 ):

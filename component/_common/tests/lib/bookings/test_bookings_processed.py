@@ -496,6 +496,27 @@ class TestBookingWindowValidation:
             )
         assert exc.value.error["description_code"] == "booking_exceeds_max_time"
 
+    def test_rejects_window_shorter_than_the_minimum(self):
+        from isardvdi_common.helpers.error_base import ErrorBase
+        from isardvdi_common.lib.bookings.bookings import BookingsProcessed
+
+        # A 1-minute window (probe step 5) is below the 5-min client minimum.
+        with pytest.raises(ErrorBase) as exc:
+            BookingsProcessed._validate_booking_times(
+                self._dt(60), self._dt(61), self.PRIORITIES, False
+            )
+        assert exc.value.error["description_code"] == "booking_too_short"
+
+    def test_a_window_of_exactly_the_minimum_passes(self):
+        from isardvdi_common.lib.bookings.bookings import BookingsProcessed
+
+        BookingsProcessed._validate_booking_times(
+            self._dt(60),
+            self._dt(60 + BookingsProcessed.MIN_BOOKING_MINUTES),
+            self.PRIORITIES,
+            False,
+        )
+
     def test_rejects_start_within_forbid_time(self):
         from isardvdi_common.helpers.error_base import ErrorBase
         from isardvdi_common.lib.bookings.bookings import BookingsProcessed
