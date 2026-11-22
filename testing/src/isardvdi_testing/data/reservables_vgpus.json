@@ -128,5 +128,75 @@
         "total_units": 36,
         "units": 12,
         "vram": 2048
+    },
+    {
+        "allowed": {
+            "categories": false,
+            "groups": false,
+            "roles": [
+                "advanced",
+                "user"
+            ],
+            "users": false
+        },
+        "brand": "NVIDIA",
+        "description": "E2E start-now vGPU T4 2Q with a forbid_time-60 rule so non-admin roles can start now",
+        "heads": 1,
+        "id": "NVIDIA-T4-STARTNOW",
+        "model": "T4",
+        "name": "GPU NVIDIA T4 Start Now",
+        "priority_id": "e2e-bookings-startnow",
+        "profile": "2Q",
+        "ram": 2048,
+        "total_units": 8,
+        "units": 8,
+        "vram": 2048
+    },
+    {
+        "allowed": {
+            "categories": false,
+            "groups": false,
+            "roles": [
+                "admin",
+                "advanced",
+                "user"
+            ],
+            "users": false
+        },
+        "brand": "NVIDIA",
+        "description": "No-plan e2e fixture: real T4 4Q profile with no resource_planner row (planning + cant-start)",
+        "heads": 1,
+        "id": "NVIDIA-T4-4Q",
+        "model": "T4",
+        "name": "GPU NVIDIA T4 4Q",
+        "priority_id": "e2e-bookings-startnow",
+        "profile": "4Q",
+        "ram": 4096,
+        "total_units": 4,
+        "units": 4,
+        "vram": 4096
+    },
+    {
+        "allowed": {
+            "categories": false,
+            "groups": false,
+            "roles": [
+                "advanced",
+                "user"
+            ],
+            "users": false
+        },
+        "brand": "NVIDIA",
+        "description": "E2E start-now vGPU T4 2Q, forbid_time-15 rule below the 30-min start lead time so a non-admin start-now surfaces not_enough_advanced_time",
+        "heads": 1,
+        "id": "NVIDIA-T4-SHORTFORBID",
+        "model": "T4",
+        "name": "GPU NVIDIA T4 Short Forbid",
+        "priority_id": "e2e-bookings-shortforbid",
+        "profile": "2Q",
+        "ram": 2048,
+        "total_units": 8,
+        "units": 8,
+        "vram": 2048
     }
 ]
