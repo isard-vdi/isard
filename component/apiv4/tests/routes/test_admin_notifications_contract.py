@@ -238,3 +238,67 @@ class TestCreateForceAcceptContract:
 
         assert response.status_code == 200
         assert captured["data"].get("force_accept") is False
+
+
+def _capture_update(monkeypatch):
+    captured = {}
+
+    def _spy(notification_id, data):
+        captured["id"] = notification_id
+        captured["data"] = data
+
+    monkeypatch.setattr(
+        "api.routes.admin.notifications.AdminNotificationService.update_notification",
+        staticmethod(_spy),
+    )
+    return captured
+
+
+class TestUpdateNullHandling:
+    """Update drops nested and scalar nulls but still clears ignore_after with null."""
+
+    def test_a_null_allowed_dimension_does_not_reach_the_service(
+        self, monkeypatch, test_client
+    ):
+        captured = _capture_update(monkeypatch)
+
+        response = test_client(
+            url="/admin/item/notification/n-1",
+            method="PUT",
+            jwt=MockJWT(role_id="admin"),
+            body={"allowed": {"roles": None, "users": ["u1"]}},
+        )
+
+        assert response.status_code == 200
+        assert captured["data"] == {"allowed": {"users": ["u1"]}}
+
+    def test_a_null_scalar_field_does_not_reach_the_service(
+        self, monkeypatch, test_client
+    ):
+        captured = _capture_update(monkeypatch)
+
+        response = test_client(
+            url="/admin/item/notification/n-1",
+            method="PUT",
+            jwt=MockJWT(role_id="admin"),
+            body={"name": None},
+        )
+
+        assert response.status_code == 200
+        assert "name" not in captured["data"]
+
+    def test_clearing_ignore_after_still_reaches_the_service_as_none(
+        self, monkeypatch, test_client
+    ):
+        captured = _capture_update(monkeypatch)
+
+        response = test_client(
+            url="/admin/item/notification/n-1",
+            method="PUT",
+            jwt=MockJWT(role_id="admin"),
+            body={"ignore_after": None},
+        )
+
+        assert response.status_code == 200
+        assert "ignore_after" in captured["data"]
+        assert captured["data"]["ignore_after"] is None
