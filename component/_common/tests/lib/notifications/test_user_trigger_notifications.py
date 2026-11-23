@@ -336,3 +336,28 @@ class TestPerNotificationIsolation:
         )
 
         assert displays == ["modal"]
+
+
+class TestForceAcceptResolution:
+    """A row carrying force_accept resolves and is shown; a row missing it is swallowed."""
+
+    def test_a_row_carrying_force_accept_is_resolved_and_shown(self, stub):
+        stub["rows"] = [_notification(force_accept=False)]
+
+        result = mod.NotificationsProcessed.get_user_trigger_notifications(
+            PAYLOAD, "login", "modal"
+        )
+
+        entry = next(iter(result[0].values()))
+        assert entry["force_accept"] is False
+
+    def test_a_row_missing_force_accept_is_swallowed(self, stub):
+        row = _notification()
+        del row["force_accept"]
+        stub["rows"] = [row]
+
+        result = mod.NotificationsProcessed.get_user_trigger_notifications(
+            PAYLOAD, "login", "modal"
+        )
+
+        assert result == {}

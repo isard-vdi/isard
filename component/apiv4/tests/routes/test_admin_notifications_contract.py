@@ -204,3 +204,37 @@ class TestUnknownNotification:
         response = admin_api("/admin/item/notification/nope", "PUT", {"name": "x"})
 
         assert response.status_code == 404
+
+
+class TestCreateForceAcceptContract:
+    """Create must hand force_accept to the service even when the body omits it."""
+
+    def test_a_create_without_force_accept_hands_false_to_the_service(
+        self, monkeypatch, test_client
+    ):
+        captured = {}
+
+        def _spy(data):
+            captured["data"] = data
+            return "n-new"
+
+        monkeypatch.setattr(
+            "api.routes.admin.notifications.AdminNotificationService.create_notification",
+            staticmethod(_spy),
+        )
+
+        response = test_client(
+            url="/admin/item/notification",
+            method="POST",
+            jwt=MockJWT(role_id="admin"),
+            body={
+                "trigger": "login",
+                "display": ["fullpage"],
+                "action_id": "custom",
+                "item_type": "user",
+                "order": 0,
+            },
+        )
+
+        assert response.status_code == 200
+        assert captured["data"].get("force_accept") is False

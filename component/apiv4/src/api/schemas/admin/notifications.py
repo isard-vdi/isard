@@ -116,7 +116,7 @@ class NotificationCreateRequest(BaseModel):
     description: Optional[str] = None
     template_id: Optional[str] = None
     enabled: Optional[bool] = None
-    force_accept: Optional[bool] = None
+    force_accept: bool = False
     compute: Optional[Any] = None
     ignore_after: Optional[datetime] = None
     keep_time: Optional[int] = None
