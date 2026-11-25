@@ -20,7 +20,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { desktopActionsData, DesktopActionsEnum } from '@/lib/desktops'
 import { ViewerSelectDropdownItem } from '../viewer-select'
-import { rdpViewerEntry, type DesktopRdp } from '@/lib/rdpViewer'
+import { rdpBypassAllowed, rdpViewerEntry, type DesktopRdp } from '@/lib/rdpViewer'
 import { useAuthStore } from '@/stores/auth'
 
 const { t, d } = useI18n()
@@ -36,6 +36,7 @@ interface Props {
     viewers: string[] // TODO: type this properly
     ip: string | null
     rdp?: DesktopRdp | null
+    category?: string | null
     permissions?: string[]
   }
   selected: boolean
@@ -77,7 +78,7 @@ const handleDesktopAction = (action: DesktopActionsEnum) => {
 }
 
 const authStore = useAuthStore()
-const rdpBypass = computed(() => ['admin', 'manager'].includes(authStore.user?.role_id || ''))
+const rdpBypass = computed(() => rdpBypassAllowed(authStore.user, props.desktop.category))
 
 const desktopViewers = computed(() => {
   return props.desktop.viewers.map((viewer) => viewer.replace(/_/g, '-'))

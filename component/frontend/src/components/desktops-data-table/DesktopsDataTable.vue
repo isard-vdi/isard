@@ -31,6 +31,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ViewerSelect } from '@/components/viewer-select'
+import { rdpBypassAllowed, rdpViewerEntry } from '@/lib/rdpViewer'
+import { useAuthStore } from '@/stores/auth'
 
 interface Props {
   desktops: ApiSchemasDomainsDesktopsUserDesktop[]
@@ -44,6 +46,21 @@ interface Props {
 }
 
 const { t, d, locale } = useI18n()
+
+const authStore = useAuthStore()
+const isAdmin = computed(() => authStore.user?.role_id === 'admin')
+
+// The same rule as the cards: an RDP viewer is blocked for everybody while it is
+// checked, and on an error for anybody who may not bypass it.
+const tableViewer = (viewer: string, desktop: ApiSchemasDomainsDesktopsUserDesktop) =>
+  rdpViewerEntry(
+    viewer,
+    desktop.ip,
+    desktop.rdp,
+    rdpBypassAllowed(authStore.user, desktop.category),
+    t,
+    isAdmin.value
+  )
 
 const props = withDefaults(defineProps<Props>(), {
   showUser: false,
@@ -239,12 +256,7 @@ const DESKTOPS_DEFAULT_SORT = { key: 'accessed', desc: true }
       <div v-for="desktop in [asDesktop(row)]" :key="desktop.id" :class="ACTION_SLOT_CLASS">
         <ViewerSelect
           v-show="desktopActionsData(desktop.status, desktopNeedsBooking(desktop)).viewers"
-          :viewers="
-            desktop.viewers?.map((viewer: string) => ({
-              id: viewer,
-              loading: viewer.includes('rdp') && !desktop.ip
-            }))
-          "
+          :viewers="desktop.viewers?.map((viewer: string) => tableViewer(viewer, desktop))"
           :selected-viewer="props.preferedViewers[desktop.id]"
           button-size="sm"
           dense

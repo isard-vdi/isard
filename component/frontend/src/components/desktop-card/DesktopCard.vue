@@ -6,6 +6,7 @@ import type { ApiSchemasDomainsDesktopsUserDesktop } from '@/gen/oas/apiv4/'
 import type { CardSize, OverlayKind } from '.'
 
 import { copyToClipboard } from '@/lib/utils'
+import { rdpBypassAllowed } from '@/lib/rdpViewer'
 import { useAuthStore } from '@/stores/auth'
 import {
   desktopActionsData,
@@ -38,7 +39,7 @@ const { t, d } = useI18n()
 const networksOverlayRef = ref<InstanceType<typeof DesktopCardNetworksOverlay> | null>(null)
 
 const authStore = useAuthStore()
-const rdpBypass = computed(() => ['admin', 'manager'].includes(authStore.user?.role_id || ''))
+const rdpBypass = computed(() => rdpBypassAllowed(authStore.user, props.desktop.category))
 
 interface Props {
   desktop: ApiSchemasDomainsDesktopsUserDesktop

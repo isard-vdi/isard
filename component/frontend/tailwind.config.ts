@@ -331,10 +331,16 @@ export default {
         float: {
           '0%, 100%': { transform: 'translateY(0)' },
           '50%': { transform: 'translateY(-10px)' },
+        },
+        // rests off the bar between passes, so it reads as a glint and not a stripe
+        'viewer-sheen': {
+          '0%': { transform: 'translateX(-100%)' },
+          '60%, 100%': { transform: 'translateX(250%)' },
         }
       },
       animation: {
         float: 'float 3s ease-in-out infinite',
+        'viewer-sheen': 'viewer-sheen 2s ease-in-out infinite',
       },
       maxWidth: {
         'hero-img': '2000px',
