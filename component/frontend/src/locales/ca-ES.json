@@ -1965,10 +1965,7 @@
         "description": "Hi ha {n} escriptori apagant-se. Només l'afecta una aturada forçada. | Hi ha {n} escriptoris apagant-se. Només els afecta una aturada forçada."
       },
       "cancel": "Cancel·la",
-      "confirm": {
-        "graceful": "Apaga els escriptoris",
-        "force": "Força l'aturada"
-      }
+      "confirm": "D'acord"
     },
     "desktop-networks-modal": {
       "title": "Xarxes",

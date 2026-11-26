@@ -6,7 +6,6 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { CheckboxGroup } from '@/components/checkbox-group'
 import type { CardItem } from '@/components/checkbox-group/card-item'
-import { cn } from '@/lib/utils'
 import stopGraceful from '@/assets/img/modal/stop-graceful.svg'
 import stopForce from '@/assets/img/modal/stop-force.svg'
 
@@ -148,16 +147,10 @@ const modes = computed<CardItem[]>(() => [
       </Button>
       <Button
         hierarchy="destructive"
-        :icon="props.pending ? 'loading-02' : 'stop'"
-        :icon-class="cn(props.pending && 'motion-safe:animate-[spin_2s_linear_infinite]')"
         :disabled="props.pending || nothingToStop"
         @click="emit('confirm', mode === 'force')"
       >
-        {{
-          mode === 'force'
-            ? t('components.stop-all-desktops-modal.confirm.force')
-            : t('components.stop-all-desktops-modal.confirm.graceful')
-        }}
+        {{ t('components.stop-all-desktops-modal.confirm') }}
       </Button>
     </template>
   </Modal>
