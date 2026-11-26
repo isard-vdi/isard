@@ -7,6 +7,9 @@ set -e
 # when invoked from /etc/periodic/15min/backupninja-self-heal.
 export PATH="/workspace/.venv/bin:$PATH"
 
+# shellcheck source=backup_session.sh
+. /usr/local/bin/backup_session.sh
+
 # Serialize the setup block with the 15-min self-heal cron so a self-heal
 # tick cannot race the entrypoint (or a manual `run.sh setup`) on
 # /usr/local/etc/backup.d{.staging,}/. The lock is released explicitly
@@ -360,7 +363,8 @@ if [ -n "$UNIQUE_SCHEDULES" ]; then
 #!/bin/sh
 # Add backup session start marker for automated backups (ISO-8601 timestamp)
 LOG_FILE="/var/log/backupninja.log"
-echo "\$(date '+%Y-%m-%dT%H:%M:%S') Info: BACKUP_SESSION_START: automated $SCOPE backup initiated by cron (schedule: $SCHEDULE)" >> \$LOG_FILE
+. /usr/local/bin/backup_session.sh
+echo "\$(date '+%Y-%m-%dT%H:%M:%S') Info: BACKUP_SESSION_START: automated $SCOPE backup initiated by cron (schedule: $SCHEDULE) \$(backup_session_tag)" >> \$LOG_FILE
 EOF
         chmod 700 "$START_SCRIPT"
         sed -i "1a\\when = $SCHEDULE" "$START_SCRIPT"
@@ -484,14 +488,14 @@ case "$1" in
         mount_nfs
 
         # Add backup session start marker (ISO-8601 timestamp, scoped to arg)
-        echo "$(date '+%Y-%m-%dT%H:%M:%S') Info: BACKUP_SESSION_START: manual $2 backup initiated by user" >> "$LOG_FILE"
+        echo "$(date '+%Y-%m-%dT%H:%M:%S') Info: BACKUP_SESSION_START: manual $2 backup initiated by user $(backup_session_tag)" >> "$LOG_FILE"
 
         # Execute backup, continuing even if it fails
         backup_args "$2" || true
         execute_now "$BACKUP_SCRIPTS_PREFIX" || true
 
         # Add backup session end marker
-        echo "$(date '+%Y-%m-%dT%H:%M:%S') Info: BACKUP_SESSION_END: manual $2 backup completed" >> "$LOG_FILE"
+        echo "$(date '+%Y-%m-%dT%H:%M:%S') Info: BACKUP_SESSION_END: manual $2 backup completed $(backup_session_tag)" >> "$LOG_FILE"
 
         # Force flush to ensure marker is written before parser reads
         sync
@@ -518,7 +522,7 @@ case "$1" in
         mount_nfs
 
         # Add backup session start marker for all backups (ISO-8601)
-        echo "$(date '+%Y-%m-%dT%H:%M:%S') Info: BACKUP_SESSION_START: manual full backup initiated by user" >> "$LOG_FILE"
+        echo "$(date '+%Y-%m-%dT%H:%M:%S') Info: BACKUP_SESSION_START: manual full backup initiated by user $(backup_session_tag)" >> "$LOG_FILE"
 
         # Execute all backup types, continuing even if individual ones fail
         for backup_type in "db" "redis" "stats" "config" "disks" "pools"; do
@@ -527,7 +531,7 @@ case "$1" in
         done
 
         # Add backup session end marker
-        echo "$(date '+%Y-%m-%dT%H:%M:%S') Info: BACKUP_SESSION_END: manual full backup completed" >> "$LOG_FILE"
+        echo "$(date '+%Y-%m-%dT%H:%M:%S') Info: BACKUP_SESSION_END: manual full backup completed $(backup_session_tag)" >> "$LOG_FILE"
 
         # Force flush to ensure marker is written before parser reads
         sync

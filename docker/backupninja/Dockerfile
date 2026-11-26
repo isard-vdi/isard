@@ -60,6 +60,7 @@ COPY docker/backupninja/session_preflight.sh /usr/local/bin/
 COPY docker/backupninja/borg_compact.sh /usr/local/bin/
 COPY docker/backupninja/detect_orphaned_session.sh /usr/local/bin/
 COPY docker/backupninja/borg_stale_lock.sh /usr/local/bin/
+COPY docker/backupninja/backup_session.sh /usr/local/bin/
 COPY docker/backupninja/self_heal.sh /etc/periodic/15min/backupninja-self-heal
 COPY docker/backupninja/logrotate.conf /usr/local/etc/logrotate-backupninja.conf
 # logrotate refuses a config writable by group/other
