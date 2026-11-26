@@ -368,6 +368,7 @@ unit-test-vmalert:
     - '[ -n "$runtime" ] || { echo "FAIL: cannot read the runtime vmalert pin from docker-compose-parts/monitor.yml"; exit 1; }'
     - '[ "$runtime" = "$tool" ] || { echo "FAIL: vmalert-tool $tool != runtime vmalert $runtime (docker-compose-parts/monitor.yml) — bump this job image and monitor.yml together"; exit 1; }'
     - /vmalert-tool-prod unittest --files "docker/vmalert/rules/*.test.yml"
+    - /vmalert-tool-prod unittest --files "check/cmd/monitor/*.test.yml"
 
 .ovs-behaviour-job:
   # ovs-vswitchd on a dummy datapath: no kernel module, no privileges, no NIC.

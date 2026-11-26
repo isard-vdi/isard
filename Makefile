@@ -216,6 +216,8 @@ test-vmalert:
 	@VER=$$(grep -oE 'victoriametrics/vmalert:v[0-9.]+' docker-compose-parts/monitor.yml | head -1 | sed 's/.*://'); \
 	[ -n "$$VER" ] || { echo "cannot read vmalert pin from docker-compose-parts/monitor.yml"; exit 1; }; \
 	docker run --rm -v "$$(pwd)/docker/vmalert/rules:/rules" -w /rules \
+	  victoriametrics/vmalert-tool:$$VER unittest --files "/rules/*.test.yml" && \
+	docker run --rm -v "$$(pwd)/check/cmd/monitor:/rules" -w /rules \
 	  victoriametrics/vmalert-tool:$$VER unittest --files "/rules/*.test.yml"
 
 .PHONY: ci-test-ovs-behaviour

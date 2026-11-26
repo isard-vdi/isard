@@ -1,0 +1,149 @@
+# Alerting rules for the domain probes (check/domains), for the central alerting.
+groups:
+  - name: isardcheck-domains
+    rules:
+      - alert: DomainRegistrationOnHold
+        expr: isardcheck_domain_registration_hold == 1
+        labels:
+          severity: critical
+          area: domains
+          diagnosi: registre_domini
+        annotations:
+          summary: "The registry has taken {{ $labels.domain }} out of the DNS"
+          description: "{{ $labels.domain }} is on hold, in redemption or pending delete: every name under it stops resolving. Renew it or check it at the registrar now."
+
+      - alert: DomainNotRegistered
+        expr: isardcheck_domain_registration_registered == 0
+        labels:
+          severity: critical
+          area: domains
+          diagnosi: registre_domini
+        annotations:
+          summary: "The registry does not know {{ $labels.domain }}"
+          description: "{{ $labels.domain }} is not registered any more."
+
+      - alert: DomainExpiresSoon
+        expr: (isardcheck_domain_registration_expiry_timestamp_seconds - time()) < 30 * 86400
+        for: 1h
+        labels:
+          severity: warning
+          area: domains
+          diagnosi: registre_domini
+        annotations:
+          summary: "{{ $labels.domain }} expires in less than 30 days"
+          description: "{{ $labels.domain }} expires in {{ $value | humanizeDuration }}. Renew it at the registrar."
+
+      - alert: DomainExpiresVerySoon
+        expr: (isardcheck_domain_registration_expiry_timestamp_seconds - time()) < 7 * 86400
+        for: 1h
+        labels:
+          severity: critical
+          area: domains
+          diagnosi: registre_domini
+        annotations:
+          summary: "{{ $labels.domain }} expires in less than 7 days"
+          description: "{{ $labels.domain }} expires in {{ $value | humanizeDuration }}. Some registries put the domain on hold before the expiry date."
+
+      - alert: DomainRegistrationUnknown
+        expr: isardcheck_domain_registration_lookup_ok == 0
+        for: 3d
+        labels:
+          severity: warning
+          area: domains
+          diagnosi: registre_domini
+        annotations:
+          summary: "The registration of {{ $labels.domain }} cannot be looked up"
+          description: "Neither RDAP nor WHOIS answer for {{ $labels.domain }} since 3 days. Its expiry is not watched: check it at the registrar."
+
+      - alert: NameNotPublished
+        expr: |
+          count by (install, name, kind) (isardcheck_domain_dns_status{status=~"nxdomain|servfail"})
+            ==
+          count by (install, name, kind) (isardcheck_domain_dns_status)
+        for: 3m
+        labels:
+          severity: critical
+          area: domains
+          diagnosi: dns_client
+        annotations:
+          summary: "{{ $labels.name }} ({{ $labels.install }}) does not resolve on any resolver"
+          description: "Every public resolver answers NXDOMAIN or SERVFAIL for {{ $labels.name }}: the zone is not published. It is not the site that is down: check the registration of the domain and its DNS."
+
+      - alert: NamePartiallyResolved
+        expr: |
+          (
+            count by (install, name, kind) (isardcheck_domain_dns_status{status!="ok"})
+              <
+            count by (install, name, kind) (isardcheck_domain_dns_status)
+          )
+          or
+          (isardcheck_domain_dns_consistent == 0)
+        for: 15m
+        labels:
+          severity: warning
+          area: domains
+          diagnosi: dns_propagacio
+        annotations:
+          summary: "{{ $labels.name }} ({{ $labels.install }}) resolves differently depending on the resolver"
+          description: "Some resolvers fail or disagree on {{ $labels.name }}: propagation, a stale cache or a wrong record."
+
+      - alert: NameNotAnswering
+        expr: |
+          (
+            isardcheck_domain_tls_status{status="connect_error"} == 1
+            or on (install, name, kind)
+            isardcheck_domain_tcp_up == 0
+          )
+          and on (install, name, kind)
+          (count by (install, name, kind) (isardcheck_domain_dns_status{status=~"ok|mismatch"}) > 0)
+        for: 3m
+        labels:
+          severity: critical
+          area: domains
+          diagnosi: sortida_publica_client
+        annotations:
+          summary: "{{ $labels.name }} ({{ $labels.install }}) resolves but does not answer"
+          description: "The name resolves, but the port does not accept connections: the installation, the bastion or the public exit of the client."
+
+      - alert: CertificateExpiresSoon
+        expr: (isardcheck_domain_tls_expiry_timestamp_seconds - time()) < 14 * 86400
+        for: 1h
+        labels:
+          severity: warning
+          area: domains
+          diagnosi: certificat
+        annotations:
+          summary: "The certificate of {{ $labels.name }} ({{ $labels.install }}) expires in less than 14 days"
+          description: "It expires in {{ $value | humanizeDuration }}. The automatic renewal is not working."
+
+      - alert: CertificateExpiresVerySoon
+        expr: (isardcheck_domain_tls_expiry_timestamp_seconds - time()) < 3 * 86400
+        for: 1h
+        labels:
+          severity: critical
+          area: domains
+          diagnosi: certificat
+        annotations:
+          summary: "The certificate of {{ $labels.name }} ({{ $labels.install }}) expires in less than 3 days"
+          description: "It expires in {{ $value | humanizeDuration }}."
+
+      - alert: CertificateInvalid
+        expr: isardcheck_domain_tls_status{status=~"expired|name_mismatch|untrusted|invalid|handshake_error"} == 1
+        for: 15m
+        labels:
+          severity: critical
+          area: domains
+          diagnosi: certificat
+        annotations:
+          summary: "{{ $labels.name }} ({{ $labels.install }}) presents an invalid certificate: {{ $labels.status }}"
+          description: "Users get a certificate error when they reach {{ $labels.name }}."
+
+      - alert: DomainProbesNotRunning
+        expr: (time() - isardcheck_domain_last_run_timestamp_seconds) > 1800
+        for: 5m
+        labels:
+          severity: warning
+          area: domains
+        annotations:
+          summary: "The domain probes have not run for more than 30 minutes"
+          description: "Nothing is watching the public names nor the registration of the domains."

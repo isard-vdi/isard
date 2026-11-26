@@ -13,5 +13,41 @@
             "fail_self_signed": true,
             "hypers_num": 3
         }
-    ]
+    ],
+    "domains": {
+        "metrics_file": "/var/lib/isard-check/domains.prom",
+        "cache_file": "/var/lib/isard-check/domains-cache.json",
+        "resolvers": [
+            "1.1.1.1:53",
+            "8.8.8.8:53",
+            "9.9.9.9:53"
+        ],
+        "registration_interval_hours": 12,
+        "domains": [
+            "example.org"
+        ],
+        "targets": [
+            {
+                "install": "example",
+                "name": "example.com",
+                "kind": "portal",
+                "expected_ips": [
+                    "203.0.113.10"
+                ]
+            },
+            {
+                "install": "example",
+                "name": "bastion.example.com",
+                "kind": "bastion",
+                "tcp_ports": [
+                    22
+                ]
+            },
+            {
+                "install": "example",
+                "name": "desk.client.example.net",
+                "kind": "bastion_custom"
+            }
+        ]
+    }
 }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/rs/zerolog"
 	"gitlab.com/isard/isardvdi/check/check"
+	"gitlab.com/isard/isardvdi/check/domains"
 	checkv1 "gitlab.com/isard/isardvdi/pkg/gen/proto/go/check/v1"
 	"gitlab.com/isard/isardvdi/pkg/log"
 	"google.golang.org/grpc"
@@ -55,6 +56,17 @@ func main() {
 		go doCheck(ctx, &wg, m.Config.CheckAddr, instance)
 	}
 
+	if m.Domains != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+
+			if _, err := domains.Run(ctx, log, *m.Domains); err != nil {
+				log.Error().Err(err).Msg("domain probes")
+			}
+		}()
+	}
+
 	wg.Wait()
 
 	msg := time.Now().Format(time.RFC3339) + "\n"
@@ -82,6 +94,7 @@ func main() {
 type Monitor struct {
 	Config    MonitorConfig      `json:"config"`
 	Instances []*MonitorInstance `json:"instances"`
+	Domains   *domains.Config    `json:"domains,omitempty"`
 }
 
 type MonitorConfig struct {
