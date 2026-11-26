@@ -27,4 +27,7 @@ if [ "$free" -lt "$MIN_FREE_PERCENT" ]; then
 fi
 
 echo "Info: Preflight ok at $(ts): $BACKUP_TARGET at ${used}% used, ${free}% free (threshold ${MIN_FREE_PERCENT}%)"
+
+STALE_LOCK_SCRIPT="${STALE_LOCK_SCRIPT:-/usr/local/bin/borg_stale_lock.sh}"
+[ -x "$STALE_LOCK_SCRIPT" ] && "$STALE_LOCK_SCRIPT"
 exit 0

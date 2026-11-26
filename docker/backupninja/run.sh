@@ -634,6 +634,7 @@ case "$1" in
         # we start serving the next cron tick. Non-fatal: any failure here
         # must not stop us from starting crond.
         /usr/local/bin/detect_orphaned_session.sh || true
+        /usr/local/bin/borg_stale_lock.sh >> "$LOG_FILE" 2>&1 || true
 
         # Start the cron daemon and follow the logs
         crond
