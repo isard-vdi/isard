@@ -249,7 +249,8 @@ import DomainImage from '@/components/domain/DomainImage.vue'
                                 props.desktop.rdp,
                                 rdpBypass,
                                 t,
-                                authStore.user?.role_id === 'admin'
+                                authStore.user?.role_id === 'admin',
+                                props.desktop.status
                               )
                             "
                             :tooltip-dismissed="viewerTooltipDismissed"

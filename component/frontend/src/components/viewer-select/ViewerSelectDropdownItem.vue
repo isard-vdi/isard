@@ -10,7 +10,8 @@ import {
   viewerFlagBackground,
   viewerIsErrorLocked,
   viewerIsFlagged,
-  viewerIsLocked
+  viewerIsLocked,
+  viewerIsWaiting
 } from '.'
 
 import { Button } from '@/components/ui/button'
@@ -67,7 +68,7 @@ const handleDismiss = () => {
             )
           "
           hierarchy="link-gray"
-          :icon="props.viewer.loading && !viewerIsFlagged(props.viewer) ? 'loading-02' : ''"
+          :icon="viewerIsWaiting(props.viewer) ? 'loading-02' : ''"
           icon-size="md"
           icon-class="motion-safe:animate-[spin_2s_linear_infinite]"
           :disabled="props.viewer.loading && !props.viewer.status"

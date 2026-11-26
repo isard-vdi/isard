@@ -1,4 +1,5 @@
 import type { Viewer } from '@/components/viewer-select'
+import { DesktopStatusEnum } from '@/gen/oas/apiv4'
 
 export interface DesktopRdp {
   state: string
@@ -68,7 +69,9 @@ type Translate = (key: string, named?: Record<string, unknown>) => string
  * has got as ``progress`` while it runs, so the card can show it on the button instead of
  * growing a line of text. ``unverified`` (no NLA, no stored credentials or a
  * check that could not run) opens with a warning, never a hard block: a probe
- * that fails must not cut the service.
+ * that fails must not cut the service. A desktop shutting down is no longer
+ * checked, so its last RDP state is stale: the viewer is blocked for everybody
+ * and says the desktop is shutting down, with nothing to wait for.
  */
 export function rdpViewerEntry(
   viewer: string,
@@ -76,9 +79,18 @@ export function rdpViewerEntry(
   rdp: DesktopRdp | null | undefined,
   bypass: boolean,
   t: Translate,
-  showUnverified = false
+  showUnverified = false,
+  desktopStatus?: string
 ): Viewer {
   if (!viewer.includes('rdp')) return { id: viewer, loading: false }
+  if (desktopStatus === DesktopStatusEnum.SHUTTING_DOWN) {
+    return {
+      id: viewer,
+      loading: true,
+      status: t('components.desktops.desktop-card.rdp.shutting_down'),
+      tone: 'info'
+    }
+  }
   if (!ip) {
     return {
       id: viewer,

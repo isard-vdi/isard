@@ -42,8 +42,9 @@ watch(
 
 onBeforeUnmount(() => clearTimeout(completeTimer))
 
-// The bar is only for progress: an error drops it at once and shows in the icon.
-const isError = computed(() => props.viewer.tone === 'error')
+// The bar is only for progress: an error drops it at once and shows in the flag,
+// and so does a desktop shutting down, whose check will not run to the end.
+const isError = computed(() => props.viewer.tone === 'error' || props.viewer.tone === 'info')
 // A button that can be pressed during the check stays blue, so its bar is light:
 // bright enough against the blue (3.7:1) and its track (6.6:1), without reading
 // as a bite out of the button on a white page. brand-500 is not a Tailwind colour.

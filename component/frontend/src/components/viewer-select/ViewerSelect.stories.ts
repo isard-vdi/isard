@@ -30,6 +30,12 @@ const states: Record<string, Viewer> = {
   'Verificando (80 %)': step('Verificando las credenciales', 80),
   'Tabla, verificando (pulsable)': { ...step('Verificando las credenciales', 80), loading: false },
   Listo: { id: 'browser-rdp', loading: false },
+  Apagándose: {
+    id: 'browser-rdp',
+    loading: true,
+    status: 'El escritorio se está apagando',
+    tone: 'info'
+  },
   'Sin verificar': {
     id: 'browser-rdp',
     loading: false,

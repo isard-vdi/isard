@@ -1779,6 +1779,7 @@
           "unverified": "RDP disponible, credenciales sin verificar — puedes conectar",
           "last_failed": "La última conexión RDP ha fallado",
           "waiting_ip": "Esperando a que el escritorio tenga IP",
+          "shutting_down": "El escritorio se está apagando",
           "unverified_standard": "RDP disponible con la seguridad RDP estándar, sin TLS ni NLA: puedes conectar",
           "security_not_allowed": "La seguridad RDP del escritorio no está permitida por el administrador: {reason}",
           "reason": {

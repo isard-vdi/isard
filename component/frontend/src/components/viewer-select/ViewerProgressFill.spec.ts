@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import ViewerProgressFill from './ViewerProgressFill.vue'
-import { viewerIsFlagged, viewerIsLocked, type Viewer } from '.'
+import { viewerIsFlagged, viewerIsLocked, viewerIsWaiting, type Viewer } from '.'
 
 const bar = '[data-testid="viewer-fill-bar"]'
 const track = '[data-testid="viewer-fill-track"]'
@@ -61,6 +61,21 @@ describe('ViewerProgressFill', () => {
     expect(viewerIsLocked(viewer({ progress: 10 }))).toBe(true)
     expect(viewerIsLocked(viewer({ progress: 10, loading: false }))).toBe(false)
     expect(viewerIsLocked(viewer({ tone: 'error' }))).toBe(false)
+    expect(viewerIsLocked(viewer({ tone: 'info', status: 'shutting down' }))).toBe(true)
+  })
+
+  it('spins only while waiting for something that will happen on its own', () => {
+    expect(viewerIsWaiting(viewer({ tone: 'wait', progress: 50 }))).toBe(true)
+    expect(viewerIsWaiting(viewer())).toBe(true)
+    expect(viewerIsWaiting(viewer({ tone: 'info', status: 'shutting down' }))).toBe(false)
+    expect(viewerIsWaiting(viewer({ tone: 'error' }))).toBe(false)
+    expect(viewerIsWaiting(viewer({ tone: 'wait', loading: false }))).toBe(false)
+  })
+
+  it('drops the bar at once when the desktop starts shutting down mid-check', async () => {
+    const wrapper = mount(ViewerProgressFill, { props: { viewer: viewer({ progress: 50 }) } })
+    await wrapper.setProps({ viewer: viewer({ tone: 'info', status: 'shutting down' }) })
+    expect(wrapper.find(track).exists()).toBe(false)
   })
 
   it('flags only a caveat and an error, not a running check', () => {

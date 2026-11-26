@@ -24,7 +24,8 @@ import {
   viewerFlagBackground,
   viewerIsErrorLocked,
   viewerIsFlagged,
-  viewerIsLocked
+  viewerIsLocked,
+  viewerIsWaiting
 } from '.'
 
 const { t } = useI18n()
@@ -90,9 +91,9 @@ const dismissTooltip = () => {
   viewerTooltipDismissed.value = true
 }
 
-// A refused guest shows its flag, not a spinner: waiting won't fix it.
-const viewerIcon = (viewer: Viewer) =>
-  viewer.loading && !viewerIsFlagged(viewer) ? 'loading-02' : ''
+// Only a running check spins: a refused guest shows its flag and a desktop
+// shutting down nothing, since waiting won't open either of them.
+const viewerIcon = (viewer: Viewer) => (viewerIsWaiting(viewer) ? 'loading-02' : '')
 
 const selectViewer = (viewer: Viewer) => {
   // A blocked viewer with a status stays tappable so touch screens, where the
@@ -132,9 +133,7 @@ const selectViewer = (viewer: Viewer) => {
                 selectedViewer.loading && selectedViewer.status && 'cursor-not-allowed',
                 viewerIsLocked(selectedViewer)
                   ? 'bg-gray-warm-100 text-gray-warm-400 hover:bg-gray-warm-100'
-                  : viewerIsErrorLocked(selectedViewer)
-                    ? 'text-gray-warm-500'
-                    : selectedViewer.loading && selectedViewer.status && 'opacity-60',
+                  : viewerIsErrorLocked(selectedViewer) && 'text-gray-warm-500',
                 viewerIsFlagged(selectedViewer) && [
                   viewerFlagBackground(selectedViewer, 'button'),
                   props.dense ? 'pl-[34px]' : 'pl-[44px]'

@@ -52,7 +52,8 @@ const viewers = computed(() =>
       props.desktopRdp,
       props.rdpBypass,
       t,
-      authStore.user?.role_id === 'admin'
+      authStore.user?.role_id === 'admin',
+      props.desktopStatus
     )
   )
 )

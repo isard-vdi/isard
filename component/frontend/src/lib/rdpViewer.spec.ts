@@ -132,6 +132,34 @@ describe('rdpViewerEntry', () => {
     expect(progress({ state: 'ready', last: { connected: false } })).toBeUndefined()
   })
 
+  it('blocks RDP for everybody while the desktop shuts down, whatever its last state', () => {
+    const shuttingDown = (ip: string | null, rdp: DesktopRdp | null, bypass: boolean) =>
+      rdpViewerEntry('browser-rdp', ip, rdp, bypass, t, true, 'Shutting-down')
+    const expected = { id: 'browser-rdp', loading: true, status: 'shutting_down', tone: 'info' }
+    expect(shuttingDown(null, null, false)).toEqual(expected) // the IP is gone: not "waiting IP"
+    expect(shuttingDown('10.2.0.5', { state: 'waiting' }, true)).toEqual(expected)
+    expect(shuttingDown('10.2.0.5', { state: 'refused' }, true)).toEqual(expected)
+    expect(shuttingDown('10.2.0.5', { state: 'ready' }, true)).toEqual(expected)
+  })
+
+  it('leaves non-RDP viewers alone while the desktop shuts down', () => {
+    expect(rdpViewerEntry('browser-vnc', null, null, false, t, false, 'Shutting-down')).toEqual({
+      id: 'browser-vnc',
+      loading: false
+    })
+  })
+
+  it('keeps showing the check on a started desktop', () => {
+    expect(rdpViewerEntry('browser-rdp', null, null, false, t, false, 'WaitingIP')).toMatchObject({
+      loading: true,
+      status: 'waiting_ip',
+      progress: 10
+    })
+    expect(
+      rdpViewerEntry('browser-rdp', '10.2.0.5', { state: 'waiting' }, false, t, false, 'Started')
+    ).toMatchObject({ loading: true, status: 'waiting', progress: 50 })
+  })
+
   it('opens a ready RDP with no status, and flags a failed last connection', () => {
     expect(rdpViewerEntry('browser-rdp', '10.2.0.5', { state: 'ready' }, false, t)).toEqual({
       id: 'browser-rdp',

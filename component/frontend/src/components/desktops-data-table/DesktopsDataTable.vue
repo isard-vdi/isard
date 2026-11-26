@@ -59,7 +59,8 @@ const tableViewer = (viewer: string, desktop: ApiSchemasDomainsDesktopsUserDeskt
     desktop.rdp,
     rdpBypassAllowed(authStore.user, desktop.category),
     t,
-    isAdmin.value
+    isAdmin.value,
+    desktop.status
   )
 
 const props = withDefaults(defineProps<Props>(), {
