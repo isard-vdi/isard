@@ -2021,10 +2021,7 @@
         "description": "Hay {n} escritorio apagándose. Solo le afecta una parada forzada. | Hay {n} escritorios apagándose. Solo les afecta una parada forzada."
       },
       "cancel": "Cancelar",
-      "confirm": {
-        "graceful": "Apagar escritorios",
-        "force": "Forzar la parada"
-      }
+      "confirm": "De acuerdo"
     },
     "desktop-networks-modal": {
       "title": "Redes",

@@ -2141,10 +2141,7 @@
         "description": "{n} desktop is already shutting down. Only a forced stop affects it. | {n} desktops are already shutting down. Only a forced stop affects them."
       },
       "cancel": "Cancel",
-      "confirm": {
-        "graceful": "Shut down desktops",
-        "force": "Force stop desktops"
-      }
+      "confirm": "Confirm"
     },
     "deployment-bastion-modal": {
       "title": "Bastion settings for {name}",
