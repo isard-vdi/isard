@@ -1,0 +1,60 @@
+# UPS (SAI) state, from the ups_* gauges a host-side controller writes as a
+# node_exporter textfile into /opt/isard-local/stats/node-exporter, which the
+# alloy textfile collector already ships from every node. Any controller that
+# exports these names works (the reference one is gitlab.com/isard/isardvdi-sais).
+# Every node watching the same UPS exports the same ups label, so the UPS-wide
+# alerts aggregate by (domain, ups) and fire once, not once per node.
+groups:
+  - name: ups
+    rules:
+      - alert: UpsOnBattery
+        expr: max by (domain, ups) (ups_on_battery) == 1
+        for: 1m
+        labels:
+          severity: warning
+          area: hosts
+        annotations:
+          summary: "UPS {{ $labels.ups }} is on battery"
+          description: "The UPS {{ $labels.ups }} of {{ $labels.domain }} is feeding the load from its battery: utility power is out. The hosts power themselves off in order when the runtime reaches the shutdown threshold."
+
+      - alert: UpsShutdownImminent
+        expr: |-
+          (min by (domain, ups) (ups_controller_estimate_minutes) - max by (domain, ups) (ups_shutdown_threshold_minutes)) <= 5
+          and on (domain, ups) max by (domain, ups) (ups_on_battery) == 1
+        labels:
+          severity: critical
+          area: hosts
+        annotations:
+          summary: "UPS {{ $labels.ups }}: the hosts power off in about {{ $value | printf \"%.0f\" }} min"
+          description: "The battery runtime of {{ $labels.ups }} on {{ $labels.domain }} is within 5 minutes of the shutdown threshold. When it is reached the cluster is stopped and every node powers off; desktops will be lost unless utility power returns."
+
+      - alert: UpsSnmpDown
+        expr: ups_snmp_up == 0
+        for: 5m
+        labels:
+          severity: warning
+          area: hosts
+        annotations:
+          summary: "Node {{ $labels.node }} cannot read UPS {{ $labels.ups }} over SNMP"
+          description: "The UPS controller on {{ $labels.node }} ({{ $labels.domain }}) has had no SNMP answer from {{ $labels.ups }} for 5m. While it lasts that node cannot decide a shutdown by itself (it keeps counting down only if the UPS was already on battery): check the network path to the UPS card and its SNMP credentials."
+
+      - alert: UpsControllerStale
+        expr: time() - ups_last_poll_timestamp_seconds > 300
+        for: 5m
+        labels:
+          severity: warning
+          area: hosts
+        annotations:
+          summary: "The UPS controller on {{ $labels.node }} stopped polling"
+          description: "{{ $labels.node }} ({{ $labels.domain }}) has not refreshed the state of {{ $labels.ups }} for more than 5m, so this node will not power off on a power cut. Check the monitor_ups service on the host."
+
+      # info: a controller left in dry run looks healthy but would never power off.
+      - alert: UpsControllerDryRun
+        expr: ups_controller_dry_run == 1
+        for: 1h
+        labels:
+          severity: info
+          area: hosts
+        annotations:
+          summary: "The UPS controller on {{ $labels.node }} is in dry run"
+          description: "The controller on {{ $labels.node }} ({{ $labels.domain }}) only logs the shutdown commands for {{ $labels.ups }}: on a power cut this node will not power off. Expected while it is being commissioned."

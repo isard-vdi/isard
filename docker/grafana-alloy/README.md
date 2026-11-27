@@ -95,6 +95,24 @@ separately. Mount-namespace collectors
 Everything else (`cpu`, `meminfo`, `diskstats`, `filesystem`, `hwmon`, `vmstat`,
 `timex`, …) is namespace-independent.
 
+## Host textfile metrics
+
+The `textfile` collector reads `*.prom` files from the host directory
+`/opt/isard-local/stats/node-exporter` (bound to `/var/lib/node-exporter`). It is
+the channel for metrics produced outside the containers, with no Alloy change:
+a host agent writes the file atomically (temporary file in the same directory,
+then `rename`) and the series ship with every other node metric, labelled with
+this host's `domain`.
+
+The UPS (SAI) metrics come this way: a host-side controller (the reference one
+is `gitlab.com/isard/isardvdi-sais`) polls the UPS over SNMP and writes
+`ups.prom` with `ups_*` gauges labelled `ups` and `node`. Their consumers are the
+"UPS / SAI" dashboard (`docker/grafana/dashboards/Hypervisors/ups.json`) and
+`docker/vmalert/rules/ups.rules.yml`. Nothing appears on installs without a UPS
+controller. A file the agent stopped refreshing keeps being exported with its
+last values, so a producer should carry its own timestamp gauge
+(`ups_last_poll_timestamp_seconds` here) for a staleness alert.
+
 ## Fans and temperatures
 
 In-band via the `hwmon` and `thermal_zone` collectors, which read the host `/sys`
