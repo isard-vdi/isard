@@ -206,12 +206,14 @@ sudo nohup bash sysadm/migrate-prometheus-to-victoriametrics.sh \
 
 ### Published port
 
-On multi-node deployments the metrics backend is published on the infrastructure IP for
-remote-write clients. That port is **kept at `9090`** (the legacy Prometheus port) mapped to
-VictoriaMetrics' internal `8428`, so existing remote-write clients, firewall rules and monitor
-gateways keep working across the upgrade with no infrastructure change. VictoriaMetrics still
-listens on its native `8428` inside the container (the grafana datasource and alloy remote-write
-use `8428`); only the host publish is remapped. Neither is reachable through
+On multi-node deployments the metrics and logs backends are published on the infrastructure IP
+for the Alloy of the other nodes. Both ports are **kept at `9090`** (the legacy Prometheus port)
+and `3100` (Loki), so existing addresses and firewall rules keep working, but both now lead to
+the monitor gate (`isard-monitor-gate`, port `8427` inside), which routes by path and asks for a
+credential: `isard-writer` may only push, `isard-reader` may only query, `isard-backup` may only
+snapshot and flush, and nobody may delete. VictoriaMetrics, Loki and vmalert sit on the internal
+`isard-monitor` network, where nothing but the gate reaches them; from the monitor host itself
+their container IPs still answer, which is how this script imports. Neither is reachable through
 the HTTPS portal: `/victoriametrics`, `/prometheus` and `/loki` answer 404, and people read the
 data through Grafana.
 

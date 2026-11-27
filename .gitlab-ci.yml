@@ -398,6 +398,15 @@ unit-test-ovs-behaviour-4.0:
   variables:
     OVS_PACKAGE: openvswitch@community=~4.0
 
+unit-test-monitor-gate:
+  stage: unit-test
+  needs: []
+  image:
+    name: haproxy:lts-alpine3.24@sha256:93a44f8c41de9ff3b7590316dc940d160544c537d04cc737dfbb6ae5769e13f4
+    entrypoint: [""]
+  script:
+    - sh docker/monitor-gate/tests/run.sh
+
 unit-test-sparsify:
   stage: unit-test
   needs: []

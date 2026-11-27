@@ -78,6 +78,11 @@ loki.process "containers" {
 loki.write "monitor" {
 	endpoint {
 		url = sys.env("LOKI_ADDRESS") + "/loki/api/v1/push"
+
+		basic_auth {
+			username = sys.env("MONITOR_WRITE_USER")
+			password = sys.env("MONITOR_WRITE_PASSWORD")
+		}
 	}
 
 	// Buffer on disk while Loki is unreachable, like prometheus.remote_write does by default.

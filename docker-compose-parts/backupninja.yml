@@ -96,8 +96,10 @@ services:
       - BACKUP_STATS_ENABLED=${BACKUP_STATS_ENABLED-false}
       - BACKUP_STATS_WHEN=${BACKUP_STATS_WHEN-everyday at 01:00}
       - BACKUP_STATS_PRUNE=${BACKUP_STATS_PRUNE---keep-weekly=8 --keep-monthly=12 --keep-within=14d --save-space}
-      - VICTORIAMETRICS_ADDRESS=${VICTORIAMETRICS_ADDRESS-${PROMETHEUS_ADDRESS-http://isard-victoriametrics:8428}}
-      - LOKI_ADDRESS=${LOKI_ADDRESS-http://isard-loki:3100}
+      - VICTORIAMETRICS_ADDRESS=${VICTORIAMETRICS_ADDRESS-${PROMETHEUS_ADDRESS-http://isard-monitor-gate:8427}}
+      - LOKI_ADDRESS=${LOKI_ADDRESS-http://isard-monitor-gate:8427}
+      - MONITOR_BACKUP_USER=isard-backup
+      - MONITOR_BACKUP_PASSWORD=${MONITOR_BACKUP_PASSWORD:-}
 
       # Config
       - BACKUP_CONFIG_ENABLED=${BACKUP_CONFIG_ENABLED-false}

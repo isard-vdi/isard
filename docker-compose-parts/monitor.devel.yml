@@ -3,7 +3,6 @@ services:
     ports:
       - "${INFRASTRUCTURE_HOST_IP:-0.0.0.0}:3000:3000"
 
-  isard-victoriametrics:
+  isard-monitor-gate:
     ports:
-      # 9090 (legacy Prometheus port) -> VictoriaMetrics' 8428, bound to the infra IP
-      - "${INFRASTRUCTURE_HOST_IP:-0.0.0.0}:9090:8428"
+      - "${INFRASTRUCTURE_HOST_IP:-0.0.0.0}:9090:8427"

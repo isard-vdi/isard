@@ -1,4 +1,4 @@
-# Isard main config v3.0.23
+# Isard main config v3.0.24
 
 # ------ Docker Compose ------------------------------------------------------
 
@@ -804,6 +804,11 @@ HAPROXY_LOGGING=.
 ## or in isard configuration. Set only the /24 part!
 #DOCKER_NET=172.31.255
 
+## Internal /24 network, with no route in or out, where Loki, VictoriaMetrics
+## and vmalert run on the monitor node. Only the monitor gate (and the Alloy of
+## that node) stand on it. Change it only if it clashes with your network.
+#DOCKER_NET_MONITOR=172.31.254
+
 # ------ Guests networking ---------------------------------------------------
 ## All the sub networks needed for infrastructure wireguard will
 ## fall within this sub networks
@@ -944,19 +949,50 @@ WG_GUESTS_RESERVED_HOSTS=20
 #GRAFANA_TELEGRAM_CHAT_ID=
 
 # ------ VictoriaMetrics -----------------------------------------------------
-#VICTORIAMETRICS_ADDRESS=http://isard-victoriametrics:8428
+## Where this node reaches VictoriaMetrics: always through the monitor gate.
+## Unset, it is the gate on this same node. On a node without the monitor set
+## it to the monitor node, port 9090 (the gate also answers on 3100):
+##   VICTORIAMETRICS_ADDRESS=http://<monitor node>:9090
+## isard-victoriametrics:8428 is no longer reachable by anything but the gate,
+## and build.sh stops if this points there.
+#VICTORIAMETRICS_ADDRESS=http://isard-monitor-gate:8427
 #VICTORIAMETRICS_RETENTION_TIME=40d
 ## Key required by the VictoriaMetrics series deletion and forced merge
 ## endpoints (/api/v1/admin/tsdb/delete_series, /internal/force_merge), passed
-## as ?authKey=<key>. Unset leaves them open to anything that reaches the
-## VictoriaMetrics port on the internal network. The public portal has no
-## route to VictoriaMetrics or Loki at all.
+## as ?authKey=<key>. The monitor gate refuses both paths to every user, so
+## only a tool run beside VictoriaMetrics on the monitor node can reach them.
 #VICTORIAMETRICS_ADMIN_AUTH_KEY=
 
 
 # ------ Loki -----------------------------------------------------
-#LOKI_ADDRESS=http://isard-loki:3100
+## Where this node reaches Loki: always through the monitor gate, like
+## VICTORIAMETRICS_ADDRESS. On a node without the monitor:
+##   LOKI_ADDRESS=http://<monitor node>:3100
+#LOKI_ADDRESS=http://isard-monitor-gate:8427
 #LOKI_RETENTION_TIME=40d
+
+# ------ Monitor gate credentials -------------------------------------------
+## Loki and VictoriaMetrics take no authentication of their own, so the
+## monitor gate (isard-monitor-gate) stands in front of both and lets each
+## user do only its job:
+##   isard-writer  pushes metrics and logs (Alloy, on every node)
+##   isard-reader  queries them (Grafana, and isard-stats-go on web nodes)
+##   isard-backup  snapshots VictoriaMetrics and flushes Loki (backupninja)
+## Nobody can delete series or logs through the gate.
+## Left empty or commented, build.sh generates each one (64 hex characters)
+## on the node that runs apiv4 and writes it here, as with REDIS_PASSWORD.
+## Every other node needs the same values in its own cfg, and its build stops
+## until it has the ones it uses:
+##   - every node with stats (hypervisor, storage, video...): the write one
+##   - the monitor node: all three
+##   - a web node apart from the monitor: the write and read ones
+##   - backupninja with BACKUP_STATS_ENABLED=true: the backup one
+## Only letters, digits and . _ ~ - are allowed: they go unquoted into URLs
+## and configuration files. They travel unencrypted on the infrastructure
+## network, like the rest of its traffic.
+#MONITOR_WRITE_PASSWORD=
+#MONITOR_READ_PASSWORD=
+#MONITOR_BACKUP_PASSWORD=
 
 # ------ Host journal -----------------------------------------------------
 #
@@ -1025,10 +1061,10 @@ WG_GUESTS_RESERVED_HOSTS=20
 # to be accessible from remote infrastructure nodes. This exposes:
 # - Database (RethinkDB) port 28015
 # - Redis port 6379
-# - Loki port 3100 (if monitoring enabled)
-# - VictoriaMetrics port 9090 (if monitoring enabled)
-# Loki and VictoriaMetrics take no authentication: these two ports are the only way remote nodes
-# push logs and metrics, and they must never be reachable from outside the infrastructure network.
+# - The monitor gate on ports 3100 and 9090 (if monitoring enabled), in front of Loki and
+#   VictoriaMetrics: these two ports are the only way remote nodes push logs and metrics. The gate
+#   asks for the MONITOR_*_PASSWORD credentials, which travel unencrypted, so they must still never
+#   be reachable from outside the infrastructure network.
 #
 # Set it on a hypervisor node too: there it PUBLISHES the ports the rest of the deployment dials
 # instead of exposing central services -- ssh 2022 (engine ssh-keyscans it to register and command

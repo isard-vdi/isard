@@ -10,6 +10,10 @@ datasources:
     access: proxy
     url: ${VICTORIAMETRICS_ADDRESS}
     isDefault: true
+    basicAuth: true
+    basicAuthUser: ${MONITOR_READ_USER}
+    secureJsonData:
+      basicAuthPassword: ${MONITOR_READ_PASSWORD}
     jsonData:
       httpMethod: POST
 
@@ -17,6 +21,10 @@ datasources:
     type: loki
     access: proxy
     url: ${LOKI_ADDRESS}
+    basicAuth: true
+    basicAuthUser: ${MONITOR_READ_USER}
+    secureJsonData:
+      basicAuthPassword: ${MONITOR_READ_PASSWORD}
     jsonData:
       maxLines: 1000
 

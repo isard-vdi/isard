@@ -22,9 +22,10 @@ FUNCTIONS = (
 
 WEB = "network db redis apiv4 storage backupninja"
 HYPERVISOR = "network video hypervisor websockify squid squid-hypervisor stats storage"
-API_SECRETS = {
+OTHER_SECRETS = {
     "API_ISARDVDI_SECRET": "own-isardvdi",
     "API_HYPERVISORS_SECRET": "own-hypervisors",
+    "MONITOR_WRITE_PASSWORD": "0a1b2c",
 }
 LINE = re.compile(r"^REDIS_PASSWORD=(.*)$", re.M)
 
@@ -101,7 +102,7 @@ def test_a_node_without_redis_never_generates_one(tmp_path):
 
 def test_a_hypervisor_with_storage_workers_needs_the_password(tmp_path):
     done = _require(
-        tmp_path, "hypervisor", HYPERVISOR, REDIS_WORKERS="1", **API_SECRETS
+        tmp_path, "hypervisor", HYPERVISOR, REDIS_WORKERS="1", **OTHER_SECRETS
     )
 
     assert done.returncode == 1
@@ -110,7 +111,7 @@ def test_a_hypervisor_with_storage_workers_needs_the_password(tmp_path):
 
 def test_a_hypervisor_without_storage_workers_builds_without_it(tmp_path):
     done = _require(
-        tmp_path, "hypervisor", HYPERVISOR, REDIS_WORKERS="0", **API_SECRETS
+        tmp_path, "hypervisor", HYPERVISOR, REDIS_WORKERS="0", **OTHER_SECRETS
     )
 
     assert done.returncode == 0, done.stderr
@@ -122,7 +123,7 @@ def test_backupninja_without_storage_workers_still_needs_it(tmp_path):
         "hypervisor",
         f"{HYPERVISOR} backupninja",
         REDIS_WORKERS="0",
-        **API_SECRETS,
+        **OTHER_SECRETS,
     )
 
     assert done.returncode == 1
@@ -136,7 +137,7 @@ def test_a_remote_node_with_the_password_builds(tmp_path):
         f"{HYPERVISOR} backupninja",
         REDIS_WORKERS="1",
         REDIS_PASSWORD="0123abcd",
-        **API_SECRETS,
+        **OTHER_SECRETS,
     )
 
     assert done.returncode == 0, done.stderr

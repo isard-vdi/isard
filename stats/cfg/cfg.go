@@ -58,8 +58,10 @@ type IsardVDIAPI struct {
 }
 
 type IsardvdiAuthentication struct {
-	Enable      bool
-	LokiAddress string `mapstructure:"loki_address"`
+	Enable       bool
+	LokiAddress  string `mapstructure:"loki_address"`
+	LokiUsername string `mapstructure:"loki_username"`
+	LokiPassword string `mapstructure:"loki_password"`
 }
 
 type OCI struct {
@@ -97,6 +99,8 @@ func setDefaults() {
 	viper.BindEnv("flavour", "FLAVOUR")
 	viper.BindEnv("collectors.isardvdi_api.secret", "API_ISARDVDI_SECRET")
 	viper.BindEnv("collectors.isardvdi_authentication.loki_address", "LOKI_ADDRESS")
+	viper.BindEnv("collectors.isardvdi_authentication.loki_username", "MONITOR_READ_USER")
+	viper.BindEnv("collectors.isardvdi_authentication.loki_password", "MONITOR_READ_PASSWORD")
 
 	viper.SetDefault("domain", "")
 	viper.SetDefault("flavour", "all-in-one")
@@ -132,8 +136,10 @@ func setDefaults() {
 			"secret": "",
 		},
 		"isardvdi_authentication": map[string]interface{}{
-			"enable":       true,
-			"loki_address": "http://isard-loki:3100",
+			"enable":        true,
+			"loki_address":  "http://isard-monitor-gate:8427",
+			"loki_username": "",
+			"loki_password": "",
 		},
 		"oci": map[string]interface{}{
 			"enable": false,

@@ -18,6 +18,7 @@ HYPERVISOR = "network video hypervisor websockify squid squid-hypervisor stats s
 SECRETS = {
     "API_ISARDVDI_SECRET": "own-isardvdi",
     "API_HYPERVISORS_SECRET": "own-hypervisors",
+    "MONITOR_WRITE_PASSWORD": "0a1b2c",
 }
 
 
@@ -60,6 +61,7 @@ def test_a_hypervisor_without_storage_workers_builds_without_the_isardvdi_secret
         HYPERVISOR,
         REDIS_WORKERS="0",
         API_HYPERVISORS_SECRET="own-hypervisors",
+        MONITOR_WRITE_PASSWORD="0a1b2c",
     )
     assert done.returncode == 0, done.stderr
 
@@ -69,6 +71,7 @@ def test_a_video_node_builds_without_the_isardvdi_secret():
         "video-standalone",
         "network video websockify squid stats",
         API_HYPERVISORS_SECRET="own-hypervisors",
+        MONITOR_WRITE_PASSWORD="0a1b2c",
     )
     assert done.returncode == 0, done.stderr
 
