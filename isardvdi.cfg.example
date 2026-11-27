@@ -577,6 +577,17 @@ HAPROXY_LOGGING=.
 ## Only letters, digits and . _ ~ - are allowed.
 ## With USAGE=devel the RethinkDB web console stays on (behind /debug/db) and it
 ## acts as admin WITHOUT asking for any password. Every other USAGE turns it off.
+## How far the permissions go:
+##   table  the services with a narrow job (authentication, bastion, orchestrator,
+##          vpn, the storage tool) reach only the tables their code uses, and the
+##          backup user cannot create tables. The rest keep the role permissions,
+##          and isard_consulta keeps read on the whole database.
+##   role   every service gets its role on the whole database: readers read
+##          everything, writers write everything. It is the way back if a narrow
+##          service ever meets a table it was not given: set it, run build.sh,
+##          docker compose down and docker compose up -d. isard-db applies it as
+##          it starts, to every connection.
+#RETHINKDB_PERMISSIONS=table
 #RETHINKDB_ADMIN_PASSWORD=
 #RETHINKDB_APIV4_PASSWORD=
 #RETHINKDB_ENGINE_PASSWORD=

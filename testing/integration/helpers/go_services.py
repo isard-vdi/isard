@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import subprocess
+import time
 import uuid
 
 import pytest
@@ -119,7 +121,21 @@ def wait_for_line(name, text, timeout=60):
         for line in stream.stdout:
             if text in line:
                 return
-        raise AssertionError(f"{name} did not log {text!r} within {timeout}s")
+        raise AssertionError(
+            f"{name} stopped, or {timeout}s passed, before it logged {text!r}"
+        )
     finally:
         stream.kill()
         stream.wait()
+
+
+def connect(name, port, timeout=30):
+    """Connect to a port of a started service; it logs that it listens just before it binds."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            return socket.create_connection((name, port), timeout=10)
+        except ConnectionRefusedError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.2)

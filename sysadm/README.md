@@ -240,6 +240,12 @@ listens inside the container.
   `build.sh`), and only `isard-db` receives it. Read it on the host without printing it in a
   shared log, and connect to `isard-db:28015` as `isard_consulta`. Never hand out `admin` to
   query: it can change and delete everything, and its password opens the users table too.
+- **Per-table permissions:** with `RETHINKDB_PERMISSIONS=table` (the default) the services with a narrow job reach
+  only the tables listed for them in `docker/db/provision.py`, and `isard-db` keeps those grants in place as the
+  engine creates tables. A `ReqlPermissionError` in the log of one of them names the user and the table: add it to
+  its list (and see `sysadm/rethinkdb-audit/`), or set `RETHINKDB_PERMISSIONS=role`, `bash build.sh`,
+  `docker compose down` and `docker compose up -d` to give every service its role on the whole database again.
+  `isard_consulta` is not narrowed: it keeps `read` on the whole database in both modes.
 - **Back up by hand:** `docker exec isard-db isard-db-dump` (it takes the `rethinkdb-dump`
   options and logs in as admin without the password reaching the command line).
 - **Change a service password:** change it in `isardvdi.cfg`, then `bash build.sh`,

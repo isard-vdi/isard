@@ -40,6 +40,6 @@ install -m 600 /dev/null /tmp/rethinkdb.conf
 } > /tmp/rethinkdb.conf
 
 rm -f /tmp/isard-db-provisioned
-(python /provision.py && touch /tmp/isard-db-provisioned) &
+python -u /provision.py &
 
 rethinkdb --config-file /tmp/rethinkdb.conf
