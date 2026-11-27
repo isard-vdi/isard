@@ -278,7 +278,9 @@ flavour_parts(){
 	esac
 }
 
-SECRET_NAMES="API_ISARDVDI_SECRET API_HYPERVISORS_SECRET REDIS_PASSWORD"
+SECRET_NAMES="API_ISARDVDI_SECRET API_HYPERVISORS_SECRET REDIS_PASSWORD RETHINKDB_ADMIN_PASSWORD RETHINKDB_APIV4_PASSWORD RETHINKDB_ENGINE_PASSWORD RETHINKDB_WEBAPP_PASSWORD RETHINKDB_SCHEDULER_PASSWORD RETHINKDB_SOCKETIO_PASSWORD RETHINKDB_CHANGEFEED_PASSWORD RETHINKDB_CHANGE_HANDLER_PASSWORD RETHINKDB_VPN_PASSWORD RETHINKDB_AUTHENTICATION_PASSWORD RETHINKDB_BASTION_PASSWORD RETHINKDB_ORCHESTRATOR_PASSWORD RETHINKDB_STORAGE_PASSWORD RETHINKDB_BACKUP_PASSWORD RETHINKDB_STATS_PASSWORD"
+# Spliced unquoted into URLs and configuration files, and kept from the services that take the whole cfg
+PLAIN_SECRET_NAMES="RETHINKDB_ADMIN_PASSWORD RETHINKDB_APIV4_PASSWORD RETHINKDB_ENGINE_PASSWORD RETHINKDB_WEBAPP_PASSWORD RETHINKDB_SCHEDULER_PASSWORD RETHINKDB_SOCKETIO_PASSWORD RETHINKDB_CHANGEFEED_PASSWORD RETHINKDB_CHANGE_HANDLER_PASSWORD RETHINKDB_VPN_PASSWORD RETHINKDB_AUTHENTICATION_PASSWORD RETHINKDB_BASTION_PASSWORD RETHINKDB_ORCHESTRATOR_PASSWORD RETHINKDB_STORAGE_PASSWORD RETHINKDB_BACKUP_PASSWORD RETHINKDB_STATS_PASSWORD"
 
 default_secret(){
 	# Anchored: the example also names the secrets in comments
@@ -307,8 +309,8 @@ generate_secrets(){
 		[ -n "$current_secret" ] && [ "$current_secret" != "$(default_secret "$secret_name")" ] && continue
 
 		new_secret="$(head -c 32 /dev/urandom | base64)"
-		# hex: clients splice it unquoted into redis:// URLs
-		[ "$secret_name" = REDIS_PASSWORD ] && new_secret="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+		# hex: clients splice it unquoted into redis:// URLs and configuration files
+		has_part "$secret_name" "REDIS_PASSWORD $PLAIN_SECRET_NAMES" && new_secret="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
 		if grep -qE "^${secret_name}=" "$config_file"
 		then
 			# '|' is not in the base64 alphabet, so it is a safe sed delimiter.
@@ -316,7 +318,14 @@ generate_secrets(){
 		else
 			echo "${secret_name}=${new_secret}" >> "$config_file"
 		fi
-		echo "WARNING: $config_file had no own $secret_name; generated a new one. Set the same value on every other host of the installation." >&2
+		case "$secret_name" in
+			API_ISARDVDI_SECRET | API_HYPERVISORS_SECRET | REDIS_PASSWORD)
+				echo "WARNING: $config_file had no own $secret_name; generated a new one. Set the same value on every other host of the installation." >&2
+				;;
+			*)
+				echo "WARNING: $config_file had no own $secret_name; generated a new one. Copy it only to the other hosts whose build.sh asks for it." >&2
+				;;
+		esac
 	done
 }
 
@@ -330,6 +339,13 @@ secret_unused_by_part(){
 			case "${STATS_FLAVOUR:-$FLAVOUR}" in
 				all-in-one | web | web+*) return 1 ;;
 			esac
+			;;
+		# Only the operator tool storage db-cleanup reads it, never the worker
+		RETHINKDB_STORAGE_PASSWORD:storage)
+			return 0
+			;;
+		RETHINKDB_BACKUP_PASSWORD:backupninja)
+			[ "${BACKUP_DB_ENABLED:-false}" != "true" ]
 			;;
 		*)
 			return 1
@@ -362,6 +378,23 @@ require_secrets(){
 		echo "ERROR: flavour $FLAVOUR needs$missing in $config_file. Copy the value from the main node (the one running apiv4)." >&2
 	fi
 	exit 1
+}
+
+check_secret_charset(){
+	for secret_name in $PLAIN_SECRET_NAMES
+	do
+		eval "value=\${$secret_name:-}"
+		case "$value" in
+			*[!A-Za-z0-9._~-]*)
+				echo "ERROR: $secret_name may only hold letters, digits and . _ ~ - (it goes unquoted into URLs and configuration files)." >&2
+				exit 1
+				;;
+		esac
+	done
+}
+
+write_services_env(){
+	grep -vE "^($(echo $PLAIN_SECRET_NAMES | tr ' ' '|'))=" .env > .env.services
 }
 
 create_env(){
@@ -397,6 +430,7 @@ create_env(){
 			echo SRC_VERSION_ID="$version" >> .env
 		fi
 	fi
+	write_services_env
 }
 
 parts_files(){
@@ -771,6 +805,7 @@ create_docker_compose_file(){
 		parts="$parts monitor-pyroscope"
 	fi
 
+	check_secret_charset
 	# Images carry no secrets, so building them needs none
 	[ "$USAGE" = "build" ] || require_secrets "$config_file" $parts
 

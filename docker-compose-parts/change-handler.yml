@@ -30,6 +30,8 @@ services:
       RETHINKDB_HOST: ${RETHINKDB_HOST:-isard-db}
       RETHINKDB_PORT: ${RETHINKDB_PORT:-28015}
       RETHINKDB_DB: ${RETHINKDB_DB:-isard}
+      RETHINKDB_USER: isard_change_handler
+      RETHINKDB_PASSWORD: ${RETHINKDB_CHANGE_HANDLER_PASSWORD:-}
       # Single-event-loop process consuming Redis stream events;
       # only modest concurrency. Default 10 was over-allocated.
       # The settle loop now has several entries in flight, each holding a

@@ -33,6 +33,7 @@ from isardvdi_apiv4_client.models.admin_list_domains_data_kind import (
 )
 from isardvdi_apiv4_client.models.desktop_edit_request import DesktopEditRequest
 from isardvdi_apiv4_client.models.download_item import DownloadItem
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 from .helpers import freerdp, guest_agent
 from .helpers.client import IsardClient
@@ -72,9 +73,11 @@ RDP_READY_TIMEOUT = 180
 
 def _db():
     return r.connect(
-        host=os.environ.get("RETHINKDB_HOST", "isard-db"),
-        port=int(os.environ.get("RETHINKDB_PORT", "28015")),
-        db=os.environ.get("RETHINKDB_DB", "isard"),
+        **rethink_connect_kwargs(
+            host=os.environ.get("RETHINKDB_HOST", "isard-db"),
+            port=int(os.environ.get("RETHINKDB_PORT", "28015")),
+            db=os.environ.get("RETHINKDB_DB", "isard"),
+        )
     )
 
 

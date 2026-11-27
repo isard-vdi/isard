@@ -81,6 +81,8 @@ services:
       - BACKUP_DB_PRUNE=${BACKUP_DB_PRUNE---keep-weekly=8 --keep-monthly=12 --keep-within=14d --save-space}
       - RETHINKDB_HOST=${RETHINKDB_HOST:-isard-db}
       - RETHINKDB_PORT=${RETHINKDB_PORT:-28015}
+      - RETHINKDB_USER=isard_backup
+      - RETHINKDB_PASSWORD=${RETHINKDB_BACKUP_PASSWORD:-}
 
       # Redis
       - BACKUP_REDIS_ENABLED=${BACKUP_REDIS_ENABLED-false}

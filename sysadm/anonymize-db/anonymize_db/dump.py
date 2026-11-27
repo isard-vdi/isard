@@ -133,7 +133,10 @@ def rethinkdb_dump_remote_docker(
     inner = (
         f"F={qd}/anonsrc-$$.tar.gz; "
         f"trap '{s}docker exec {qc} rm -f \"$F\" >/dev/null 2>&1 || true' EXIT; "
-        f'{s}docker exec -e TMPDIR={qd} {qc} rethinkdb-dump -f "$F" 1>&2; '
+        f"{s}docker exec -e TMPDIR={qd} {qc} sh -c "
+        '\'if command -v isard-db-dump >/dev/null; then exec isard-db-dump "$@"; '
+        'else exec rethinkdb-dump "$@"; fi\' '
+        f'dump -f "$F" 1>&2; '
         f'{s}docker exec {qc} cat "$F"'
     )
     cmd = _ssh_base(ssh_port) + [ssh_user_host, inner]

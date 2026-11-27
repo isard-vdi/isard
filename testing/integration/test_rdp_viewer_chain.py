@@ -15,6 +15,7 @@ import subprocess
 import time
 
 import pytest
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 from .helpers.client import IsardClient
 from .helpers.rdp import (
@@ -56,9 +57,11 @@ EXPECTED = {
 
 def _db():
     return r.connect(
-        host=os.environ.get("RETHINKDB_HOST", "isard-db"),
-        port=int(os.environ.get("RETHINKDB_PORT", "28015")),
-        db=os.environ.get("RETHINKDB_DB", "isard"),
+        **rethink_connect_kwargs(
+            host=os.environ.get("RETHINKDB_HOST", "isard-db"),
+            port=int(os.environ.get("RETHINKDB_PORT", "28015")),
+            db=os.environ.get("RETHINKDB_DB", "isard"),
+        )
     )
 
 

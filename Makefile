@@ -233,13 +233,18 @@ TZ ?= Europe/Madrid
 #   make test-e2e E2E_ARGS=tests/webapp/login.spec.js      # single spec
 #   make test-e2e E2E_ARGS='tests/vue2/'                   # one directory
 #   make test-e2e E2E_ARGS='--grep "should login"'         # by test name
+# Seeding and the integration suite write the database directly, as admin; the
+# password is expanded by the shell from the running isard-db, not by make.
+_stack_rethinkdb_admin := RETHINKDB_PASSWORD="$$(docker exec isard-db printenv RETHINKDB_ADMIN_PASSWORD 2>/dev/null)"
+
 .PHONY: seed-test-db
 seed-test-db:
-	docker run $(_docker_tty) --rm \
+	$(_stack_rethinkdb_admin) docker run $(_docker_tty) --rm \
 	--network=isard-network \
 	--volumes-from isard-storage \
 	-e TZ=$(TZ) \
 	-e RETHINKDB_HOST=isard-db \
+	-e RETHINKDB_USER=admin -e RETHINKDB_PASSWORD \
 	-e UV_PROJECT_ENVIRONMENT=/tmp/.venv \
 	-e UV_CACHE_DIR=/tmp/uv-cache \
 	-v "${ISARDVDI_SRC}:/src" -w /src \
@@ -254,8 +259,9 @@ seed-test-db:
 _stack_redis_password := REDIS_PASSWORD="$$(docker exec isard-redis printenv REDIS_PASSWORD 2>/dev/null)"
 
 test-integration: seed-test-db
-	$(_stack_redis_password) docker run $(_docker_tty) --rm --network=isard-network \
+	$(_stack_redis_password) $(_stack_rethinkdb_admin) docker run $(_docker_tty) --rm --network=isard-network \
 	-e UV_PROJECT_ENVIRONMENT=/tmp/.venv -e REDIS_PASSWORD -e E2E_MEDIA_URL \
+	-e RETHINKDB_USER=admin -e RETHINKDB_PASSWORD \
 	-v "${ISARDVDI_SRC}:/src" -w /src \
 	-v /var/run/docker.sock:/var/run/docker.sock \
 	ghcr.io/astral-sh/uv:0.13.6-python3.14-alpine@sha256:a069b57ec30ef94da43700a7332b162a13adb0b8a1cfba4e0b62c1a9727153c4 \
@@ -263,8 +269,9 @@ test-integration: seed-test-db
 
 .PHONY: ci-test-integration
 ci-test-integration: seed-test-db
-	$(_stack_redis_password) docker run $(_docker_tty) --rm --network=isard-network \
+	$(_stack_redis_password) $(_stack_rethinkdb_admin) docker run $(_docker_tty) --rm --network=isard-network \
 	-e UV_PROJECT_ENVIRONMENT=/tmp/.venv -e REDIS_PASSWORD -e E2E_MEDIA_URL \
+	-e RETHINKDB_USER=admin -e RETHINKDB_PASSWORD \
 	-v "${ISARDVDI_SRC}:/src" -w /src \
 	-v /var/run/docker.sock:/var/run/docker.sock \
 	ghcr.io/astral-sh/uv:0.13.6-python3.14-alpine@sha256:a069b57ec30ef94da43700a7332b162a13adb0b8a1cfba4e0b62c1a9727153c4 \

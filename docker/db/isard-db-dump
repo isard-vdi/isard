@@ -1,0 +1,6 @@
+#!/bin/sh
+# rethinkdb-dump as admin, with the password kept off the command line
+password_file="$(mktemp)"
+trap 'rm -f "$password_file"' EXIT
+printf '%s' "$RETHINKDB_ADMIN_PASSWORD" > "$password_file"
+/workspace/.venv/bin/rethinkdb-dump -c 127.0.0.1:28015 --password-file "$password_file" "$@"

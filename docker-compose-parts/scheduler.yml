@@ -30,6 +30,8 @@ services:
       RETHINKDB_HOST: ${RETHINKDB_HOST-isard-db}
       RETHINKDB_PORT: ${RETHINKDB_PORT-28015}
       RETHINKDB_DB: ${RETHINKDB_DB-isard}
+      RETHINKDB_USER: isard_scheduler
+      RETHINKDB_PASSWORD: ${RETHINKDB_SCHEDULER_PASSWORD:-}
       # APScheduler fires cron-like jobs that run apiv4 client calls
       # over HTTP — direct rdb traffic is occasional (jobstore, a few
       # background sweeps). 5 slots is generous.

@@ -37,6 +37,8 @@ services:
       RETHINKDB_DB:
       RETHINKDB_HOST:
       RETHINKDB_PORT:
+      RETHINKDB_USER: isard_engine
+      RETHINKDB_PASSWORD: ${RETHINKDB_ENGINE_PASSWORD:-}
       # Engine uses the fork's ``ThreadSafeConnectionPool`` (P2 #7,
       # 2026-05-02) — own instance, distinct from `_common`'s shared
       # pool but with the same observer wiring. Env vars match the

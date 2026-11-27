@@ -15,6 +15,7 @@ from isardvdi_apiv4_client.api.role_user import create_desktop, get_desktop_deta
 from isardvdi_apiv4_client.models.allowed_base_input import AllowedBaseInput
 from isardvdi_apiv4_client.models.create_desktop_request import CreateDesktopRequest
 from isardvdi_apiv4_client.models.new_template_request import NewTemplateRequest
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 from .helpers.client import IsardClient
 from .helpers.responses import created_id, expect
@@ -41,7 +42,9 @@ def _connect():
     port = int(os.environ.get("RETHINKDB_PORT", "28015"))
     try:
         return r.connect(
-            host=host, port=port, db=os.environ.get("RETHINKDB_DB", "isard")
+            **rethink_connect_kwargs(
+                host=host, port=port, db=os.environ.get("RETHINKDB_DB", "isard")
+            )
         )
     except Exception as exc:  # pragma: no cover - environment guard
         pytest.skip(f"RethinkDB not reachable at {host}:{port}: {exc}")

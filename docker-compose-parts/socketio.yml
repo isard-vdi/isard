@@ -25,6 +25,8 @@ services:
       RETHINKDB_HOST: ${RETHINKDB_HOST:-isard-db}
       RETHINKDB_PORT: ${RETHINKDB_PORT:-28015}
       RETHINKDB_DB: ${RETHINKDB_DB:-isard}
+      RETHINKDB_USER: isard_socketio
+      RETHINKDB_PASSWORD: ${RETHINKDB_SOCKETIO_PASSWORD:-}
       # SocketIO event fan-out: low rdb concurrency (one query per
       # joined room on connect, then mostly Redis pub/sub).
       RETHINKDB_POOL_SIZE: ${RETHINKDB_POOL_SIZE:-5}

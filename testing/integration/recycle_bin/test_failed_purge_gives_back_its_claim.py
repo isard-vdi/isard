@@ -8,6 +8,7 @@ import os
 import uuid
 
 import pytest
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 rethinkdb = pytest.importorskip("rethinkdb")
 from rethinkdb import r  # noqa: E402
@@ -20,7 +21,11 @@ def conn():
     host = os.environ.get("RETHINKDB_HOST", "isard-db")
     try:
         c = r.connect(
-            host=host, port=int(os.environ.get("RETHINKDB_PORT", "28015")), db="isard"
+            **rethink_connect_kwargs(
+                host=host,
+                port=int(os.environ.get("RETHINKDB_PORT", "28015")),
+                db="isard",
+            )
         )
     except Exception as exc:  # pragma: no cover - environment guard
         pytest.skip(f"RethinkDB not reachable at {host}: {exc}")

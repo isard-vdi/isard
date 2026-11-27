@@ -25,6 +25,7 @@ from isardvdi_apiv4_client.api.role_user import (
 from isardvdi_apiv4_client.models.allowed_base_input import AllowedBaseInput
 from isardvdi_apiv4_client.models.create_desktop_request import CreateDesktopRequest
 from isardvdi_apiv4_client.models.new_template_request import NewTemplateRequest
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 from .helpers.client import IsardClient
 from .helpers.fsck import fsck_damage
@@ -55,7 +56,7 @@ GUEST_FILE = "/var/tmp/chain-ctl"
 def _connect():
     host = os.environ.get("RETHINKDB_HOST", "isard-db")
     try:
-        return r.connect(host=host, port=28015, db="isard")
+        return r.connect(**rethink_connect_kwargs(host=host, port=28015, db="isard"))
     except Exception as exc:  # pragma: no cover - environment guard
         pytest.skip(f"RethinkDB not reachable at {host}: {exc}")
 

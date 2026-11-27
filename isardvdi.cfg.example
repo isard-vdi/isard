@@ -1,4 +1,4 @@
-# Isard main config v3.0.20
+# Isard main config v3.0.21
 
 # ------ Docker Compose ------------------------------------------------------
 
@@ -555,6 +555,44 @@ HAPROXY_LOGGING=.
 #RETHINKDB_PORT=28015
 #RETHINKDB_DB=isard
 
+# ------ Database credentials ------------------------------------------------
+## RethinkDB always asks for a user and a password. Each service connects as
+## its own user (isard_apiv4, isard_engine...), which may only do what its job
+## needs: the readers cannot write, nothing but isard_engine can create or drop
+## tables and indexes, and no service can read or change the users. The admin
+## password is known only to isard-db, which creates and updates those users
+## each time it starts.
+## Left empty or commented, build.sh generates each one (64 hex characters) on
+## the node that runs apiv4 and isard-db and writes it here, as with
+## REDIS_PASSWORD. No other node needs them, except:
+##   - a separate backupninja with BACKUP_DB_ENABLED=true: RETHINKDB_BACKUP_PASSWORD
+##   - a node where the storage db-cleanup tool is run: RETHINKDB_STORAGE_PASSWORD,
+##     or pass it when running the tool:
+##       docker exec -e RETHINKDB_PASSWORD=<it> isard-storage storage db-cleanup
+## Changing a service password here takes effect on the next build.sh,
+## docker compose down and docker compose up -d (a plain up -d restarts
+## isard-db alone, which the engine does not survive). The admin password must
+## be changed in the database first: see sysadm/README.md, "RethinkDB
+## credentials".
+## Only letters, digits and . _ ~ - are allowed.
+## With USAGE=devel the RethinkDB web console stays on (behind /debug/db) and it
+## acts as admin WITHOUT asking for any password. Every other USAGE turns it off.
+#RETHINKDB_ADMIN_PASSWORD=
+#RETHINKDB_APIV4_PASSWORD=
+#RETHINKDB_ENGINE_PASSWORD=
+#RETHINKDB_WEBAPP_PASSWORD=
+#RETHINKDB_SCHEDULER_PASSWORD=
+#RETHINKDB_SOCKETIO_PASSWORD=
+#RETHINKDB_CHANGEFEED_PASSWORD=
+#RETHINKDB_CHANGE_HANDLER_PASSWORD=
+#RETHINKDB_VPN_PASSWORD=
+#RETHINKDB_AUTHENTICATION_PASSWORD=
+#RETHINKDB_BASTION_PASSWORD=
+#RETHINKDB_ORCHESTRATOR_PASSWORD=
+#RETHINKDB_STORAGE_PASSWORD=
+#RETHINKDB_BACKUP_PASSWORD=
+#RETHINKDB_STATS_PASSWORD=
+
 # ------ apiv4 thread / pool sizing ------------------------------------------
 ## apiv4 fans out concurrent rdb queries via asyncio.to_thread; the executor
 ## thread count and the rdb connection pool MUST be sized together (the
@@ -996,6 +1034,7 @@ WG_GUESTS_RESERVED_HOSTS=20
 # Not needed for remote hypervisors, only to split main web install.
 #ORCHESTRATOR_DB_HOST=isard-db
 #ORCHESTRATOR_DB_PORT=28015
+## Unset, isard_orchestrator with RETHINKDB_ORCHESTRATOR_PASSWORD
 #ORCHESTRATOR_DB_USR=
 #ORCHESTRATOR_DB_PWD=
 #ORCHESTRATOR_DB_DB=isard

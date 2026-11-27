@@ -30,6 +30,9 @@ except ImportError:
     log = None
 
 
+# Indexes other services wait on and may not create: only the engine's user can change the schema
+SERVICE_INDEXES = {"scheduler_jobs": ["next_run_time"], "usage_consumption": ["date"]}
+
 _VGPU_PROFILE_SUFFIX_RE = re.compile(
     r"-(\d+-\d+[ABCQ]|\d+[ABCQ]|\d+g\.\d+gb(?:_[a-z]+)?|passthrough)$"
 )
@@ -863,6 +866,8 @@ def _system_upgrades(self):
         r.table("gpu_profiles").insert(gpu_profiles, conflict="update").run(self.conn)
     except Exception as e:
         print(e)
+    for table, indexes in SERVICE_INDEXES.items():
+        index_create(self, table, indexes)
     return True
 
 

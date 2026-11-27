@@ -152,3 +152,4 @@ component/notifier-client/src/isardvdi_notifier_client/*
 component/scheduler-client/src/isardvdi_scheduler_client/*
 !component/scheduler-client/src/isardvdi_scheduler_client/__init__.py
 component/*-client/*.egg-info/
+.env.services
