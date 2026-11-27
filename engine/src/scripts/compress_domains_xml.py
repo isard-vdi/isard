@@ -31,6 +31,7 @@ import sys
 import time
 
 import zstandard as zstd
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from rethinkdb import r
 
 logging.basicConfig(
@@ -45,11 +46,7 @@ MIN_BYTES = int(os.environ.get("ISARD_XML_ZSTD_MIN_BYTES", "512"))
 
 
 def _connect():
-    return r.connect(
-        host=os.environ.get("RETHINKDB_HOST", "isard-db"),
-        port=int(os.environ.get("RETHINKDB_PORT", "28015")),
-        db=os.environ.get("RETHINKDB_DB", "isard"),
-    )
+    return r.connect(**rethink_connect_kwargs())
 
 
 class _TokenBucket:

@@ -15,14 +15,10 @@ Run inside the apiv4 container::
     docker exec isard-apiv4 python3 /opt/isardvdi/scripts/repair_deployment_desktop_memory.py --apply
 """
 
-import os
 import sys
 
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from rethinkdb import r
-
-DB_HOST = os.environ.get("RETHINKDB_HOST", "isard-db")
-DB_PORT = int(os.environ.get("RETHINKDB_PORT", "28015"))
-DB_NAME = os.environ.get("RETHINKDB_DB", "isard")
 
 # Engine set_memory floor: 25 MiB = 25600 KiB.
 MIN_MEMORY_KIB = 25600
@@ -80,7 +76,7 @@ def _repair(conn, apply_changes):
 
 def main():
     apply_changes = "--apply" in sys.argv[1:]
-    conn = r.connect(host=DB_HOST, port=DB_PORT, db=DB_NAME)
+    conn = r.connect(**rethink_connect_kwargs())
     try:
         mode = "APPLY" if apply_changes else "DRY-RUN"
         print(f"=== repair_deployment_desktop_memory [{mode}] ===")

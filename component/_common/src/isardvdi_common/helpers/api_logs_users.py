@@ -19,10 +19,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import logging as log
-import os
 
 from cachetools import cached
 from cachetools.keys import hashkey
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from isardvdi_common.helpers.logging import Logging
 from isardvdi_common.helpers.synchronized_cache import SynchronizedTTLCache
 from rethinkdb import r
@@ -57,11 +57,7 @@ class LogsUsers:
             # If user is still in cache, do not log
             return
         self.payload = payload
-        self.conn = r.connect(
-            host=os.environ.get("RETHINKDB_HOST", "isard-db"),
-            port=os.environ.get("RETHINKDB_PORT", "28015"),
-            db=os.environ.get("RETHINKDB_DB", "isard"),
-        )
+        self.conn = r.connect(**rethink_connect_kwargs())
         if payload.get("data", {}).get("group_id"):
             user = self.get_user(payload["data"]["user_id"])
             if user.get("start_logs_id") == gen_id(

@@ -171,7 +171,13 @@ def wait_for_hypervisor_online(dbconn, timeout=HYPER_READY_TIMEOUT):
 
 
 def main():
-    dbconn = r.connect(DB_HOST, port=DB_PORT, db=DB_NAME).repl()
+    dbconn = r.connect(
+        DB_HOST,
+        port=DB_PORT,
+        db=DB_NAME,
+        user=os.environ.get("RETHINKDB_USER", "admin"),
+        password=os.environ.get("RETHINKDB_PASSWORD", ""),
+    ).repl()
     print(f"Connected to RethinkDB {DB_HOST}:{DB_PORT} db={DB_NAME}")
 
     for table_name in RESET_TABLES:

@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from time import monotonic, sleep
 
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from isardvdi_common.helpers.default_storage_pool import DEFAULT_STORAGE_POOL_ID
 from isardvdi_common.helpers.redact import redact_secrets
 from isardvdi_common.models.domain import Domain
@@ -497,7 +498,11 @@ class Engine(object):
             # Bypass the pool with a direct ``r.connect()``.
             from engine.config import RETHINK_DB, RETHINK_HOST, RETHINK_PORT
 
-            self.r_conn = r.connect(RETHINK_HOST, RETHINK_PORT, db=RETHINK_DB)
+            self.r_conn = r.connect(
+                **rethink_connect_kwargs(
+                    host=RETHINK_HOST, port=RETHINK_PORT, db=RETHINK_DB
+                )
+            )
 
             cursor = (
                 r.table("domains")

@@ -86,8 +86,9 @@ def test_connection_params_come_from_env(env, stubbed_connect):
     stubbed_connect.connect.assert_called_once_with(
         host="rdb-host",
         port=12345,
-        auth_key="shh",
         db="isard-test",
+        user="admin",
+        password="shh",
     )
 
 

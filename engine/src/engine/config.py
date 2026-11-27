@@ -7,6 +7,7 @@ import os
 import sys
 import time
 
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from rethinkdb import r
 
 try:
@@ -24,7 +25,9 @@ fail_first_loop = False
 table_exists = False
 while not table_exists:
     try:
-        with r.connect(host=RETHINK_HOST, port=RETHINK_PORT) as conn:
+        with r.connect(
+            **rethink_connect_kwargs(host=RETHINK_HOST, port=RETHINK_PORT, db=None)
+        ) as conn:
             rconfig = r.db(RETHINK_DB).table("config").get(1).run(conn)
             rconfig = rconfig["engine"]
             r.db("isard").wait(wait_for="all_replicas_ready").run(conn)

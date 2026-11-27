@@ -1,5 +1,6 @@
 import traceback
 
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from rethinkdb import r
 
 from engine.config import RETHINK_DB, RETHINK_HOST, RETHINK_PORT
@@ -20,7 +21,9 @@ def get_config_branch(key):
 
 def table_config_created_and_populated():
     try:
-        r_conn_test = r.connect(RETHINK_HOST, RETHINK_PORT)
+        r_conn_test = r.connect(
+            **rethink_connect_kwargs(host=RETHINK_HOST, port=RETHINK_PORT, db=None)
+        )
         try:
             db_created = r.db_list().contains(RETHINK_DB).run(r_conn_test)
         finally:

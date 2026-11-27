@@ -28,6 +28,7 @@ def strtobool(val):
 import humanfriendly as hf
 import rethinkdb as r
 from isardvdi_common.connections.redis_client import NO_MAINT_NOTIFICATIONS
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from isardvdi_common.helpers.default_storage_pool import DEFAULT_STORAGE_POOL_ID
 from isardvdi_common.helpers.host_name import normalize_host_name
 from redis import Redis
@@ -420,9 +421,11 @@ class Upgrade(object):
         while not ready:
             try:
                 self.conn = r.connect(
-                    host=self.conf["RETHINKDB_HOST"],
-                    port=self.conf["RETHINKDB_PORT"],
-                    db=self.conf["RETHINKDB_DB"],
+                    **rethink_connect_kwargs(
+                        host=self.conf["RETHINKDB_HOST"],
+                        port=self.conf["RETHINKDB_PORT"],
+                        db=self.conf["RETHINKDB_DB"],
+                    )
                 ).repl()
                 log.info("Database server ready")
                 ready = True

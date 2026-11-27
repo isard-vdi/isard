@@ -18,6 +18,7 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from rethinkdb import r
 
 
@@ -27,7 +28,7 @@ def add_private_code(code):
     # Explicit ``.run(conn)`` replaces the legacy ``.repl()`` global
     # default — no other process relies on the implicit default and
     # the explicit form is what every other isardvdi service uses.
-    conn = r.connect("isard-db", 28015)
+    conn = r.connect(**rethink_connect_kwargs(host="isard-db", port=28015, db=None))
     try:
         r.db("isard").table("config").get(1).update(
             {"resources": {"private_code": code}}

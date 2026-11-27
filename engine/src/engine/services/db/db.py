@@ -8,6 +8,7 @@ import os
 from contextlib import contextmanager
 from functools import wraps
 
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from isardvdi_common.connections.rethink_shared_connection import make_query_observer
 from rethinkdb import r
 from rethinkdb.connection_pool import ThreadSafeConnectionPool
@@ -55,9 +56,9 @@ def _connection_factory():
     """
     try:
         conn = r.connect(
-            host=RETHINK_HOST,
-            port=RETHINK_PORT,
-            db=RETHINK_DB,
+            **rethink_connect_kwargs(
+                host=RETHINK_HOST, port=RETHINK_PORT, db=RETHINK_DB
+            )
         )
     except r.errors.ReqlDriverError as e:
         logs.main.error(f"RethinkDB connection failed: {e}")

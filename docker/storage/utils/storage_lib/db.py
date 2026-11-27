@@ -40,6 +40,8 @@ def get_conn():
             host=os.environ.get("RETHINKDB_HOST", "isard-db"),
             port=int(os.environ.get("RETHINKDB_PORT", "28015")),
             db=os.environ.get("RETHINKDB_DB", "isard"),
+            user=os.environ.get("RETHINKDB_USER", "admin"),
+            password=os.environ.get("RETHINKDB_PASSWORD", ""),
             timeout=20,
         )
         yield conn

@@ -64,6 +64,7 @@ from abc import ABC, ABCMeta
 from os import environ
 from typing import Optional
 
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from isardvdi_common.helpers.atexit_register import atexit_register
 from rethinkdb import r
 from rethinkdb.connection_pool import PoolExhaustedError, ThreadSafeConnectionPool
@@ -224,12 +225,7 @@ def _connection_factory() -> Connection:
     creation and lives for the lifetime of the connection in the
     pool.
     """
-    conn = r.connect(
-        host=environ.get("RETHINKDB_HOST", "isard-db"),
-        port=int(environ.get("RETHINKDB_PORT", "28015")),
-        auth_key=environ.get("RETHINKDB_AUTH", ""),
-        db=environ.get("RETHINKDB_DB", "isard"),
-    )
+    conn = r.connect(**rethink_connect_kwargs())
     conn.add_query_observer(on_end=_query_observer_on_end)
     return conn
 
