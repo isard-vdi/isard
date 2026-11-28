@@ -106,7 +106,8 @@ this host's `domain`.
 
 The UPS (SAI) metrics come this way: a host-side controller (the reference one
 is `gitlab.com/isard/isardvdi-sais`) polls the UPS over SNMP and writes
-`ups.prom` with `ups_*` gauges labelled `ups` and `node`. Their consumers are the
+`ups.prom` with `ups_*` gauges (and one counter, `ups_input_line_bads_total`)
+labelled `ups` and `node`. Their consumers are the
 "UPS / SAI" dashboard (`docker/grafana/dashboards/Hypervisors/ups.json`) and
 `docker/vmalert/rules/ups.rules.yml`. Nothing appears on installs without a UPS
 controller. A file the agent stopped refreshing keeps being exported with its

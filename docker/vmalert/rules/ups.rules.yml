@@ -1,4 +1,4 @@
-# UPS (SAI) state, from the ups_* gauges a host-side controller writes as a
+# UPS (SAI) state, from the ups_* metrics a host-side controller writes as a
 # node_exporter textfile into /opt/isard-local/stats/node-exporter, which the
 # alloy textfile collector already ships from every node. Any controller that
 # exports these names works (the reference one is gitlab.com/isard/isardvdi-sais).
@@ -58,3 +58,37 @@ groups:
         annotations:
           summary: "The UPS controller on {{ $labels.node }} is in dry run"
           description: "The controller on {{ $labels.node }} ({{ $labels.domain }}) only logs the shutdown commands for {{ $labels.ups }}: on a power cut this node will not power off. Expected while it is being commissioned."
+
+      # On battery is itself one entry of the UPS alarm table: UpsOnBattery
+      # already covers it, so this one only speaks on utility power.
+      - alert: UpsAlarmsPresent
+        expr: |-
+          max by (domain, ups) (ups_alarms_present) > 0
+          unless on (domain, ups) max by (domain, ups) (ups_on_battery) == 1
+        for: 5m
+        labels:
+          severity: warning
+          area: hosts
+        annotations:
+          summary: "UPS {{ $labels.ups }} reports {{ $value | printf \"%.0f\" }} active alarm(s)"
+          description: "The UPS {{ $labels.ups }} of {{ $labels.domain }} has had active alarms for 5m while on utility power (upsAlarmsPresent): a failing battery, overload, fan or temperature fault, or bypass. Check the alarm table on the UPS card web page."
+
+      - alert: UpsSelfTestFailed
+        expr: max by (domain, ups) (ups_test_result) == 3
+        for: 5m
+        labels:
+          severity: warning
+          area: hosts
+        annotations:
+          summary: "UPS {{ $labels.ups }} failed its last self-test"
+          description: "The last self-test of {{ $labels.ups }} on {{ $labels.domain }} ended in error (upsTestResultsSummary doneError): the battery may not hold the load on a power cut. Check the batteries before the next cut."
+
+      # info: short disturbances the load never noticed are still worth a trace.
+      - alert: UpsInputLineBad
+        expr: max by (domain, ups) (increase(ups_input_line_bads_total[1h])) > 0
+        labels:
+          severity: info
+          area: hosts
+        annotations:
+          summary: "UPS {{ $labels.ups }}: utility input out of tolerance in the last hour"
+          description: "The utility input of {{ $labels.ups }} on {{ $labels.domain }} went out of tolerance about {{ $value | printf \"%.0f\" }} time(s) in the last hour (upsInputLineBads), including disturbances too short to switch to battery."
