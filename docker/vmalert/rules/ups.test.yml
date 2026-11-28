@@ -29,13 +29,13 @@ tests:
               summary: "UPS sai is on battery"
               description: "The UPS sai of a is feeding the load from its battery: utility power is out. The hosts power themselves off in order when the runtime reaches the shutdown threshold."
 
-  - name: shutdown_imminent_only_on_battery_and_near_the_threshold
+  - name: shutdown_imminent_only_on_battery_and_above_the_threshold
     interval: 1m
     input_series:
       - series: 'ups_on_battery{domain="a",node="n1",ups="sai"}'
         values: "1x10"
       - series: 'ups_controller_estimate_minutes{domain="a",node="n1",ups="sai"}'
-        values: "20 16 14 14 14 14"
+        values: "20 16 14 14 14 9 9"
       - series: 'ups_shutdown_threshold_minutes{domain="a",node="n1",ups="sai"}'
         values: "10x10"
       # Low runtime while recharging on mains must stay quiet.
@@ -45,11 +45,35 @@ tests:
         values: "3x10"
       - series: 'ups_shutdown_threshold_minutes{domain="b",node="n1",ups="sai"}'
         values: "10x10"
+      # A source without the estimate (NUT runtime only) still counts.
+      - series: 'ups_on_battery{domain="c",node="n1",ups="sai"}'
+        values: "1x10"
+      - series: 'ups_battery_minutes_remaining{domain="c",node="n1",ups="sai"}'
+        values: "13x10"
+      - series: 'ups_shutdown_threshold_minutes{domain="c",node="n1",ups="sai"}'
+        values: "10x10"
+      # A runtime flagged unreliable never speaks.
+      - series: 'ups_on_battery{domain="d",node="n1",ups="sai"}'
+        values: "1x10"
+      - series: 'ups_battery_minutes_remaining{domain="d",node="n1",ups="sai"}'
+        values: "12x10"
+      - series: 'ups_shutdown_threshold_minutes{domain="d",node="n1",ups="sai"}'
+        values: "10x10"
+      - series: 'ups_value_unreliable{domain="d",node="n1",ups="sai",object="minutes_remaining",reason="suspect"}'
+        values: "1x10"
     alert_rule_test:
       - eval_time: 1m
         groupname: ups
         alertname: UpsShutdownImminent
-        exp_alerts: []
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              area: hosts
+              domain: c
+              ups: sai
+            exp_annotations:
+              summary: "UPS sai: the hosts power off in about 3 min"
+              description: "The battery runtime of sai on c is within 5 minutes of the shutdown threshold. When it is reached the cluster is stopped and every node powers off; desktops will be lost unless utility power returns."
       - eval_time: 3m
         groupname: ups
         alertname: UpsShutdownImminent
@@ -62,22 +86,180 @@ tests:
             exp_annotations:
               summary: "UPS sai: the hosts power off in about 4 min"
               description: "The battery runtime of sai on a is within 5 minutes of the shutdown threshold. When it is reached the cluster is stopped and every node powers off; desktops will be lost unless utility power returns."
+          - exp_labels:
+              severity: critical
+              area: hosts
+              domain: c
+              ups: sai
+            exp_annotations:
+              summary: "UPS sai: the hosts power off in about 3 min"
+              description: "The battery runtime of sai on c is within 5 minutes of the shutdown threshold. When it is reached the cluster is stopped and every node powers off; desktops will be lost unless utility power returns."
+      # Below the threshold UpsRuntimeBelowThreshold takes over.
+      - eval_time: 6m
+        groupname: ups
+        alertname: UpsShutdownImminent
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              area: hosts
+              domain: c
+              ups: sai
+            exp_annotations:
+              summary: "UPS sai: the hosts power off in about 3 min"
+              description: "The battery runtime of sai on c is within 5 minutes of the shutdown threshold. When it is reached the cluster is stopped and every node powers off; desktops will be lost unless utility power returns."
 
-  - name: snmp_down_fires_per_node_after_five_minutes
+  - name: runtime_below_threshold_only_on_battery_and_trusted
     interval: 1m
     input_series:
-      - series: 'ups_snmp_up{job="node_exporter",instance="alloy-1",domain="a",node="n1",ups="sai"}'
+      - series: 'ups_on_battery{domain="a",node="n1",ups="sai"}'
+        values: "1x10"
+      - series: 'ups_battery_minutes_remaining{domain="a",node="n1",ups="sai"}'
+        values: "15 12 10 8 8 8"
+      - series: 'ups_shutdown_threshold_minutes{domain="a",node="n1",ups="sai"}'
+        values: "10x10"
+      - series: 'ups_on_battery{domain="b",node="n1",ups="sai"}'
+        values: "0x10"
+      - series: 'ups_battery_minutes_remaining{domain="b",node="n1",ups="sai"}'
+        values: "3x10"
+      - series: 'ups_shutdown_threshold_minutes{domain="b",node="n1",ups="sai"}'
+        values: "10x10"
+      - series: 'ups_on_battery{domain="d",node="n1",ups="sai"}'
+        values: "1x10"
+      - series: 'ups_battery_minutes_remaining{domain="d",node="n1",ups="sai"}'
+        values: "2x10"
+      - series: 'ups_shutdown_threshold_minutes{domain="d",node="n1",ups="sai"}'
+        values: "10x10"
+      - series: 'ups_value_unreliable{domain="d",node="n1",ups="sai",object="minutes_remaining",reason="out_of_range"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 1m
+        groupname: ups
+        alertname: UpsRuntimeBelowThreshold
+        exp_alerts: []
+      - eval_time: 3m
+        groupname: ups
+        alertname: UpsRuntimeBelowThreshold
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              area: hosts
+              domain: a
+              ups: sai
+            exp_annotations:
+              summary: "UPS sai: battery runtime 8 min, at or below the shutdown threshold"
+              description: "The UPS sai of a is on battery with no more runtime than the shutdown threshold: the nodes fed by it are powering off now, or only log it if they are not armed (UpsShutdownNotArmed)."
+
+  - name: shutdown_ordered_from_nut_fsd_or_ob_lb_and_from_the_controller
+    interval: 1m
+    input_series:
+      # NUT dump: OB+LB gives state 3.
+      - series: 'ups_controller_state{domain="a",node="n1",ups="sai"}'
+        values: "0 1 3 3"
+      - series: 'ups_nut_forced_shutdown{domain="a",node="n1",ups="sai"}'
+        values: "0 0 0 0"
+      # NUT dump: FSD alone.
+      - series: 'ups_nut_forced_shutdown{domain="b",node="n1",ups="sai"}'
+        values: "0 0 1 1"
+      # isardvdi-sais controller shutting down, no NUT series.
+      - series: 'ups_controller_state{domain="c",node="n2",ups="sai"}'
+        values: "1 1 3 3"
+      # LB on mains (recharging) is not a shutdown.
+      - series: 'ups_controller_state{domain="e",node="n1",ups="sai"}'
+        values: "0x3"
+      - series: 'ups_nut_low_battery{domain="e",node="n1",ups="sai"}'
+        values: "1x3"
+    alert_rule_test:
+      - eval_time: 1m
+        groupname: ups
+        alertname: UpsShutdownOrdered
+        exp_alerts: []
+      - eval_time: 3m
+        groupname: ups
+        alertname: UpsShutdownOrdered
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              area: hosts
+              domain: a
+              node: n1
+              ups: sai
+            exp_annotations:
+              summary: "UPS sai: shutdown ordered on n1"
+              description: "The UPS source on n1 (a) has ordered the shutdown for sai: NUT forced shutdown (FSD) or low battery (LB) while on battery, or the controller is shutting down. If the node is not armed it is only logged (UpsShutdownNotArmed)."
+          - exp_labels:
+              severity: critical
+              area: hosts
+              domain: b
+              node: n1
+              ups: sai
+            exp_annotations:
+              summary: "UPS sai: shutdown ordered on n1"
+              description: "The UPS source on n1 (b) has ordered the shutdown for sai: NUT forced shutdown (FSD) or low battery (LB) while on battery, or the controller is shutting down. If the node is not armed it is only logged (UpsShutdownNotArmed)."
+          - exp_labels:
+              severity: critical
+              area: hosts
+              domain: c
+              node: n2
+              ups: sai
+            exp_annotations:
+              summary: "UPS sai: shutdown ordered on n2"
+              description: "The UPS source on n2 (c) has ordered the shutdown for sai: NUT forced shutdown (FSD) or low battery (LB) while on battery, or the controller is shutting down. If the node is not armed it is only logged (UpsShutdownNotArmed)."
+
+  - name: nut_down_fires_per_node_and_hides_no_readings
+    interval: 1m
+    input_series:
+      - series: 'ups_nut_up{domain="a",node="n1",ups="sai"}'
         values: "1 0 0 0 0 0 0 0"
-      - series: 'ups_snmp_up{job="node_exporter",instance="alloy-2",domain="a",node="n2",ups="sai"}'
+      - series: 'ups_snmp_up{domain="a",node="n1",ups="sai"}'
+        values: "1 0 0 0 0 0 0 0"
+      - series: 'ups_nut_up{domain="a",node="n2",ups="sai"}'
+        values: "1x7"
+      - series: 'ups_snmp_up{domain="a",node="n2",ups="sai"}'
         values: "1x7"
     alert_rule_test:
       - eval_time: 4m
         groupname: ups
-        alertname: UpsSnmpDown
+        alertname: UpsNutDown
         exp_alerts: []
       - eval_time: 7m
         groupname: ups
-        alertname: UpsSnmpDown
+        alertname: UpsNutDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: hosts
+              domain: a
+              node: n1
+              ups: sai
+            exp_annotations:
+              summary: "NUT is not answering on n1 for UPS sai"
+              description: "upsd on n1 (a) has not answered for 5m, so that node neither reads sai nor powers off on a power cut. Check the nut-server and nut-monitor services on the host."
+      - eval_time: 7m
+        groupname: ups
+        alertname: UpsNoReadings
+        exp_alerts: []
+
+  - name: no_readings_fires_per_node_for_nut_and_controller_sources
+    interval: 1m
+    input_series:
+      # NUT answering but the driver has no fresh data from the card.
+      - series: 'ups_snmp_up{job="node_exporter",instance="alloy-1",domain="a",node="n1",ups="sai"}'
+        values: "1 0 0 0 0 0 0 0"
+      - series: 'ups_nut_up{job="node_exporter",instance="alloy-1",domain="a",node="n1",ups="sai"}'
+        values: "1x7"
+      - series: 'ups_snmp_up{job="node_exporter",instance="alloy-2",domain="a",node="n2",ups="sai"}'
+        values: "1x7"
+      # isardvdi-sais controller: no ups_nut_up at all.
+      - series: 'ups_snmp_up{domain="b",node="n1",ups="sai"}'
+        values: "1 0 0 0 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 4m
+        groupname: ups
+        alertname: UpsNoReadings
+        exp_alerts: []
+      - eval_time: 7m
+        groupname: ups
+        alertname: UpsNoReadings
         exp_alerts:
           - exp_labels:
               severity: warning
@@ -88,12 +270,46 @@ tests:
               node: n1
               ups: sai
             exp_annotations:
-              summary: "Node n1 cannot read UPS sai over SNMP"
-              description: "The UPS controller on n1 (a) has had no SNMP answer from sai for 5m. While it lasts that node cannot decide a shutdown by itself (it keeps counting down only if the UPS was already on battery): check the network path to the UPS card and its SNMP credentials."
+              summary: "Node n1 has no readings from UPS sai"
+              description: "The UPS source on n1 (a) has had no fresh data from sai for 5m (NUT driver stale or no SNMP answer). While it lasts that node cannot decide a shutdown by itself: check the network path to the UPS card and its SNMP credentials."
+          - exp_labels:
+              severity: warning
+              area: hosts
+              domain: b
+              node: n1
+              ups: sai
+            exp_annotations:
+              summary: "Node n1 has no readings from UPS sai"
+              description: "The UPS source on n1 (b) has had no fresh data from sai for 5m (NUT driver stale or no SNMP answer). While it lasts that node cannot decide a shutdown by itself: check the network path to the UPS card and its SNMP credentials."
 
-  # vmalert-tool's clock starts at 2000-01-01T00:00:00Z (946684800). The file
-  # stops being refreshed at 3m but the collector keeps exporting its last value.
-  - name: stale_controller_fires_and_a_live_one_does_not
+  - name: readings_absent_fires_when_the_series_stop_and_not_while_they_flow
+    interval: 1m
+    input_series:
+      - series: 'ups_snmp_up{domain="a",node="n1",ups="sai"}'
+        values: "1x5 _x40"
+      - series: 'ups_snmp_up{domain="a",node="n2",ups="sai"}'
+        values: "1x45"
+    alert_rule_test:
+      - eval_time: 4m
+        groupname: ups
+        alertname: UpsReadingsAbsent
+        exp_alerts: []
+      - eval_time: 40m
+        groupname: ups
+        alertname: UpsReadingsAbsent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: hosts
+              domain: a
+              node: n1
+              ups: sai
+            exp_annotations:
+              summary: "UPS metrics of sai from n1 are gone"
+              description: "n1 (a) exported ups_* metrics for sai in the last day and has stopped: the textfile was removed or nothing collects it. Check the ups.prom file under the node-exporter stats directory and the alloy container. The alert clears one day after the last sample."
+
+  # vmalert-tool's clock starts at 946684800; the exporter keeps the last value after 3m.
+  - name: stale_readings_fire_and_live_ones_do_not
     interval: 1m
     input_series:
       - series: 'ups_last_poll_timestamp_seconds{domain="a",node="n1",ups="sai"}'
@@ -103,11 +319,11 @@ tests:
     alert_rule_test:
       - eval_time: 10m
         groupname: ups
-        alertname: UpsControllerStale
+        alertname: UpsReadingsStale
         exp_alerts: []
       - eval_time: 16m
         groupname: ups
-        alertname: UpsControllerStale
+        alertname: UpsReadingsStale
         exp_alerts:
           - exp_labels:
               severity: warning
@@ -116,10 +332,10 @@ tests:
               node: n1
               ups: sai
             exp_annotations:
-              summary: "The UPS controller on n1 stopped polling"
-              description: "n1 (a) has not refreshed the state of sai for more than 5m, so this node will not power off on a power cut. Check the monitor_ups service on the host."
+              summary: "The UPS state on n1 is no longer refreshed"
+              description: "n1 (a) has not refreshed the state of sai for more than 5m, so the readings shown are old. Check the service that writes the ups textfile on the host (the ups-nut-dump timer or the isardvdi-sais controller)."
 
-  - name: dry_run_is_info_after_an_hour
+  - name: shutdown_not_armed_is_info_after_an_hour
     interval: 1m
     input_series:
       - series: 'ups_controller_dry_run{domain="a",node="n1",ups="sai"}'
@@ -129,11 +345,11 @@ tests:
     alert_rule_test:
       - eval_time: 30m
         groupname: ups
-        alertname: UpsControllerDryRun
+        alertname: UpsShutdownNotArmed
         exp_alerts: []
       - eval_time: 70m
         groupname: ups
-        alertname: UpsControllerDryRun
+        alertname: UpsShutdownNotArmed
         exp_alerts:
           - exp_labels:
               severity: info
@@ -142,10 +358,10 @@ tests:
               node: n1
               ups: sai
             exp_annotations:
-              summary: "The UPS controller on n1 is in dry run"
-              description: "The controller on n1 (a) only logs the shutdown commands for sai: on a power cut this node will not power off. Expected while it is being commissioned."
+              summary: "The UPS shutdown on n1 is not armed"
+              description: "n1 (a) only logs the shutdown for sai (NUT observe mode or controller dry run): on a power cut this node will not power off. Expected while it is being commissioned."
 
-  - name: alarms_present_on_mains_after_five_minutes_and_not_on_battery
+  - name: alarms_present_on_mains_after_five_minutes_and_not_on_battery_or_unreliable
     interval: 1m
     input_series:
       - series: 'ups_alarms_present{domain="a",node="n1",ups="sai"}'
@@ -158,6 +374,12 @@ tests:
       - series: 'ups_alarms_present{domain="b",node="n1",ups="sai"}'
         values: "1x10"
       - series: 'ups_on_battery{domain="b",node="n1",ups="sai"}'
+        values: "1x10"
+      - series: 'ups_alarms_present{domain="d",node="n1",ups="sai"}'
+        values: "1x10"
+      - series: 'ups_on_battery{domain="d",node="n1",ups="sai"}'
+        values: "0x10"
+      - series: 'ups_value_unreliable{domain="d",node="n1",ups="sai",object="alarms_present",reason="suspect"}'
         values: "1x10"
     alert_rule_test:
       - eval_time: 4m
@@ -177,12 +399,16 @@ tests:
               summary: "UPS sai reports 1 active alarm(s)"
               description: "The UPS sai of a has had active alarms for 5m while on utility power (upsAlarmsPresent): a failing battery, overload, fan or temperature fault, or bypass. Check the alarm table on the UPS card web page."
 
-  - name: self_test_failed_fires_and_a_passed_one_does_not
+  - name: self_test_failed_fires_and_a_passed_or_unreliable_one_does_not
     interval: 1m
     input_series:
       - series: 'ups_test_result{domain="a",node="n1",ups="sai"}'
         values: "1 1 3 3 3 3 3 3 3 3"
       - series: 'ups_test_result{domain="b",node="n1",ups="sai"}'
+        values: "1x10"
+      - series: 'ups_test_result{domain="d",node="n1",ups="sai"}'
+        values: "3x10"
+      - series: 'ups_value_unreliable{domain="d",node="n1",ups="sai",object="test_result",reason="out_of_range"}'
         values: "1x10"
     alert_rule_test:
       - eval_time: 4m
@@ -211,6 +437,10 @@ tests:
         values: "0 0 0 2x80"
       - series: 'ups_input_line_bads_total{domain="b",node="n1",ups="sai"}'
         values: "0x83"
+      - series: 'ups_input_line_bads_total{domain="d",node="n1",ups="sai"}'
+        values: "0 0 0 2x80"
+      - series: 'ups_value_unreliable{domain="d",node="n1",ups="sai",object="input_line_bads",reason="suspect"}'
+        values: "1x83"
     alert_rule_test:
       - eval_time: 2m
         groupname: ups

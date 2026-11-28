@@ -104,13 +104,18 @@ a host agent writes the file atomically (temporary file in the same directory,
 then `rename`) and the series ship with every other node metric, labelled with
 this host's `domain`.
 
-The UPS (SAI) metrics come this way: a host-side controller (the reference one
-is `gitlab.com/isard/isardvdi-sais`) polls the UPS over SNMP and writes
-`ups.prom` with `ups_*` gauges (and one counter, `ups_input_line_bads_total`)
-labelled `ups` and `node`. Their consumers are the
-"UPS / SAI" dashboard (`docker/grafana/dashboards/Hypervisors/ups.json`) and
+The UPS (SAI) metrics come this way: a host-side source reads the UPS and
+writes `ups.prom` with `ups_*` gauges (and one counter,
+`ups_input_line_bads_total`) labelled `ups` and `node`. Any UPS works. The usual
+source is NUT: a periodic dump of `upsc` that keeps the UPS-MIB names and adds
+`ups_nut_up`, `ups_nut_low_battery` and `ups_nut_forced_shutdown`; the
+`isardvdi-sais` controller in the same GitLab group writes the same names
+without the `ups_nut_*` ones. `ups_value_unreliable{object,reason}` marks the
+values a card reports wrongly; the dashboard hides them and no alert uses
+them. Their consumers are the "UPS / SAI" dashboard
+(`docker/grafana/dashboards/Hypervisors/ups.json`) and
 `docker/vmalert/rules/ups.rules.yml`. Nothing appears on installs without a UPS
-controller. A file the agent stopped refreshing keeps being exported with its
+source. A file the agent stopped refreshing keeps being exported with its
 last values, so a producer should carry its own timestamp gauge
 (`ups_last_poll_timestamp_seconds` here) for a staleness alert.
 

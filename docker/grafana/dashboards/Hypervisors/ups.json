@@ -2,7 +2,7 @@
   "annotations": {
     "list": []
   },
-  "description": "UPS (SAI) state from the ups_* metrics a host-side controller writes as a node_exporter textfile: power source, battery runtime against the shutdown threshold, charge, load, input and output voltage, frequency and current, battery voltage, alarms, self-test, utility disturbances, identification, values the card reports unreliably, SNMP reachability and the controller state on each node.",
+  "description": "State of any UPS (SAI) from the ups_* metrics a host-side source writes as a node_exporter textfile (the NUT dump or the isardvdi-sais controller), labelled ups and node: power source, battery runtime against the shutdown threshold, charge, load, input and output voltage, frequency and current, battery voltage, alarms, self-test, utility disturbances, identification, NUT state, readings and shutdown mode on each node. Values the source flags as unreliable are hidden and listed apart.",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
@@ -25,8 +25,8 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "Controller state",
-      "description": "What the controller on each node sees: on utility power, on battery, SNMP lost (it keeps counting down only if the UPS was on battery) or shutting down. NO CONTROLLER when no node exports ups_* metrics.",
+      "title": "Power state",
+      "description": "What the UPS source on each node sees: on utility power, on battery, no readings from the UPS, or shutdown ordered (NUT FSD, or LB while on battery; the controller shutting down). NO UPS DATA when no node exports ups_* metrics.",
       "datasource": {
         "type": "prometheus",
         "uid": "PBFA97CFB590B2093"
@@ -73,12 +73,12 @@
                   "index": 2
                 },
                 "2": {
-                  "text": "SNMP LOST",
+                  "text": "NO READINGS",
                   "color": "yellow",
                   "index": 3
                 },
                 "3": {
-                  "text": "SHUTTING DOWN",
+                  "text": "SHUTDOWN ORDERED",
                   "color": "red",
                   "index": 4
                 }
@@ -89,7 +89,7 @@
               "options": {
                 "match": "null",
                 "result": {
-                  "text": "NO CONTROLLER",
+                  "text": "NO UPS DATA",
                   "color": "#8f3bb8",
                   "index": 5
                 }
@@ -153,7 +153,7 @@
       "id": 2,
       "type": "stat",
       "title": "Battery runtime",
-      "description": "upsEstimatedMinutesRemaining as the UPS reports it. Red at or below the shutdown threshold.",
+      "description": "Battery runtime as the UPS reports it (NUT battery.runtime, upsEstimatedMinutesRemaining). Red at or below the shutdown threshold. Blank when the source flags it unreliable.",
       "datasource": {
         "type": "prometheus",
         "uid": "PBFA97CFB590B2093"
@@ -170,7 +170,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_battery_minutes_remaining{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_battery_minutes_remaining{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"minutes_remaining\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -226,7 +226,7 @@
       "id": 3,
       "type": "stat",
       "title": "Shutdown threshold",
-      "description": "The nodes stop the cluster and power off when the runtime on battery is at or below this many minutes (UPS_SHUTDOWN_MINUTES).",
+      "description": "The nodes power off when the runtime on battery is at or below this many minutes (NUT raises LB below it; the controller uses UPS_SHUTDOWN_MINUTES).",
       "datasource": {
         "type": "prometheus",
         "uid": "PBFA97CFB590B2093"
@@ -291,7 +291,7 @@
       "id": 4,
       "type": "stat",
       "title": "Charge (per UPS)",
-      "description": "upsEstimatedChargeRemaining exactly as the UPS reports it. Some cards publish a fixed or copied value (for example equal to the load): when the controller flags it, it appears in \"Unreliable values\" below. The shutdown never uses it.",
+      "description": "Battery charge exactly as the UPS reports it. Some cards publish a fixed or copied value (for example equal to the load): when the source flags it, this stays blank and it is listed in \"Unreliable values\" below. The shutdown never uses it.",
       "datasource": {
         "type": "prometheus",
         "uid": "PBFA97CFB590B2093"
@@ -308,7 +308,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_battery_charge_percent{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_battery_charge_percent{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"charge_percent\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -381,7 +381,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_load_percent{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_load_percent{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"load_percent\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -454,7 +454,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_input_voltage{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_input_voltage{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"input_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -505,8 +505,8 @@
     {
       "id": 7,
       "type": "stat",
-      "title": "SNMP",
-      "description": "Whether each node's controller got an answer from the UPS on its last poll.",
+      "title": "Readings",
+      "description": "Whether the UPS source on each node has fresh data from the UPS (NUT driver not stale, or the controller got an SNMP answer on its last poll).",
       "datasource": {
         "type": "prometheus",
         "uid": "PBFA97CFB590B2093"
@@ -591,7 +591,7 @@
       "id": 8,
       "type": "stat",
       "title": "Mode",
-      "description": "DRY RUN: the controller only logs the shutdown commands and that node will NOT power off on a power cut. ARMED: it will.",
+      "description": "OBSERVE: the node only logs the shutdown (NUT observe mode or controller dry run) and will NOT power off on a power cut. ARMED: it will.",
       "datasource": {
         "type": "prometheus",
         "uid": "PBFA97CFB590B2093"
@@ -628,7 +628,7 @@
                   "index": 0
                 },
                 "1": {
-                  "text": "DRY RUN",
+                  "text": "OBSERVE",
                   "color": "orange",
                   "index": 1
                 }
@@ -676,7 +676,7 @@
       "id": 9,
       "type": "timeseries",
       "title": "Runtime and shutdown threshold",
-      "description": "Runtime reported by the UPS, the estimate the controller acts on (it keeps counting down while SNMP is lost on battery) and the threshold line.",
+      "description": "Battery runtime reported by the UPS and the shutdown threshold line. Gaps where the source flags the runtime unreliable.",
       "datasource": {
         "type": "prometheus",
         "uid": "PBFA97CFB590B2093"
@@ -693,19 +693,9 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_battery_minutes_remaining{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_battery_minutes_remaining{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"minutes_remaining\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}} runtime",
           "refId": "A",
-          "range": true
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PBFA97CFB590B2093"
-          },
-          "expr": "min by (ups) (ups_controller_estimate_minutes{domain=~\"$domain\",ups=~\"$ups\"})",
-          "legendFormat": "{{ups}} controller estimate",
-          "refId": "B",
           "range": true
         },
         {
@@ -791,7 +781,7 @@
       "id": 10,
       "type": "state-timeline",
       "title": "State over time",
-      "description": "Controller state per node: on utility power, on battery, SNMP lost, shutting down.",
+      "description": "Power state per node: on utility power, on battery, no readings, shutdown ordered.",
       "datasource": {
         "type": "prometheus",
         "uid": "PBFA97CFB590B2093"
@@ -836,12 +826,12 @@
                   "index": 2
                 },
                 "2": {
-                  "text": "SNMP LOST",
+                  "text": "NO READINGS",
                   "color": "yellow",
                   "index": 3
                 },
                 "3": {
-                  "text": "SHUTTING DOWN",
+                  "text": "SHUTDOWN ORDERED",
                   "color": "red",
                   "index": 4
                 }
@@ -852,7 +842,7 @@
               "options": {
                 "match": "null",
                 "result": {
-                  "text": "NO CONTROLLER",
+                  "text": "NO UPS DATA",
                   "color": "#8f3bb8",
                   "index": 5
                 }
@@ -896,7 +886,7 @@
       "id": 11,
       "type": "timeseries",
       "title": "Charge (as the UPS reports it) and load",
-      "description": "Battery charge as the UPS reports it (see \"Unreliable values\") and output load.",
+      "description": "Battery charge as the UPS reports it and output load. A value the source flags unreliable (see \"Unreliable values\") is not drawn.",
       "datasource": {
         "type": "prometheus",
         "uid": "PBFA97CFB590B2093"
@@ -913,7 +903,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_battery_charge_percent{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_battery_charge_percent{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"charge_percent\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}} charge",
           "refId": "A",
           "range": true
@@ -923,7 +913,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_load_percent{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_load_percent{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"load_percent\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}} load",
           "refId": "B",
           "range": true
@@ -989,7 +979,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_input_voltage{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_input_voltage{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"input_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "range": true
@@ -1034,18 +1024,119 @@
       }
     },
     {
-      "id": 13,
-      "type": "timeseries",
-      "title": "Seconds since last poll",
-      "description": "Age of the state each node's controller last wrote. Over 300 s the controller has stopped (alert UpsControllerStale) and that node will not power off on a power cut.",
+      "id": 30,
+      "type": "state-timeline",
+      "title": "NUT state",
+      "description": "NUT on each node: OK, UPSD DOWN (upsd not answering), LOW BATTERY (LB in ups.status) or FORCED SHUTDOWN (FSD). NOT NUT when the node's source is not NUT (for example the isardvdi-sais controller).",
       "datasource": {
         "type": "prometheus",
         "uid": "PBFA97CFB590B2093"
       },
       "gridPos": {
         "h": 8,
-        "w": 12,
+        "w": 6,
         "x": 0,
+        "y": 21
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "expr": "max by (ups, node) (ups_nut_up{domain=~\"$domain\",ups=~\"$ups\"} == 0) * 0 + 1 or max by (ups, node) (ups_nut_forced_shutdown{domain=~\"$domain\",ups=~\"$ups\"} == 1) * 3 or max by (ups, node) (ups_nut_low_battery{domain=~\"$domain\",ups=~\"$ups\"} == 1) * 2 or max by (ups, node) (ups_nut_up{domain=~\"$domain\",ups=~\"$ups\"}) * 0",
+          "legendFormat": "{{ups}} @ {{node}}",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "OK",
+                  "color": "green",
+                  "index": 0
+                },
+                "1": {
+                  "text": "UPSD DOWN",
+                  "color": "yellow",
+                  "index": 1
+                },
+                "2": {
+                  "text": "LOW BATTERY",
+                  "color": "orange",
+                  "index": 2
+                },
+                "3": {
+                  "text": "FORCED SHUTDOWN",
+                  "color": "red",
+                  "index": 3
+                }
+              }
+            },
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "NOT NUT",
+                  "color": "#8f3bb8",
+                  "index": 4
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 0
+          },
+          "noValue": "NOT NUT"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "never",
+        "mergeValues": true,
+        "alignValue": "left",
+        "rowHeight": 0.9,
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Seconds since last refresh",
+      "description": "Age of the state each node's UPS source last wrote. Over 300 s the writer has stopped (alert UpsReadingsStale) and the readings are old.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 6,
         "y": 21
       },
       "targets": [
@@ -1106,7 +1197,7 @@
       "id": 14,
       "type": "table",
       "title": "Firing UPS alerts",
-      "description": "UpsOnBattery, UpsShutdownImminent, UpsSnmpDown, UpsControllerStale, UpsControllerDryRun, UpsAlarmsPresent, UpsSelfTestFailed and UpsInputLineBad from vmalert (docker/vmalert/rules/ups.rules.yml).",
+      "description": "UpsOnBattery, UpsShutdownImminent, UpsRuntimeBelowThreshold, UpsShutdownOrdered, UpsNutDown, UpsNoReadings, UpsReadingsAbsent, UpsReadingsStale, UpsShutdownNotArmed, UpsAlarmsPresent, UpsSelfTestFailed and UpsInputLineBad from vmalert (docker/vmalert/rules/ups.rules.yml).",
       "datasource": {
         "type": "prometheus",
         "uid": "PBFA97CFB590B2093"
@@ -1185,7 +1276,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_input_frequency_hertz{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_input_frequency_hertz{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"input_frequency\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -1259,7 +1350,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_output_voltage{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_output_voltage{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"output_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -1332,7 +1423,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_output_current_amperes{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_output_current_amperes{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"output_current\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -1398,7 +1489,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_battery_voltage{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_battery_voltage{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"battery_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -1464,7 +1555,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_alarms_present{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_alarms_present{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"alarms_present\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -1533,7 +1624,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_test_result{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_test_result{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"test_result\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -1634,7 +1725,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (increase(ups_input_line_bads_total{domain=~\"$domain\",ups=~\"$ups\"}[24h]))",
+          "expr": "max by (ups) (increase(ups_input_line_bads_total{domain=~\"$domain\",ups=~\"$ups\"}[24h])) unless on (ups) max by (ups) (ups_value_unreliable{object=\"input_line_bads\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -1773,7 +1864,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_input_voltage{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_input_voltage{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"input_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}} input",
           "refId": "A",
           "range": true
@@ -1783,7 +1874,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_output_voltage{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_output_voltage{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"output_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}} output",
           "refId": "B",
           "range": true
@@ -1848,7 +1939,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_input_frequency_hertz{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_input_frequency_hertz{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"input_frequency\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}} input",
           "refId": "A",
           "range": true
@@ -1858,7 +1949,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_output_frequency_hertz{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_output_frequency_hertz{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"output_frequency\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}} output",
           "refId": "B",
           "range": true
@@ -1922,7 +2013,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_output_current_amperes{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_output_current_amperes{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"output_current\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}} output current",
           "refId": "A",
           "range": true
@@ -1932,7 +2023,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_battery_voltage{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_battery_voltage{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"battery_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}} battery voltage",
           "refId": "B",
           "range": true
@@ -2014,7 +2105,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (increase(ups_input_line_bads_total{domain=~\"$domain\",ups=~\"$ups\"}[1h]))",
+          "expr": "max by (ups) (increase(ups_input_line_bads_total{domain=~\"$domain\",ups=~\"$ups\"}[1h])) unless on (ups) max by (ups) (ups_value_unreliable{object=\"input_line_bads\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "range": true
@@ -2079,7 +2170,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_alarms_present{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) (ups_alarms_present{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"alarms_present\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "range": true
@@ -2186,7 +2277,7 @@
       "id": 29,
       "type": "table",
       "title": "Unreliable values",
-      "description": "Objects the controller flags: out_of_range is outside RFC 1628 (for example battery status 0), suspect is valid but implausible (temperature exactly 0, output power equal to the rating, charge copied from the load). Never used to decide a shutdown.",
+      "description": "Objects the source flags for this UPS card (the NUT dump from its configured card quirks, the controller from its own checks): out_of_range is outside RFC 1628 (for example battery status 0), suspect is valid but implausible (temperature exactly 0, output power equal to the rating, charge copied from the load). They are hidden from the panels above, never raise an alert and never decide a shutdown.",
       "datasource": {
         "type": "prometheus",
         "uid": "PBFA97CFB590B2093"
@@ -2257,10 +2348,10 @@
           "uid": "PBFA97CFB590B2093"
         },
         "query": {
-          "query": "label_values(ups_controller_info, domain)",
+          "query": "label_values(ups_snmp_up, domain)",
           "refId": "domain"
         },
-        "definition": "label_values(ups_controller_info, domain)",
+        "definition": "label_values(ups_snmp_up, domain)",
         "refresh": 2,
         "sort": 1,
         "multi": true,
@@ -2287,10 +2378,10 @@
           "uid": "PBFA97CFB590B2093"
         },
         "query": {
-          "query": "label_values(ups_controller_info{domain=~\"$domain\"}, ups)",
+          "query": "label_values(ups_snmp_up{domain=~\"$domain\"}, ups)",
           "refId": "ups"
         },
-        "definition": "label_values(ups_controller_info{domain=~\"$domain\"}, ups)",
+        "definition": "label_values(ups_snmp_up{domain=~\"$domain\"}, ups)",
         "refresh": 2,
         "sort": 1,
         "multi": true,
