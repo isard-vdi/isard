@@ -121,6 +121,19 @@
         "confirm": "Supprimer",
         "load-error": "Impossible de charger les bureaux qui utilisent ce média ; il ne peut donc pas être supprimé pour le moment. Fermez cette fenêtre et réessayez."
       }
+
+
+    },
+    "templates": {
+      "dependencies-table": {
+        "headers": {
+          "kind": "Type",
+          "name": "Nom",
+          "user": "Utilisateur"
+        },
+        "copy-id": "Copier l'ID",
+        "redacted": "et {count} autre élément qui n'est pas à vous | et {count} autres éléments qui ne sont pas à vous"
+      }
     }
   },
   "authentication": {
@@ -134,6 +147,21 @@
         "provider_disabled": "La connexion par nom d'utilisateur et mot de passe est désactivée",
         "rate_limit_date": "Trop de tentatives de connexion. Réessayez dans {time}",
         "rate_limit": "Trop de tentatives de connexion. Réessayez plus tard"
+      }
+    }
+  },
+  "api": {
+    "convert-template": {
+      "errors": {
+        "generic": "Impossible de convertir le modèle en bureau. Veuillez réessayer.",
+        "internal_server": "Une erreur interne du serveur s'est produite. Veuillez réessayer plus tard.",
+        "not_found": "Le modèle est introuvable.",
+        "precondition_required": "Ce modèle a des dérivés (bureaux, modèles ou déploiements créés à partir de lui). Supprimez-les avant de le convertir en bureau.",
+        "storage_has_recycled_children": "Des éléments créés à partir de ce modèle sont encore dans la corbeille. Supprimez-les définitivement avant de le convertir.",
+        "storage_has_children": "Le disque de ce modèle a encore des disques dépendants. Supprimez-les avant de le convertir en bureau.",
+        "duplicate": "Ce modèle est un doublon d'un autre modèle et ne peut pas être converti en bureau.",
+        "new_desktop_name_exists": "Un bureau portant ce nom existe déjà. Veuillez choisir un autre nom.",
+        "no_storage_pool_available": "Les ressources du système ne sont pas disponibles pour le moment. Veuillez réessayer plus tard."
       }
     }
   }

@@ -1516,13 +1516,6 @@
               "title": "Dependency warning",
               "description": "The following desktops, templates and deployments depend on this template and will be deleted together with their disks.",
               "pending": "Some desktops, templates or deployments that depend on this template are not yours. Please contact an administrator to delete this template."
-            },
-            "datatable": {
-              "headers": {
-                "kind": "Kind",
-                "name": "Name",
-                "user": "User"
-              }
             }
           },
           "cross-category": {
@@ -1546,9 +1539,6 @@
             "description": "{count} items were permanently removed."
           },
           "open-recycle-bin": "Open recycle bin"
-        },
-        "debug-options": {
-          "copy-id": "Copy ID"
         }
       },
       "convert-to-desktop-modal": {
@@ -1588,6 +1578,15 @@
         "debug-options": {
           "copy-id": "Copy Template ID"
         }
+      },
+      "dependencies-table": {
+        "headers": {
+          "kind": "Kind",
+          "name": "Name",
+          "user": "User"
+        },
+        "copy-id": "Copy ID",
+        "redacted": "and {count} more item that is not yours | and {count} more items that are not yours"
       }
     },
     "domain": {
@@ -3714,6 +3713,19 @@
         "vgpu_profile_not_found": "One or more selected vGPU profiles no longer exist.",
         "vgpu_profiles_different_hypervisors": "The selected GPU profiles are not all available on a single host. Pick a different combination.",
         "vgpu_profiles_different_models": "All the selected GPU profiles must be of the same GPU model so they can run on one host."
+      }
+    },
+    "convert-template": {
+      "errors": {
+        "generic": "The template could not be converted to a desktop. Please try again.",
+        "internal_server": "An internal server error occurred. Please try again later.",
+        "not_found": "The template was not found.",
+        "precondition_required": "This template has derivatives (desktops, templates or deployments created from it). Delete them before converting it to a desktop.",
+        "storage_has_recycled_children": "Some items created from this template are still in the recycle bin. Delete them permanently before converting it.",
+        "storage_has_children": "The disk of this template still has dependent disks. Remove them before converting it to a desktop.",
+        "duplicate": "This template is a duplicate of another template and cannot be converted to a desktop.",
+        "new_desktop_name_exists": "A desktop with this name already exists. Please choose a different name.",
+        "no_storage_pool_available": "System resources are not available right now. Please try again later."
       }
     },
     "bastion-domains": {

@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 
 import { useQuery, useMutation } from '@tanstack/vue-query'
 
-import { cn, copyToClipboard } from '@/lib/utils'
+import { describeApiError } from '@/lib/api-errors'
 
 import {
   getTemplateTreeOptions,
@@ -12,22 +12,14 @@ import {
 } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
-import { AvatarLabel } from '@/components/avatar-label'
 import { Button } from '@/components/ui/button'
-import {
-  ContextMenu,
-  ContextMenuTrigger,
-  ContextMenuContent,
-  ContextMenuItem
-} from '@/components/ui/context-menu'
-import { DataTable } from '@/components/data-table'
 import { FeaturedIconOutline } from '@/components/icon/featured-outline'
 import { Icon } from '@/components/icon'
 import { Modal } from '@/components/modal'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { InputField } from '@/components/input-field'
+import TemplateDependenciesTable from '../TemplateDependenciesTable.vue'
 import {
   Field,
   FieldContent,
@@ -44,7 +36,7 @@ import { useForm } from '@tanstack/vue-form'
 import { provideFormSchema } from '@/composables/useFormSchema'
 import * as z from 'zod'
 
-const { t, d } = useI18n()
+const { t, te } = useI18n()
 
 interface Props {
   open?: boolean
@@ -97,6 +89,12 @@ const {
     emit('close')
   }
 })
+
+const convertErrorMessage = computed(() =>
+  convertTemplateIsError.value
+    ? describeApiError(convertTemplateError.value, { t, te }, 'convert-template')
+    : null
+)
 
 const convertBlocked = computed(() => {
   return (
@@ -159,6 +157,13 @@ function isInvalid(field) {
     @close="emit('close')"
   >
     <div>
+      <div v-if="convertErrorMessage" class="my-4 w-full flex justify-center">
+        <Alert variant="destructive" class="max-w-256 w-full">
+          <FeaturedIconOutline kind="outline" color="error" />
+          <AlertDescription>{{ convertErrorMessage }}</AlertDescription>
+        </Alert>
+      </div>
+
       <div
         v-if="templateTreeIsPending"
         class="w-full h-64 flex flex-col items-center justify-center"
@@ -181,84 +186,7 @@ function isInvalid(field) {
             }}</AlertDescription>
           </Alert>
         </div>
-        <!-- 
-        <DataTable
-          v-if="filteredDomains.length > 0"
-          :headers="[
-            {
-              name: t(
-                'components.templates.delete-confirmation-modal.fields.dependency.datatable.headers.kind'
-              ),
-              key: 'kind',
-              width: 'max-content',
-              sortable: true
-            },
-            {
-              name: t(
-                'components.templates.delete-confirmation-modal.fields.dependency.datatable.headers.name'
-              ),
-              key: 'name',
-              headerClass: 'w-full',
-              sortable: true
-            },
-            {
-              name: t(
-                'components.templates.delete-confirmation-modal.fields.dependency.datatable.headers.user'
-              ),
-              key: 'user',
-              width: 'minmax(var(--spacing-48), var(--spacing-80))',
-              sortable: true
-            }
-          ]"
-          :rows="filteredDomains"
-          class="mt-4"
-          :loading="false"
-          :is-clickable="false"
-        >
-          <template #cell-kind="{ row }">
-            <div class="w-full h-full flex items-center justify-start gap-4 p-2">
-              <ContextMenu>
-                <ContextMenuTrigger>
-                  <Icon v-if="!row.kind" name="asterisk-02" />
-                  <Icon v-else-if="row.kind === 'desktop'" name="monitor-02" />
-                  <Icon v-else-if="row.kind === 'template'" name="colors" />
-                  <Icon v-else-if="row.kind === 'deployment'" name="layout-alt-04" />
-                </ContextMenuTrigger>
-                <ContextMenuContent class="bg-white border border-gray-warm-300 rounded-lg">
-                  <ContextMenuItem @click="copyToClipboard(row.id)">{{
-                    t('components.templates.delete-confirmation-modal.debug-options.copy-id')
-                  }}</ContextMenuItem>
-                </ContextMenuContent>
-              </ContextMenu>
-
-              <p v-if="row.kind" class="text-sm font-medium text-gray-warm-900">
-                {{ t(`domains.${row.kind}s`, 1) }}
-              </p>
-              <p v-else class="text-sm font-medium text-gray-warm-900 font-mono">*****</p>
-            </div>
-          </template>
-
-          <template #cell-name="{ row }">
-            <p v-if="row.name" class="text-sm font-semibold text-gray-warm-900 truncate">
-              {{ row.name }}
-            </p>
-            <p v-else class="text-sm font-semibold text-gray-warm-900 truncate font-mono">*****</p>
-          </template>
-
-          <template #cell-user="{ row }">
-            <div class="flex items-center gap-2 text-gray-warm-900">
-              <template v-if="row.user">
-                <AvatarLabel :src="row.user" :name="row.user" />
-              </template>
-              <template v-else>
-                <Avatar>
-                  <AvatarFallback><Icon name="user-03" /></AvatarFallback>
-                </Avatar>
-                <span class="text-sm font-medium text-gray-warm-900 font-mono">*****</span>
-              </template>
-            </div>
-          </template>
-        </DataTable> -->
+        <TemplateDependenciesTable v-if="filteredDomains.length > 0" :items="filteredDomains" />
       </template>
 
       <div v-else class="w-full flex flex-col items-center justify-center">

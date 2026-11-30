@@ -2551,13 +2551,6 @@
               "title": "Aviso de dependencia",
               "description": "Los siguientes escritorios, plantillas y despliegues dependen de esta plantilla y se eliminarán junto con sus discos.",
               "pending": "Algunos escritorios, plantillas o despliegues que dependen de esta plantilla no son tuyos. Contacta con un administrador para eliminar esta plantilla."
-            },
-            "datatable": {
-              "headers": {
-                "kind": "Tipo",
-                "name": "Nombre",
-                "user": "Usuario"
-              }
             }
           },
           "cross-category": {
@@ -2581,9 +2574,6 @@
             "description": "Se han borrado definitivamente {count} elementos."
           },
           "open-recycle-bin": "Abrir papelera"
-        },
-        "debug-options": {
-          "copy-id": "Copiar ID"
         }
       },
       "convert-to-desktop-modal": {
@@ -2623,6 +2613,15 @@
         "debug-options": {
           "copy-id": "Copiar ID de la plantilla"
         }
+      },
+      "dependencies-table": {
+        "headers": {
+          "kind": "Tipo",
+          "name": "Nombre",
+          "user": "Usuario"
+        },
+        "copy-id": "Copiar ID",
+        "redacted": "y {count} elemento más que no es tuyo | y {count} elementos más que no son tuyos"
       }
     },
     "domain": {
@@ -3577,6 +3576,19 @@
         "vgpu_profile_not_found": "Uno o más perfiles de vGPU seleccionados ya no existen.",
         "vgpu_profiles_different_hypervisors": "Los perfiles de GPU seleccionados no están todos disponibles en un mismo host. Elige otra combinación.",
         "vgpu_profiles_different_models": "Todos los perfiles de GPU seleccionados deben ser del mismo modelo de GPU para poder ejecutarse en un mismo host."
+      }
+    },
+    "convert-template": {
+      "errors": {
+        "generic": "No se ha podido convertir la plantilla en escritorio. Inténtalo de nuevo.",
+        "internal_server": "Se ha producido un error interno del servidor. Inténtalo de nuevo más tarde.",
+        "not_found": "No se ha encontrado la plantilla.",
+        "precondition_required": "Esta plantilla tiene derivados (escritorios, plantillas o despliegues creados a partir de ella). Elimínalos antes de convertirla en escritorio.",
+        "storage_has_recycled_children": "Hay elementos creados a partir de esta plantilla que aún están en la papelera. Elimínalos definitivamente antes de convertirla.",
+        "storage_has_children": "El disco de esta plantilla aún tiene discos dependientes. Elimínalos antes de convertirla en escritorio.",
+        "duplicate": "Esta plantilla es un duplicado de otra plantilla y no se puede convertir en escritorio.",
+        "new_desktop_name_exists": "Ya existe un escritorio con este nombre. Elige un nombre distinto.",
+        "no_storage_pool_available": "Los recursos del sistema no están disponibles ahora mismo. Inténtalo de nuevo más tarde."
       }
     },
     "new-media": {

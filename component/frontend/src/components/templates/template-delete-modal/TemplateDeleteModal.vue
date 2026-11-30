@@ -5,7 +5,7 @@ import { useRouter } from 'vue-router'
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
 
-import { cn, copyToClipboard, formatHoursToHumanReadable } from '@/lib/utils'
+import { cn, formatHoursToHumanReadable } from '@/lib/utils'
 import { toast, type ToastOptions } from '@/components/ui/toast'
 
 import {
@@ -17,22 +17,13 @@ import {
 } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
-import { AvatarLabel } from '@/components/avatar-label'
 import { Button } from '@/components/ui/button'
-import {
-  ContextMenu,
-  ContextMenuTrigger,
-  ContextMenuContent,
-  ContextMenuItem
-} from '@/components/ui/context-menu'
-import { DataTable } from '@/components/data-table'
 import { FeaturedIconOutline } from '@/components/icon/featured-outline'
 import { Icon } from '@/components/icon'
 import { Modal } from '@/components/modal'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { TruncatedText } from '@/components/truncated-text'
+import TemplateDependenciesTable from '../TemplateDependenciesTable.vue'
 
 const { t, locale } = useI18n()
 const router = useRouter()
@@ -232,88 +223,7 @@ const {
             </Alert>
           </div>
 
-          <DataTable
-            :headers="[
-              {
-                name: t(
-                  'components.templates.delete-confirmation-modal.fields.dependency.datatable.headers.kind'
-                ),
-                key: 'kind',
-                width: 'max-content',
-                sortable: true
-              },
-              {
-                name: t(
-                  'components.templates.delete-confirmation-modal.fields.dependency.datatable.headers.name'
-                ),
-                key: 'name',
-                headerClass: 'w-full',
-                sortable: true
-              },
-              {
-                name: t(
-                  'components.templates.delete-confirmation-modal.fields.dependency.datatable.headers.user'
-                ),
-                key: 'user',
-                width: 'minmax(var(--spacing-48), var(--spacing-80))',
-                sortable: true
-              }
-            ]"
-            :rows="treeDependencies"
-            :page-size="treeDependencies.length"
-            class="mt-4"
-            :loading="false"
-            :is-clickable="false"
-          >
-            <template #cell-kind="{ row }">
-              <div class="w-full h-full flex items-center justify-start gap-4 p-2">
-                <ContextMenu>
-                  <ContextMenuTrigger>
-                    <Icon v-if="!row.kind" name="asterisk-02" />
-                    <Icon v-else-if="row.kind === 'desktop'" name="monitor-02" />
-                    <Icon v-else-if="row.kind === 'template'" name="colors" />
-                    <Icon v-else-if="row.kind === 'deployment'" name="layout-alt-04" />
-                  </ContextMenuTrigger>
-                  <ContextMenuContent class="bg-white border border-gray-warm-300 rounded-lg">
-                    <ContextMenuItem @click="copyToClipboard(row.id)">{{
-                      t('components.templates.delete-confirmation-modal.debug-options.copy-id')
-                    }}</ContextMenuItem>
-                  </ContextMenuContent>
-                </ContextMenu>
-
-                <p v-if="row.kind" class="text-sm font-medium text-gray-warm-900">
-                  {{ t(`domains.${row.kind}s`, 1) }}
-                </p>
-                <p v-else class="text-sm font-medium text-gray-warm-900 font-mono">*****</p>
-              </div>
-            </template>
-
-            <template #cell-name="{ row }">
-              <TruncatedText
-                v-if="row.name"
-                :title="row.name"
-                class="text-sm font-semibold text-gray-warm-900"
-              />
-              <p v-else class="text-sm font-semibold text-gray-warm-900 truncate font-mono">
-                *****
-              </p>
-            </template>
-
-            <template #cell-user="{ row }">
-              <div class="flex items-center gap-2 text-gray-warm-900">
-                <template v-if="row.user">
-                  <!-- TODO: send the user photo via api -->
-                  <AvatarLabel :src="row.user" :name="row.user" />
-                </template>
-                <template v-else>
-                  <Avatar>
-                    <AvatarFallback><Icon name="user-03" /></AvatarFallback>
-                  </Avatar>
-                  <span class="text-sm font-medium text-gray-warm-900 font-mono">*****</span>
-                </template>
-              </div>
-            </template>
-          </DataTable>
+          <TemplateDependenciesTable :items="treeDependencies" />
         </template>
       </template>
     </div>

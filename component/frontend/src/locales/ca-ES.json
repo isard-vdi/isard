@@ -2351,13 +2351,6 @@
               "title": "Avís de dependència",
               "description": "Els escriptoris, plantilles i desplegaments següents depenen d'aquesta plantilla i s'esborraran juntament amb els seus discos.",
               "pending": "Alguns escriptoris, plantilles o desplegaments que depenen d'aquesta plantilla no són teus. Contacta amb un administrador per esborrar aquesta plantilla."
-            },
-            "datatable": {
-              "headers": {
-                "kind": "Tipus",
-                "name": "Nom",
-                "user": "Usuari"
-              }
             }
           },
           "cross-category": {
@@ -2381,9 +2374,6 @@
             "description": "S'han eliminat definitivament {count} elements."
           },
           "open-recycle-bin": "Obre la paperera"
-        },
-        "debug-options": {
-          "copy-id": "Copia l'ID"
         }
       },
       "convert-to-desktop-modal": {
@@ -2423,6 +2413,15 @@
         "debug-options": {
           "copy-id": "Copia l'ID de la plantilla"
         }
+      },
+      "dependencies-table": {
+        "headers": {
+          "kind": "Tipus",
+          "name": "Nom",
+          "user": "Usuari"
+        },
+        "copy-id": "Copia l'ID",
+        "redacted": "i {count} element més que no és teu | i {count} elements més que no són teus"
       }
     },
     "domain": {
@@ -3577,6 +3576,19 @@
         "vgpu_profile_not_found": "Un o més perfils de vGPU seleccionats ja no existeixen.",
         "vgpu_profiles_different_hypervisors": "Els perfils de GPU seleccionats no estan tots disponibles en un mateix host. Trieu una altra combinació.",
         "vgpu_profiles_different_models": "Tots els perfils de GPU seleccionats han de ser del mateix model de GPU per poder executar-se en un mateix host."
+      }
+    },
+    "convert-template": {
+      "errors": {
+        "generic": "No s'ha pogut convertir la plantilla en escriptori. Torna-ho a provar.",
+        "internal_server": "S'ha produït un error intern del servidor. Torna-ho a provar més tard.",
+        "not_found": "No s'ha trobat la plantilla.",
+        "precondition_required": "Aquesta plantilla té derivats (escriptoris, plantilles o desplegaments creats a partir d'ella). Esborra'ls abans de convertir-la en escriptori.",
+        "storage_has_recycled_children": "Hi ha elements creats a partir d'aquesta plantilla que encara són a la paperera. Esborra'ls definitivament abans de convertir-la.",
+        "storage_has_children": "El disc d'aquesta plantilla encara té discos dependents. Elimina'ls abans de convertir-la en escriptori.",
+        "duplicate": "Aquesta plantilla és un duplicat d'una altra plantilla i no es pot convertir en escriptori.",
+        "new_desktop_name_exists": "Ja existeix un escriptori amb aquest nom. Tria un nom diferent.",
+        "no_storage_pool_available": "Els recursos del sistema no estan disponibles ara mateix. Torna-ho a provar més tard."
       }
     },
     "new-media": {

@@ -1458,13 +1458,6 @@
               "title": "Mendekotasun-abisua",
               "description": "Hurrengo mahaigainak, txantiloiak eta hedapenak txantiloi honen mendean daude eta diskoak batera ezabatuko dira.",
               "pending": "Txantiloi honen mende dauden mahaigain, txantiloi edo hedapen batzuk ez dira zureak. Jarri harremanetan administratzaile batekin txantiloi hau ezabatzeko."
-            },
-            "datatable": {
-              "headers": {
-                "kind": "Mota",
-                "name": "Izena",
-                "user": "Erabiltzailea"
-              }
             }
           },
           "summary": {
@@ -1478,9 +1471,6 @@
         },
         "cancel": "Utzi",
         "confirm": "Ezabatu txantiloia",
-        "debug-options": {
-          "copy-id": "Kopiatu IDa"
-        },
         "subtitle": "Beste mahaigain, txantiloi edo hedapenik ez dago txantiloi honen mende.",
         "recycle-bin": {
           "temporary": "Ezabatutako elementuak zakarrontzira eramaten dira eta {time} igarota behin betiko ezabatzen dira. Txantiloiak ezabatzean beti zakarrontzitik pasatzen dira, eta hemendik ezin dira behin betiko ezabatu.",
@@ -1540,6 +1530,15 @@
       "no-desktops-modal": {
         "cancel": "Ezeztatu",
         "new-desktop": "Mahaigain berria"
+      },
+      "dependencies-table": {
+        "headers": {
+          "kind": "Mota",
+          "name": "Izena",
+          "user": "Erabiltzailea"
+        },
+        "copy-id": "Kopiatu IDa",
+        "redacted": "eta zureak ez diren {count} elementu gehiago | eta zureak ez diren {count} elementu gehiago"
       }
     },
     "domain": {
@@ -3638,6 +3637,19 @@
         "too_many_vgpu_profiles": "vGPU profilen gehienezko kopurua gainditu da.",
         "duplicate_vgpu_profiles": "Ezin da vGPU profil bera behin baino gehiagotan hautatu.",
         "vgpu_profile_not_found": "Hautatutako vGPU profil bat edo gehiago ez dira jada existitzen."
+      }
+    },
+    "convert-template": {
+      "errors": {
+        "generic": "Ezin izan da txantiloia mahaigain bihurtu. Saiatu berriro.",
+        "internal_server": "Zerbitzariaren barne errore bat gertatu da. Saiatu berriro geroago.",
+        "not_found": "Ez da txantiloia aurkitu.",
+        "precondition_required": "Txantiloi honek deribatuak ditu (harekin sortutako mahaigainak, txantiloiak edo hedapenak). Ezabatu itzazu mahaigain bihurtu aurretik.",
+        "storage_has_recycled_children": "Txantiloi honekin sortutako elementu batzuk oraindik zakarrontzian daude. Ezabatu itzazu behin betiko bihurtu aurretik.",
+        "storage_has_children": "Txantiloi honen diskoak mendeko diskoak ditu oraindik. Kendu itzazu mahaigain bihurtu aurretik.",
+        "duplicate": "Txantiloi hau beste txantiloi baten bikoizketa da eta ezin da mahaigain bihurtu.",
+        "new_desktop_name_exists": "Izen hori duen mahaigain bat badago jada. Aukeratu beste izen bat.",
+        "no_storage_pool_available": "Sistemaren baliabideak ez daude erabilgarri orain. Saiatu berriro geroago."
       }
     },
     "bastion-domains": {
