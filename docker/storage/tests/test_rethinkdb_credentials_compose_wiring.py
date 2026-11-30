@@ -33,6 +33,8 @@ SERVICE_KEYS = sorted(
     | {f"RETHINKDB_{prefix}_PASSWORD" for prefix, _ in GO.values()}
     | {"RETHINKDB_STATS_PASSWORD"}
 )
+# The read-only account for people: the database provisions it and no container connects with it
+CONSULTA = "RETHINKDB_CONSULTA_PASSWORD"
 
 
 def _text(part):
@@ -87,7 +89,7 @@ def test_the_database_gets_the_admin_and_every_service_password():
     text = _text("db.yml")
 
     assert _value(text, "RETHINKDB_ADMIN_PASSWORD") == "${RETHINKDB_ADMIN_PASSWORD:-}"
-    for key in SERVICE_KEYS:
+    for key in SERVICE_KEYS + [CONSULTA]:
         assert _value(text, key) == f"${{{key}:-}}", key
     assert _value(text, "USAGE") == "${USAGE:-production}"
 
@@ -98,6 +100,12 @@ def test_only_the_database_knows_the_admin_password():
         for p in PARTS.glob("*.yml")
         if "RETHINKDB_ADMIN_PASSWORD" in _text(p.name)
     ]
+
+    assert holders == ["db.yml"]
+
+
+def test_only_the_database_knows_the_consulta_password():
+    holders = sorted(p.name for p in PARTS.glob("*.yml") if CONSULTA in _text(p.name))
 
     assert holders == ["db.yml"]
 

@@ -39,8 +39,12 @@ SERVICES = (
     "BACKUP",
     "STATS",
 )
-RETHINKDB = ("RETHINKDB_ADMIN_PASSWORD",) + tuple(
-    f"RETHINKDB_{service}_PASSWORD" for service in SERVICES
+# isard_consulta: the read-only account for people, not for any service
+CONSULTA = "RETHINKDB_CONSULTA_PASSWORD"
+RETHINKDB = (
+    ("RETHINKDB_ADMIN_PASSWORD",)
+    + tuple(f"RETHINKDB_{service}_PASSWORD" for service in SERVICES)
+    + (CONSULTA,)
 )
 WEB = "network db db-stats engine apiv4 webapp scheduler socketio changefeed change-handler vpn authentication bastion infrastructure stats"
 HYPERVISOR = "network video hypervisor websockify squid squid-hypervisor stats storage backupninja"
@@ -108,6 +112,19 @@ def test_the_main_node_generates_every_rethinkdb_password_in_hex_once(tmp_path):
     assert (tmp_path / "isardvdi.cfg").read_text(encoding="utf-8") == first
     for name in RETHINKDB:
         assert re.search(rf"^{name}=[0-9a-f]{{64}}$", first, re.M), name
+
+
+def test_the_main_node_generates_the_consulta_password_like_the_others(tmp_path):
+    (tmp_path / "isardvdi.cfg").write_text("FLAVOUR=web\n", encoding="utf-8")
+    generate = f'flavour_parts(){{ echo "{WEB}"; }}\ngenerate_secrets isardvdi.cfg\n'
+
+    done = _run(tmp_path, generate)
+
+    assert done.returncode == 0, done.stderr
+    cfg = (tmp_path / "isardvdi.cfg").read_text(encoding="utf-8")
+    assert re.search(rf"^{CONSULTA}=[0-9a-f]{{64}}$", cfg, re.M), cfg
+    generated = re.findall(r"^(RETHINKDB_\w+_PASSWORD)=", cfg, re.M)
+    assert len(generated) == len(set(generated)) == 16
 
 
 def test_a_new_rethinkdb_password_is_copied_only_where_build_sh_asks_for_it(tmp_path):

@@ -19,6 +19,10 @@ RETHINKDB_ADDRESS = os.environ.get("ISARD_TEST_RETHINKDB", "")
 HOST, _, PORT = RETHINKDB_ADDRESS.partition(":")
 PROVISION = Path(__file__).resolve().parents[3] / "docker" / "db" / "provision.py"
 ADMIN_PASSWORD = "admin-password-for-the-test"
+# The read-only account for people (Development querying a production), not for a service
+CONSULTA = "isard_consulta"
+CONSULTA_VARIABLE = "RETHINKDB_CONSULTA_PASSWORD"
+CONSULTA_PASSWORD = "isard_consulta-password"
 
 pytestmark = pytest.mark.skipif(
     not RETHINKDB_ADDRESS,
@@ -44,6 +48,7 @@ def server(provision, monkeypatch):
     }
     for variable, password in passwords.items():
         monkeypatch.setenv(variable, password)
+    monkeypatch.setenv(CONSULTA_VARIABLE, CONSULTA_PASSWORD)
     open_conn = r.connect(host=HOST, port=int(PORT or 28015))
     r.db("rethinkdb").table("users").get("admin").update(
         {"password": ADMIN_PASSWORD}
@@ -245,3 +250,108 @@ def test_the_backup_user_dumps_every_row_the_admin_dumps(server, tmp_path):
 
     assert as_backup == as_admin == {"users": 3, "domains": 3, "config": 3}
     assert " 9 rows exported" in output
+
+
+def _as_consulta(server):
+    """Connect as isard_consulta, after checking the provisioner created it."""
+    assert (
+        r.db("rethinkdb").table("users").get(CONSULTA).run(server["conn"]) is not None
+    ), f"provision.py does not create {CONSULTA}"
+    return _connect(CONSULTA, CONSULTA_PASSWORD), r.db(server["database"])
+
+
+def test_consulta_reads_every_table_of_the_database(server):
+    conn, db = _as_consulta(server)
+    tables = db.table_list().run(server["conn"])
+
+    assert sorted(tables) == ["config", "domains", "users"]
+    for table in tables:
+        assert db.table(table).count().run(conn) == 3, table
+
+
+def test_consulta_holds_read_on_the_database_and_nothing_else(server):
+    _as_consulta(server)
+
+    granted = list(
+        r.db("rethinkdb")
+        .table("permissions")
+        .filter({"user": CONSULTA})
+        .run(server["conn"])
+    )
+
+    assert len(granted) == 1, granted
+    assert granted[0]["database"] == server["database"]
+    assert "table" not in granted[0]
+    assert granted[0]["permissions"] == {"read": True}
+
+
+def test_consulta_cannot_write(server):
+    conn, db = _as_consulta(server)
+
+    with pytest.raises(ReqlPermissionError, match="write"):
+        db.table("domains").insert({"id": "by-consulta"}).run(conn)
+    with pytest.raises(ReqlPermissionError, match="write"):
+        db.table("domains").get("domains-0").update({"n": 99}).run(conn)
+    with pytest.raises(ReqlPermissionError, match="write"):
+        db.table("users").get("users-0").delete().run(conn)
+    assert db.table("domains").get("domains-0")["n"].run(server["conn"]) == 0
+    assert db.table("users").count().run(server["conn"]) == 3
+
+
+def test_consulta_cannot_change_the_schema(server):
+    conn, db = _as_consulta(server)
+
+    with pytest.raises(ReqlPermissionError, match="config"):
+        db.table_create("by_consulta").run(conn)
+    with pytest.raises(ReqlPermissionError, match="config"):
+        db.table_drop("users").run(conn)
+    with pytest.raises(ReqlPermissionError, match="config"):
+        db.table("domains").index_create("by_consulta").run(conn)
+    assert "by_consulta" not in db.table_list().run(server["conn"])
+    assert "by_consulta" not in db.table("domains").index_list().run(server["conn"])
+
+
+@pytest.mark.parametrize("table", ["users", "permissions", "server_status"])
+def test_consulta_reads_no_system_table(server, table):
+    conn, _ = _as_consulta(server)
+
+    with pytest.raises(ReqlPermissionError, match="read"):
+        r.db("rethinkdb").table(table).count().run(conn)
+
+
+def test_consulta_cannot_reach_out_with_http(server):
+    conn, _ = _as_consulta(server)
+
+    # Refused for the missing global connect permission, before any network
+    with pytest.raises(ReqlPermissionError, match="connect"):
+        r.http("https://example.com").run(conn)
+
+
+def test_consulta_does_not_connect_without_its_password(server):
+    _as_consulta(server)[0].close()
+
+    with pytest.raises(ReqlAuthError):
+        _connect(CONSULTA, "")
+    with pytest.raises(ReqlAuthError):
+        _connect(CONSULTA, "not-its-password")
+
+
+def test_consulta_cannot_grant_itself_more(server):
+    conn, db = _as_consulta(server)
+    permissions = r.db("rethinkdb").table("permissions").filter({"user": CONSULTA})
+    before = list(permissions.run(server["conn"]))
+
+    with pytest.raises(ReqlPermissionError):
+        db.grant(CONSULTA, {"read": True, "write": True, "config": True}).run(conn)
+    with pytest.raises(ReqlPermissionError):
+        r.grant(CONSULTA, {"read": True, "connect": True}).run(conn)
+    assert list(permissions.run(server["conn"])) == before
+
+
+def test_provisioning_again_keeps_consulta_and_its_password(server):
+    _as_consulta(server)[0].close()
+
+    server["provision"]["provision"](server["conn"], database=server["database"])
+
+    conn, db = _as_consulta(server)
+    assert db.table("users").count().run(conn) == 3

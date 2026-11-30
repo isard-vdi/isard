@@ -36,6 +36,8 @@ USERS = {
         {"server_status": READ, "table_config": READ},
     ),
     "isard_stats": ("RETHINKDB_STATS_PASSWORD", {}, {"stats": READ, "jobs": READ}),
+    # for people: read on the application database, no global connect (so no r.http)
+    "isard_consulta": ("RETHINKDB_CONSULTA_PASSWORD", READ, {}),
 }
 
 
@@ -82,4 +84,4 @@ def provision(conn, users=USERS, database=DB):
 
 if __name__ == "__main__":
     provision(connect())
-    print(f"RethinkDB: {len(USERS)} service users provisioned")
+    print(f"RethinkDB: {len(USERS)} users provisioned")

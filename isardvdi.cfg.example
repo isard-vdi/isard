@@ -592,6 +592,11 @@ HAPROXY_LOGGING=.
 #RETHINKDB_STORAGE_PASSWORD=
 #RETHINKDB_BACKUP_PASSWORD=
 #RETHINKDB_STATS_PASSWORD=
+## isard_consulta is for people, not for a service: Development uses it to read
+## the database of an installation without being able to change anything. It
+## holds read on the isard database and nothing else. Only isard-db knows this
+## password, and it is never given to a container.
+#RETHINKDB_CONSULTA_PASSWORD=
 
 # ------ apiv4 thread / pool sizing ------------------------------------------
 ## apiv4 fans out concurrent rdb queries via asyncio.to_thread; the executor
