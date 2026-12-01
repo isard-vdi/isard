@@ -1296,10 +1296,17 @@ class Storage(RethinkCustomBase):
         :type release_maintenance: bool
         :param update_parent: Also set ``parent`` from the backing the check reads
         :type update_parent: bool
-        :return: Task ID
+        :param blocking: ``False`` is a refresh nobody waits for: a disk that
+            already has a pending task is left alone and ``None`` is returned
+        :type blocking: bool
+        :return: Task ID, or ``None`` when a non-blocking refresh found the disk busy
         :rtype: str
         """
         self._refuse_if_recycled()
+        if not blocking:
+            pending = current_task_id(Task._redis, self.id)
+            if pending and Task.exists(pending) and Task(pending).pending:
+                return None
         update = {"queue": "core", "task": "storage_update"}
         if not release_maintenance:
             update["job_kwargs"] = {"kwargs": {"observer": True}}
