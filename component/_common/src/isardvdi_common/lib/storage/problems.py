@@ -81,6 +81,7 @@ PENDING_PROBLEMS = {
     "rebase_backing": Problem("storage_rebase_backing", None, True),
     "review_coherence": Problem("storage_review_coherence", None, False),
     "review_dependents": Problem("storage_review_dependents", None, False),
+    "find": Problem("storage_missing", None, False),
 }
 
 

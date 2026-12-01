@@ -206,6 +206,10 @@ PENDING_ACTIONS = {
         "flagged_by": ("the integrity on-disk dependents scan",),
         "cleared_by": "an admin decision",
     },
+    "find": {
+        "flagged_by": ("a storage refresh that did not find the file",),
+        "cleared_by": "find",
+    },
 }
 
 
@@ -917,9 +921,12 @@ class Storage(RethinkCustomBase):
         the row is ``damaged`` and the reading is not a deletion (only a check
         verdict, :meth:`write_check`, or a repair clears damage), when an
         ``observer`` reads a row some chain holds in ``maintenance``, or when
-        the row was deleted after the reading started (``read_at``).
+        the row was deleted after the reading started (``read_at``). An
+        ``observer`` never writes ``deleted``: its status is dropped.
         Returns the row's status afterwards, or None when there is no row."""
         data = {k: v for k, v in reading.items() if k != "id"}
+        if observer and data.get("status") == "deleted":
+            del data["status"]
         if "qemu-img-info" in data:
             # stamp when this size was read, so the sparsify-growth rule can tell a
             # recent baseline from one too old to read a delta against
