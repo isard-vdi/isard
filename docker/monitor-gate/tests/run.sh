@@ -24,6 +24,7 @@ EOF
 export MONITOR_WRITE_USER=isard-writer MONITOR_WRITE_PASSWORD=writer-pass
 export MONITOR_READ_USER=isard-reader MONITOR_READ_PASSWORD=reader-pass
 export MONITOR_BACKUP_USER=isard-backup MONITOR_BACKUP_PASSWORD=backup-pass
+export MONITOR_CONSULTA_USER=isard-consulta MONITOR_CONSULTA_PASSWORD=consulta-pass
 export GATE_VICTORIAMETRICS_ADDR=127.0.0.1:18428 GATE_LOKI_ADDR=127.0.0.1:13100
 
 haproxy -D -p "$work/backends.pid" -f "$work/backends.cfg" || exit 1
@@ -59,6 +60,8 @@ expect() {
 		writer) credential="isard-writer:writer-pass" ;;
 		reader) credential="isard-reader:reader-pass" ;;
 		backup) credential="isard-backup:backup-pass" ;;
+		consulta) credential="isard-consulta:consulta-pass" ;;
+		wrong-consulta) credential="isard-consulta:reader-pass" ;;
 		wrong) credential="isard-reader:writer-pass" ;;
 		stranger) credential="stranger:reader-pass" ;;
 		*) credential="" ;;
@@ -110,7 +113,44 @@ expect 403 - GET /snapshot/delete_all backup
 expect 403 - GET /api/v1/query backup
 expect 403 - POST /api/v1/write backup
 
+# A person through a tunnel: what the reader reads, plus the VictoriaMetrics web UI, and nothing else
+for path in query query_range query_exemplars series labels metadata rules alerts format_query parse_query \
+	label/__name__/values status/buildinfo; do
+	expect 200 victoriametrics GET "/api/v1/$path?query=up" consulta
+done
+expect 200 victoriametrics POST /api/v1/query consulta
+for path in query query_range labels series tail patterns detected_fields detected_labels drilldown-limits \
+	format_query rules label/job/values detected_field/level/values index/stats index/volume index/volume_range; do
+	expect 200 loki GET "/loki/api/v1/$path" consulta
+done
+for path in /vmui /vmui/ /vmui/index.html /vmui/favicon.svg /vmui/manifest.json \
+	/vmui/static/js/main.4f1c2b3a.js /vmui/static/css/main.9e8d7c6b.css; do
+	expect 200 victoriametrics GET "$path" consulta
+done
+expect 403 - POST /vmui/ consulta
+expect 403 - GET /vmuiX consulta
+expect 403 - GET /vmui-admin consulta
+expect 403 - POST /api/v1/write consulta
+expect 403 - POST /loki/api/v1/push consulta
+expect 403 - GET /api/v1/write consulta
+expect 403 - GET /loki/api/v1/push consulta
+expect 403 - POST /snapshot/create consulta
+expect 403 - GET /snapshot/create consulta
+expect 403 - GET "/snapshot/delete?snapshot=20261126153935-18EBA22141EF6CF2" consulta
+expect 403 - GET /snapshot/list consulta
+expect 403 - POST /flush consulta
+expect 403 - GET /flush consulta
+expect 403 - DELETE /api/v1/query consulta
+expect 403 - GET /api/v1/queryX consulta
+
+# The UI is for people: the reader, the writer and the backup user never get it
 for user in writer reader backup; do
+	for path in /vmui /vmui/ /vmui/index.html /vmui/static/js/main.4f1c2b3a.js; do
+		expect 403 - GET "$path" "$user"
+	done
+done
+
+for user in writer reader backup consulta; do
 	while read -r method path; do
 		expect 403 - "$method" "$path" "$user"
 	done <<'EOF'
@@ -131,7 +171,8 @@ POST /api/v1/import
 POST /influx/write
 GET /api/v1/export?match[]=up
 GET /federate?match[]=up
-GET /vmui/
+POST /-/reload
+GET /-/reload
 GET /prometheus/api/v1/query?query=up
 POST /otlp/v1/logs
 POST /api/prom/push
@@ -143,26 +184,36 @@ expect 401 - GET /loki/api/v1/labels
 expect 401 - POST /api/v1/write
 expect 401 - GET /api/v1/query wrong
 expect 401 - GET /api/v1/query stranger
+expect 401 - GET /api/v1/query wrong-consulta
+expect 401 - GET /vmui/ wrong-consulta
+expect 401 - GET /vmui/
 
 expect 400 - GET //api/v1/admin/tsdb/delete_series reader
 expect 400 - GET /api/v1/query/../admin/tsdb/delete_series reader
 expect 400 - GET /api/v1/query%2F..%2Fadmin%2Ftsdb%2Fdelete_series reader
 expect 400 - GET /loki/api/v1/./delete reader
+expect 400 - GET /vmui/../api/v1/admin/tsdb/delete_series consulta
+expect 400 - GET /vmui//api/v1/write consulta
+expect 400 - GET /vmui/%2e%2e/flush consulta
 
 PORT=9090
 expect 200 - GET /metrics
 
-for missing in empty unset; do
-	if [ "$missing" = empty ]; then
-		MONITOR_WRITE_PASSWORD="" haproxy -c -f "$gate_cfg" > "$work/check.log" 2>&1
-	else
-		env -u MONITOR_READ_PASSWORD haproxy -c -f "$gate_cfg" > "$work/check.log" 2>&1
-	fi
-	if [ $? -eq 0 ]; then
-		echo "FAIL the gate accepts a configuration with an $missing password"
+for missing in empty unset consulta-empty consulta-unset; do
+	case "$missing" in
+		empty) MONITOR_WRITE_PASSWORD="" haproxy -c -f "$gate_cfg" > "$work/check.log" 2>&1 ;;
+		unset) env -u MONITOR_READ_PASSWORD haproxy -c -f "$gate_cfg" > "$work/check.log" 2>&1 ;;
+		consulta-empty) MONITOR_CONSULTA_PASSWORD="" haproxy -c -f "$gate_cfg" > "$work/check.log" 2>&1 ;;
+		consulta-unset) env -u MONITOR_CONSULTA_PASSWORD haproxy -c -f "$gate_cfg" > "$work/check.log" 2>&1 ;;
+	esac
+	refused=$?
+	label="$missing"
+	case "$missing" in consulta-*) label="${missing#consulta-} consulta" ;; esac
+	if [ "$refused" -eq 0 ]; then
+		echo "FAIL the gate accepts a configuration with an $label password"
 		failures=$((failures + 1))
 	else
-		echo "ok   the gate refuses to start with an $missing password"
+		echo "ok   the gate refuses to start with an $label password"
 	fi
 done
 

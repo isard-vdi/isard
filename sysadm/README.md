@@ -217,6 +217,22 @@ their container IPs still answer, which is how this script imports. Neither is r
 the HTTPS portal: `/victoriametrics`, `/prometheus` and `/loki` answer 404, and people read the
 data through Grafana.
 
+### The consulta user (for people)
+
+`isard-consulta` (name in `MONITOR_CONSULTA_USER`, password in `MONITOR_CONSULTA_PASSWORD`) lets Development
+read the metrics and logs of an installation without the Grafana credential. Reach the published ports `9090`
+(VictoriaMetrics) and `3100` (Loki) through an SSH tunnel to the monitor host, never from outside the
+infrastructure network.
+
+- **It can**: everything `isard-reader` can query, Loki live tail included, plus the VictoriaMetrics web UI
+  (`GET /vmui` and the static files under it).
+- **It cannot**: write or push, snapshot or flush, delete, or reach any other admin path (`/api/v1/admin/...`,
+  `/-/reload`, `/config`...): all answer 403. `isard-reader` does not get `/vmui`.
+- **Where the password comes from**: `build.sh` generates it (64 hex) on the node that runs apiv4 and writes it
+  to `isardvdi.cfg`; only the monitor gate container receives it. Read it from that cfg on the monitor node.
+- **Never give a person** the `MONITOR_READ_PASSWORD` (Grafana and isard-stats-go use it) or the
+  `MONITOR_WRITE_PASSWORD` (every node's Alloy uses it): hand over the consulta one only.
+
 > **Non-standard monitor layouts (e.g. a hand-built VictoriaMetrics using a `vmdata` volume
 > and publishing on a custom port as a remote-write gateway) do NOT match the standard
 > `/opt/isard/stats/victoriametrics` bind layout and need a site-specific reconciliation plan

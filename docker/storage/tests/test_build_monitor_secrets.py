@@ -24,7 +24,14 @@ FUNCTIONS = (
 )
 VARIABLES = ("SECRET_NAMES", "PLAIN_SECRET_NAMES")
 
-MONITOR = ("MONITOR_WRITE_PASSWORD", "MONITOR_READ_PASSWORD", "MONITOR_BACKUP_PASSWORD")
+MONITOR = (
+    "MONITOR_WRITE_PASSWORD",
+    "MONITOR_READ_PASSWORD",
+    "MONITOR_BACKUP_PASSWORD",
+    "MONITOR_CONSULTA_PASSWORD",
+)
+# Only the gate takes it: people log in with it through a tunnel, no service does
+CONSULTA = "MONITOR_CONSULTA_PASSWORD"
 WEB = "network db db-stats redis apiv4 stats storage"
 MONITOR_NODE = "network stats monitor monitor-proxy"
 HYPERVISOR = "network video hypervisor websockify squid squid-hypervisor stats storage"
@@ -165,7 +172,7 @@ def test_a_web_node_without_the_monitor_needs_write_and_read(tmp_path):
     assert _missing(done) == {"MONITOR_WRITE_PASSWORD", "MONITOR_READ_PASSWORD"}
 
 
-def test_the_monitor_node_needs_all_three(tmp_path):
+def test_the_monitor_node_needs_all_four(tmp_path):
     done = _require(tmp_path, "monitor", MONITOR_NODE)
 
     assert done.returncode == 1
@@ -183,14 +190,47 @@ def test_backupninja_needs_the_backup_password_only_for_stats(tmp_path, enabled,
     )
 
     assert ("MONITOR_BACKUP_PASSWORD" in _missing(done)) is asked
+    assert CONSULTA not in _missing(done)
+
+
+def test_the_monitor_node_is_asked_for_the_consulta_password(tmp_path):
+    env = {name: "0a1b" for name in MONITOR if name != CONSULTA}
+    done = _require(tmp_path, "monitor", MONITOR_NODE, **env)
+
+    assert done.returncode == 1
+    assert _missing(done) == {CONSULTA}
+
+
+def test_the_monitor_node_with_the_consulta_password_builds(tmp_path):
+    env = {name: "0a1b" for name in MONITOR}
+
+    done = _require(tmp_path, "monitor", MONITOR_NODE, **env)
+
+    assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.parametrize("value", ["", "own-consulta"])
+def test_the_consulta_password_is_never_asked_where_no_gate_runs(tmp_path, value):
+    env = {CONSULTA: value} if value else {}
+    for flavour, parts, extra in (
+        ("hypervisor", HYPERVISOR, {"REDIS_WORKERS": "0"}),
+        ("web", WEB, {}),
+        ("backupninja", "network backupninja", {"BACKUP_STATS_ENABLED": "true"}),
+    ):
+        done = _require(tmp_path, flavour, parts, **extra, **env)
+
+        assert CONSULTA not in done.stderr, flavour
 
 
 @pytest.mark.parametrize("value", ['with"quote', "with space", "with$dollar", "a/b"])
-def test_a_monitor_password_with_an_odd_character_stops_the_build(tmp_path, value):
-    done = _run(tmp_path, "check_secret_charset\n", MONITOR_READ_PASSWORD=value)
+@pytest.mark.parametrize("name", ["MONITOR_READ_PASSWORD", CONSULTA])
+def test_a_monitor_password_with_an_odd_character_stops_the_build(
+    tmp_path, name, value
+):
+    done = _run(tmp_path, "check_secret_charset\n", **{name: value})
 
     assert done.returncode == 1
-    assert "MONITOR_READ_PASSWORD" in done.stderr
+    assert name in done.stderr
     assert value not in done.stderr
 
 

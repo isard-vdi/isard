@@ -978,13 +978,16 @@ WG_GUESTS_RESERVED_HOSTS=20
 ##   isard-writer  pushes metrics and logs (Alloy, on every node)
 ##   isard-reader  queries them (Grafana, and isard-stats-go on web nodes)
 ##   isard-backup  snapshots VictoriaMetrics and flushes Loki (backupninja)
+##   isard-consulta  for people only: queries both and opens the VictoriaMetrics
+##                 web UI (/vmui), through an SSH tunnel to ports 9090 and 3100.
+##                 Never hand a person the reader or the writer password.
 ## Nobody can delete series or logs through the gate.
 ## Left empty or commented, build.sh generates each one (64 hex characters)
 ## on the node that runs apiv4 and writes it here, as with REDIS_PASSWORD.
 ## Every other node needs the same values in its own cfg, and its build stops
 ## until it has the ones it uses:
 ##   - every node with stats (hypervisor, storage, video...): the write one
-##   - the monitor node: all three
+##   - the monitor node: all four
 ##   - a web node apart from the monitor: the write and read ones
 ##   - backupninja with BACKUP_STATS_ENABLED=true: the backup one
 ## Only letters, digits and . _ ~ - are allowed: they go unquoted into URLs
@@ -993,6 +996,9 @@ WG_GUESTS_RESERVED_HOSTS=20
 #MONITOR_WRITE_PASSWORD=
 #MONITOR_READ_PASSWORD=
 #MONITOR_BACKUP_PASSWORD=
+#MONITOR_CONSULTA_PASSWORD=
+## The consulta user name; only the monitor gate reads it.
+#MONITOR_CONSULTA_USER=isard-consulta
 
 # ------ Host journal -----------------------------------------------------
 #

@@ -21,6 +21,8 @@ CLIENTS = {
     "isard-grafana-alloy": "WRITE",
     "isard-backupninja": "BACKUP",
 }
+# The gate's users; CONSULTA is for people through a tunnel, so no client logs in with it
+ROLES = ("WRITE", "READ", "BACKUP", "CONSULTA")
 
 
 def _services(part):
@@ -123,13 +125,33 @@ def test_the_gate_battery_runs_in_ci_under_the_same_image():
 def test_the_gate_gets_every_credential():
     block = _services("monitor.yml")[GATE]
 
-    for role in ("WRITE", "READ", "BACKUP"):
+    for role in ROLES:
         assert re.search(rf"^\s+MONITOR_{role}_USER:", block, re.M), role
         assert re.search(
             rf"^\s+MONITOR_{role}_PASSWORD:\s*\"\$\{{MONITOR_{role}_PASSWORD",
             block,
             re.M,
         ), role
+
+
+def test_the_consulta_user_defaults_to_isard_consulta():
+    block = _services("monitor.yml")[GATE]
+
+    assert re.search(
+        r'^\s+MONITOR_CONSULTA_USER:\s*"?\$\{MONITOR_CONSULTA_USER:-isard-consulta\}"?\s*$',
+        block,
+        re.M,
+    )
+
+
+def test_only_the_gate_gets_the_consulta_password():
+    given = sorted(
+        (part, name)
+        for part, name, block in _all_services()
+        if "MONITOR_CONSULTA_PASSWORD" in block
+    )
+
+    assert given == [("monitor.yml", GATE)]
 
 
 def test_every_client_given_an_address_is_given_a_credential():
@@ -144,7 +166,7 @@ def test_each_client_logs_in_with_its_own_user(client, role):
 
     assert re.search(rf"MONITOR_{role}_USER\s*[:=]", blocks), client
     assert re.search(rf"MONITOR_{role}_PASSWORD\s*[:=]", blocks), client
-    for other in {"WRITE", "READ", "BACKUP"} - {role}:
+    for other in set(ROLES) - {role}:
         assert f"MONITOR_{other}_PASSWORD" not in blocks, client
 
 
