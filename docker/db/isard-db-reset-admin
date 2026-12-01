@@ -1,0 +1,23 @@
+#!/bin/sh
+# Forget the admin password of this data directory: the next start applies RETHINKDB_ADMIN_PASSWORD again
+rethinkdb --bind-http 127.0.0.1 --no-update-check >/dev/null 2>&1 &
+/workspace/.venv/bin/python - <<'EOF'
+import json
+import struct
+import time
+import urllib.request
+
+base = "http://127.0.0.1:8080/ajax/reql/"
+for _ in range(60):
+    try:
+        conn = urllib.request.urlopen(urllib.request.Request(base + "open-new-connection", data=b"", method="POST"))
+        break
+    except OSError:
+        time.sleep(1)
+query = [1, [53, [[16, [[15, [[14, ["rethinkdb"]], "users"]], "admin"]], {"password": False}]], {}]
+body = struct.pack("<Q", 1) + json.dumps(query).encode()
+reply = urllib.request.urlopen(urllib.request.Request(f"{base}?conn_id={conn.read().decode()}", data=body))
+print(json.loads(reply.read()[12:])["r"])
+EOF
+kill $!
+wait

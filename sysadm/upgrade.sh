@@ -961,7 +961,8 @@ if [ "$ACTION" = "upgrade" ]; then
     BACKUP_TIMESTAMP=$(date +'%Y%m%d_%H%M%S')
     BACKUP_FILENAME="rethinkdb_dump_${BACKUP_TIMESTAMP}.tar.gz"
     
-    docker exec -ti isard-db sh -c "mkdir -p /data/backups;cd /data/backups/; rethinkdb-dump; ls -lh" || {
+    # isard-db-dump logs in as admin; an isard-db older than the database credentials has none and needs none
+    docker exec -ti isard-db sh -c "mkdir -p /data/backups;cd /data/backups/; if command -v isard-db-dump >/dev/null; then isard-db-dump; else rethinkdb-dump; fi; ls -lh" || {
       echo "Warning: Database backup failed."
       if [ "$SKIP_BACKUP_PROMPT" = "true" ]; then
         echo "Skipping backup prompt (automated mode) - continuing with upgrade..."

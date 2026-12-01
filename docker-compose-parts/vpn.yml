@@ -42,11 +42,13 @@ services:
     depends_on:
       - isard-redis
     env_file:
-      - .env
+      - .env.services
     environment:
       REDIS_HOST: ${REDIS_HOST:-isard-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      RETHINKDB_USER: isard_vpn
+      RETHINKDB_PASSWORD: ${RETHINKDB_VPN_PASSWORD:-}
       # OVS Security Configuration (automatic based on API_DOMAIN)
       API_DOMAIN: ${API_DOMAIN:-}
       API_CLIENT_POOL_TIMEOUT_SEC: ${API_CLIENT_POOL_TIMEOUT_SEC:-10}

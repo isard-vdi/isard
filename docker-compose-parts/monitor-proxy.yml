@@ -32,4 +32,4 @@ services:
       FORBID_DOMAIN_IP: ${FORBID_DOMAIN_IP:-false}
       CORS: ${CORS:-*}
     env_file:
-      - .env
+      - .env.services

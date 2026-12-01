@@ -38,6 +38,9 @@ COPY --from=builder /workspace/.venv /workspace/.venv
 
 ENV PATH="/workspace/.venv/bin:$PATH"
 COPY docker/db/run.sh /run.sh
+COPY docker/db/provision.py /provision.py
+COPY docker/db/healthcheck.py /healthcheck.py
+COPY --chmod=755 docker/db/isard-db-dump docker/db/isard-db-reset-admin /usr/local/bin/
 
 # Restore the base image's WORKDIR so rethinkdb's default data path
 # (./rethinkdb_data) lands on the /data bind mount instead of the

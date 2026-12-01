@@ -95,7 +95,7 @@ cleanup() {
     rethink "
 from rethinkdb import RethinkDB
 r = RethinkDB()
-conn = r.connect('localhost', 28015)
+import os; conn = r.connect('localhost', 28015, user='admin', password=os.environ.get('RETHINKDB_ADMIN_PASSWORD', ''))
 db = r.db('isard')
 
 # Get test deployment IDs (by tag_name prefix)
@@ -148,7 +148,7 @@ setup() {
     TETROS_TEMPLATE=$(rethink "
 from rethinkdb import RethinkDB
 r = RethinkDB()
-conn = r.connect('localhost', 28015)
+import os; conn = r.connect('localhost', 28015, user='admin', password=os.environ.get('RETHINKDB_ADMIN_PASSWORD', ''))
 templates = list(r.db('isard').table('domains').filter({'kind': 'template'}).pluck('id','name').run(conn))
 for t in templates:
     if 'tetros' in t['name'].lower():
@@ -163,7 +163,7 @@ conn.close()
         TETROS_DESKTOP=$(rethink "
 from rethinkdb import RethinkDB
 r = RethinkDB()
-conn = r.connect('localhost', 28015)
+import os; conn = r.connect('localhost', 28015, user='admin', password=os.environ.get('RETHINKDB_ADMIN_PASSWORD', ''))
 desktops = list(r.db('isard').table('domains').filter({'kind': 'desktop'}).pluck('id','name','status').run(conn))
 for d in desktops:
     if 'tetros' in d['name'].lower() and d['status'] == 'Stopped':
@@ -194,7 +194,7 @@ for d in data:
                 STATUS=$(rethink "
 from rethinkdb import RethinkDB
 r = RethinkDB()
-conn = r.connect('localhost', 28015)
+import os; conn = r.connect('localhost', 28015, user='admin', password=os.environ.get('RETHINKDB_ADMIN_PASSWORD', ''))
 ds = list(r.db('isard').table('domains').filter(lambda d: d['name'].match('(?i)tetros')).pluck('status').run(conn))
 print(ds[0]['status'] if ds else 'NotFound')
 conn.close()
@@ -209,7 +209,7 @@ conn.close()
             TETROS_DESKTOP=$(rethink "
 from rethinkdb import RethinkDB
 r = RethinkDB()
-conn = r.connect('localhost', 28015)
+import os; conn = r.connect('localhost', 28015, user='admin', password=os.environ.get('RETHINKDB_ADMIN_PASSWORD', ''))
 desktops = list(r.db('isard').table('domains').filter({'kind': 'desktop'}).filter(lambda d: d['name'].match('(?i)tetros')).pluck('id').run(conn))
 print(desktops[0]['id'] if desktops else '')
 conn.close()
@@ -228,7 +228,7 @@ conn.close()
             STATUS=$(rethink "
 from rethinkdb import RethinkDB
 r = RethinkDB()
-conn = r.connect('localhost', 28015)
+import os; conn = r.connect('localhost', 28015, user='admin', password=os.environ.get('RETHINKDB_ADMIN_PASSWORD', ''))
 t = r.db('isard').table('domains').get('$TETROS_TEMPLATE').pluck('status').run(conn)
 print(t['status'] if t else 'NotFound')
 conn.close()
@@ -243,7 +243,7 @@ conn.close()
     EXISTING_USER=$(rethink "
 from rethinkdb import RethinkDB
 r = RethinkDB()
-conn = r.connect('localhost', 28015)
+import os; conn = r.connect('localhost', 28015, user='admin', password=os.environ.get('RETHINKDB_ADMIN_PASSWORD', ''))
 users = list(r.db('isard').table('users').filter({'uid': '$TEST_USER_UID'}).pluck('id').run(conn))
 print(users[0]['id'] if users else '')
 conn.close()
@@ -312,7 +312,7 @@ import copy
 from uuid import uuid4
 from rethinkdb import RethinkDB
 r = RethinkDB()
-conn = r.connect('localhost', 28015)
+import os; conn = r.connect('localhost', 28015, user='admin', password=os.environ.get('RETHINKDB_ADMIN_PASSWORD', ''))
 single = r.db('isard').table('deployments').get('$SINGLE_ID').run(conn)
 multi = copy.deepcopy(single)
 multi_id = str(uuid4())
@@ -440,7 +440,7 @@ print(len(test_deps))
     RB_COUNT=$(rethink "
 from rethinkdb import RethinkDB
 r = RethinkDB()
-conn = r.connect('localhost', 28015)
+import os; conn = r.connect('localhost', 28015, user='admin', password=os.environ.get('RETHINKDB_ADMIN_PASSWORD', ''))
 rb = list(r.db('isard').table('recycle_bin').run(conn))
 test_rb = [e for e in rb if any('DeployTest' in d.get('tag_name','') for d in e.get('desktops',[]) + e.get('deployments',[]) if isinstance(d, dict))]
 # Fallback: count all recent entries
@@ -458,7 +458,7 @@ conn.close()
     RB_ID=$(rethink "
 from rethinkdb import RethinkDB
 r = RethinkDB()
-conn = r.connect('localhost', 28015)
+import os; conn = r.connect('localhost', 28015, user='admin', password=os.environ.get('RETHINKDB_ADMIN_PASSWORD', ''))
 rb = list(r.db('isard').table('recycle_bin').filter({'status': 'recycled'}).pluck('id').limit(1).run(conn))
 print(rb[0]['id'] if rb else '')
 conn.close()

@@ -18,6 +18,8 @@ services:
       RETHINKDB_HOST: ${RETHINKDB_HOST:-isard-db}
       RETHINKDB_PORT: ${RETHINKDB_PORT:-28015}
       RETHINKDB_DB: ${RETHINKDB_DB:-isard}
+      RETHINKDB_USER: isard_changefeed
+      RETHINKDB_PASSWORD: ${RETHINKDB_CHANGEFEED_PASSWORD:-}
       # changefeed's long-lived multi-table cursor uses a dedicated
       # asyncio-native connection from `_common`'s
       # ``rethink_dedicated_async_connection`` helper (P2 #10,

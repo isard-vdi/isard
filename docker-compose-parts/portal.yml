@@ -43,4 +43,4 @@ services:
       BASTION_SSH_PORT: ${BASTION_SSH_PORT:-${HTTPS_PORT:-443}}
       FARO_ENABLED:
     env_file:
-      - .env
+      - .env.services

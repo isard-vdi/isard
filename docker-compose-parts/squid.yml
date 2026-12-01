@@ -14,4 +14,4 @@ services:
     volumes:
       - /etc/localtime:/etc/localtime:ro
     env_file:
-      - .env
+      - .env.services

@@ -84,6 +84,8 @@ services:
       RETHINKDB_HOST:
       RETHINKDB_PORT:
       RETHINKDB_DB:
+      RETHINKDB_USER: isard_apiv4
+      RETHINKDB_PASSWORD: ${RETHINKDB_APIV4_PASSWORD:-}
       # The asyncio-default executor and the rdb pool MUST be sized
       # together (`executor <= pool`) — see lifespan log line at apiv4
       # startup. Default 128/128 absorbs VU>=200 k6 bursts without

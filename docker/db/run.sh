@@ -22,5 +22,24 @@ if [ "$ENABLE_STATS" = "" ] || [ "$ENABLE_STATS" = "true" ]; then
 	done & # Run the loop in the background
 fi
 
-# Start RethinkDB
-rethinkdb --cores 64 --bind all
+[ -n "$RETHINKDB_ADMIN_PASSWORD" ] || {
+	echo "RETHINKDB_ADMIN_PASSWORD is empty: refusing to start an open database" >&2
+	exit 1
+}
+
+install -m 600 /dev/null /tmp/rethinkdb.conf
+{
+	echo "bind=all"
+	# Any container could otherwise join as a cluster peer and read everything
+	echo "bind-cluster=127.0.0.1"
+	echo "cores=64"
+	# Sets the password while admin has none, and is ignored from then on
+	echo "initial-password=$RETHINKDB_ADMIN_PASSWORD"
+	# The web console acts as admin without asking for any password
+	[ "$USAGE" = "devel" ] || echo "no-http-admin"
+} > /tmp/rethinkdb.conf
+
+rm -f /tmp/isard-db-provisioned
+(python /provision.py && touch /tmp/isard-db-provisioned) &
+
+rethinkdb --config-file /tmp/rethinkdb.conf
