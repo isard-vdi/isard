@@ -265,7 +265,7 @@ class ReservablesPlannerCompute(RethinkSharedConnection):
     def count_non_overridable_bookings(cls, plan_id, subitem_id, priority, start, end):
         query = r.table("bookings")
         query = query.filter(r.row["reservables"]["vgpus"].contains(subitem_id))
-        query = query.filter(r.row["start"] <= end).filter(r.row["end"] >= start)
+        query = query.filter(r.row["start"] < end).filter(r.row["end"] > start)
         query = query.filter(
             r.row["plans"].contains(lambda plan: plan["plan_id"] == plan_id)
         )
@@ -308,7 +308,8 @@ class ReservablesPlannerCompute(RethinkSharedConnection):
 
         output = P.IntervalDict()
         for interval in current_plans:
-            i = P.closed(interval["start"], interval["end"])
+            # Half-open: a booking that only touches another shares no capacity
+            i = P.closedopen(interval["start"], interval["end"])
             d = P.IntervalDict(
                 {
                     i: {
