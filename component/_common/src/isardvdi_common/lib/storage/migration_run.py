@@ -51,7 +51,7 @@ from isardvdi_common.helpers.desktop_events import DesktopEvents
 from isardvdi_common.lib import queue_coverage, queue_tiers
 from isardvdi_common.lib.storage import migration as mig
 from isardvdi_common.lib.storage.paths import RECYCLE_BIN_DIR
-from isardvdi_common.lib.task_index import index_task
+from isardvdi_common.lib.task_index import index_task, owner_task_ids
 from isardvdi_common.models.domain import Domain
 from isardvdi_common.models.media import Media
 from isardvdi_common.models.storage import Storage, get_queue_from_storage_pools
@@ -1476,11 +1476,48 @@ class MigrationRunner:
             "dst_dir"
         )
 
+    #: the item fields naming the tasks the runner itself enqueued on the disk
+    _OWN_TASK_FIELDS = (
+        "preflight_task_id",
+        "move_task_id",
+        "rebase_task_id",
+        "verify_task_id",
+        "move_delete_task_id",
+    )
+
+    @classmethod
+    def _has_foreign_pending_task(cls, item):
+        """Whether a task that is not the item's own is still working its disk.
+
+        Every task of the index is read, not only the newest: the item's own
+        preflight is newer than a foreign read and would hide it. Unreadable
+        counts as busy.
+        """
+        own = {item.get(field) for field in cls._OWN_TASK_FIELDS}
+        try:
+            for task_id in owner_task_ids(Task._redis, item["storage_id"], strict=True):
+                if task_id in own or str(task_id).startswith("claim:"):
+                    continue
+                if Task.exists(task_id) and Task(task_id).pending:
+                    return True
+            return False
+        except Exception:
+            log.exception(
+                "migration: could not read the tasks of %s", item["storage_id"]
+            )
+            return True
+
     def _prepare_disk_for_move(self, item):
         # Record the storage's pre-migration status ONCE (before maintenance) so
         # release/failure restore the ORIGINAL status rather than a hardcoded
         # "ready" that would un-bin a recycled disk (saga-5).
         first_park = item.get("storage_orig_status") is None
+        if first_park and self._has_foreign_pending_task(item):
+            log.info(
+                "migration: %s has a pending task, leaving it for the next pass",
+                item["storage_id"],
+            )
+            return False
         if first_park:
             try:
                 cur = Storage(item["storage_id"]).status
