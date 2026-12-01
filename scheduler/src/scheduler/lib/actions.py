@@ -18,7 +18,6 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import string
 import time
 
 from rethinkdb import RethinkDB
@@ -86,6 +85,7 @@ from isardvdi_common.lib.storage.migration_run import (
 from isardvdi_common.models.storage_migration import MigrationStatus, StorageMigration
 
 from .api_client import ApiClient
+from .desktop_messages import format_message
 from .exceptions import Error
 
 engine_client = ApiClient("engine")
@@ -120,39 +120,6 @@ def _bump_stg_action_attempts(job_id):
         return updated["changes"][0]["new_val"]["stg_attempts"]
     except (KeyError, IndexError, TypeError):
         return None
-
-
-class _SafeFormatter(string.Formatter):
-    """Formatter that only allows simple key substitution, rejecting
-    attribute access ({key.attr}) and item access ({key[0]}) to prevent
-    Server-Side Template Injection via str.format()."""
-
-    def get_field(self, field_name, args, kwargs):
-        if not field_name.isidentifier():
-            raise ValueError(f"Invalid format field: {field_name!r}")
-        return super().get_field(field_name, args, kwargs)
-
-
-_safe_formatter = _SafeFormatter()
-
-
-def safe_format(template, **kwargs):
-    return _safe_formatter.format(template, **kwargs)
-
-
-def format_lang(message_code, lang, kwargs):
-    msg = (
-        app.langs.get(lang, app.langs.get("en", {}))
-        .get("messages", {})
-        .get(message_code)
-    )
-    if not msg:
-        log.error("Unknown lang " + str(lang) + " or msg code " + str(message_code))
-        return "Desktop notification message with unknown code."
-    try:
-        return safe_format(msg, **kwargs)
-    except:
-        log.error(traceback.format_exc())
 
 
 class Actions:
@@ -308,7 +275,7 @@ class Actions:
                 "desktop_id": kwargs["desktop_id"],
                 "message": kwargs["msg"]["type"]
                 + ": "
-                + format_lang(
+                + format_message(
                     kwargs["msg"]["msg_code"],
                     kwargs["msg"].get("msg_lang", "en"),
                     kwargs["msg"]["params"],

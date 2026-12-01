@@ -19,12 +19,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 
-import json
 import logging as log
 import os
 import sys
 import time
-from pathlib import Path
 
 from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from rethinkdb import RethinkDB
@@ -78,13 +76,6 @@ class loadConfig:
                     time.sleep(2)
         finally:
             conn.close()
-
-        # Load locales for QMP
-        files = Path("./scheduler/locales").glob("*.json")
-        app.langs = {}
-        for file in files:
-            f = open(file)
-            app.langs[file.stem] = json.load(f).get("message-modal")
 
     def init_app(self, app):
         """
