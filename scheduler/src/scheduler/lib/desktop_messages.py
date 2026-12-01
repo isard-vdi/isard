@@ -26,6 +26,7 @@ import logging
 import os
 import re
 import string
+from datetime import datetime
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -45,7 +46,9 @@ class _SafeFormatter(string.Formatter):
 
 _formatter = _SafeFormatter()
 _KEY = ("components", "desktop-timeout-modal", "description")
+_TITLE_KEY = ("components", "desktop-timeout-modal", "title")
 _MESSAGE_CODES = {"desktop-time-limit": _KEY}
+_DATE_FORMAT = "%Y-%m-%dT%H:%M%z"
 
 
 def _dig(data, path):
@@ -64,13 +67,37 @@ def _texts():
     for path in sorted(LOCALES_DIR.glob("*.json"), key=lambda p: p.name):
         lang = path.stem.split("-")[0].lower()
         try:
-            template = _dig(json.loads(path.read_text(encoding="utf-8")), _KEY)
+            data = json.loads(path.read_text(encoding="utf-8"))
+            template = _dig(data, _KEY)
         except Exception:
             log.warning("Skipping unreadable locale file %s", path, exc_info=True)
             continue
         if _usable(template):
-            texts.setdefault(lang, template)
+            try:
+                title = _dig(data, _TITLE_KEY)
+            except (KeyError, TypeError):
+                title = None
+            texts.setdefault(
+                lang, (title if isinstance(title, str) else None, template)
+            )
     return texts
+
+
+def local_time(value):
+    """Return a stored date as local time, or unchanged if it does not parse."""
+    try:
+        return datetime.strptime(value, _DATE_FORMAT).astimezone().strftime("%H:%M %Z")
+    except (TypeError, ValueError):
+        return value
+
+
+def saved_lang(read, user_id):
+    """Return the saved language from ``read()``, or None if unset or unreadable."""
+    try:
+        return read().get("lang")
+    except Exception:
+        log.warning("Cannot read the saved language of %s", user_id, exc_info=True)
+        return None
 
 
 def normalize_lang(lang: str | None) -> str:
@@ -87,11 +114,15 @@ def format_message(msg_code: str, lang: str | None, params: dict) -> str:
             log.error("Unknown msg code %s", msg_code)
             return UNKNOWN_MESSAGE
         texts = _texts()
-        template = texts.get(normalize_lang(lang)) or texts.get("en")
-        if not template:
+        text = texts.get(normalize_lang(lang)) or texts.get("en")
+        if not text:
             log.error("No text for msg code %s in %s nor in en", msg_code, lang)
             return UNKNOWN_MESSAGE
-        return _formatter.format(template, **params)
+        title, template = text
+        if "date" in params:
+            params = {**params, "date": local_time(params["date"])}
+        body = _formatter.format(template, **params)
+        return f"{title}: {body}" if title else body
     except Exception:
         log.exception("Cannot format message %s in %s", msg_code, lang)
         return UNKNOWN_MESSAGE

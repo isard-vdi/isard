@@ -29,7 +29,7 @@ def _write(directory, stem, description):
 
 
 def _rendered(prefix):
-    return f"{prefix} Ubuntu 2026-11-30T10:15+0000"
+    return f"{prefix} Ubuntu 10:15 UTC"
 
 
 @pytest.fixture(autouse=True)

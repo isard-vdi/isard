@@ -295,9 +295,6 @@ class Scheduler(RethinkSharedConnection):
                 "extend_time": extend_minutes,
             }
             data["kwargs"]["msg"]["type"] = interval["type"]
-            data["kwargs"]["msg"][
-                "msg_lang"
-            ] = "en"  # TODO Needs to be the frontend user lang
             _post_advanced_date("desktop", "desktop_notify", data)
 
         # Stop desktop (Shutting down)
@@ -418,9 +415,6 @@ class Scheduler(RethinkSharedConnection):
                 "desktop_id": desktop_id,
             }
             data["kwargs"]["msg"]["type"] = "warning"
-            data["kwargs"]["msg"][
-                "msg_lang"
-            ] = "en"  # TODO Needs to be the frontend user lang
             _post_advanced_date("desktop", "desktop_notify", data)
             data["id"] = desktop_id + ".shutdown-5m"
             data["date"] = (booking["end"] - timedelta(minutes=5)).strftime(
@@ -500,9 +494,6 @@ class Scheduler(RethinkSharedConnection):
                         "extend_time": extend_time,
                     }
                     data["kwargs"]["msg"]["type"] = interval["type"]
-                    data["kwargs"]["msg"][
-                        "msg_lang"
-                    ] = "en"  # TODO Needs to be the frontend user lang
                     _post_advanced_date("desktop", "desktop_notify", data)
 
         # Stop desktop (Shutting down)

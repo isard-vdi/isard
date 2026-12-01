@@ -18,8 +18,11 @@ loaded individually via the path injection below; the production
 
 import os
 import sys
+import time
 import types
 from pathlib import Path
+
+import pytest
 
 # Make ``scheduler.lib`` importable as a real submodule package
 # without going through ``scheduler/src/scheduler/__init__.py``.
@@ -60,3 +63,13 @@ _install_stub_scheduler_package()
 # Don't let pytest accidentally import the production package init —
 # our stub package above is the source of truth for the test process.
 os.environ.setdefault("PYTEST_SCHEDULER_STUBBED", "1")
+
+
+@pytest.fixture(autouse=True)
+def _utc(monkeypatch):
+    """Render warning times in UTC whatever the clock of the test host."""
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()

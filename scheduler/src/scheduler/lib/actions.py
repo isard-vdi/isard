@@ -85,7 +85,7 @@ from isardvdi_common.lib.storage.migration_run import (
 from isardvdi_common.models.storage_migration import MigrationStatus, StorageMigration
 
 from .api_client import ApiClient
-from .desktop_messages import format_message
+from .desktop_messages import format_message, saved_lang
 from .exceptions import Error
 
 engine_client = ApiClient("engine")
@@ -120,6 +120,16 @@ def _bump_stg_action_attempts(job_id):
         return updated["changes"][0]["new_val"]["stg_attempts"]
     except (KeyError, IndexError, TypeError):
         return None
+
+
+def _user_lang(user_id):
+    """Return the language saved by the user, or None when unset or unreadable."""
+
+    def read():
+        with app.app_context():
+            return r.table("users").get(user_id).pluck("lang").run(db.conn)
+
+    return saved_lang(read, user_id)
 
 
 class Actions:
@@ -273,11 +283,9 @@ class Actions:
             "/engine/qmp/notify/" + kwargs["desktop_id"],
             {
                 "desktop_id": kwargs["desktop_id"],
-                "message": kwargs["msg"]["type"]
-                + ": "
-                + format_message(
+                "message": format_message(
                     kwargs["msg"]["msg_code"],
-                    kwargs["msg"].get("msg_lang", "en"),
+                    _user_lang(kwargs["user_id"]),
                     kwargs["msg"]["params"],
                 ),
             },

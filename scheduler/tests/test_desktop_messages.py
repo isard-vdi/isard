@@ -6,6 +6,7 @@ locale files copied into the scheduler image at ``/locales``."""
 import importlib
 import json
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -21,16 +22,16 @@ _DOCKERFILE = _SCHEDULER / "docker" / "Dockerfile"
 _KEY = ("components", "desktop-timeout-modal", "description")
 
 _PARAMS = {"name": "Ubuntu", "date": "2026-11-30T10:15+0000", "minutes": 5}
-_EN = "The 'Ubuntu' desktop will be stopped at 2026-11-30T10:15+0000."
+_EN = "Important information: The 'Ubuntu' desktop will be stopped at 10:15 UTC."
 
 # The rendered text per requested language. ca/es/en/eu come from the Vue 3
 # files; pl has no file and fr/de/cs have the file but not the key, so all four
 # fall back to English.
 _EXPECTED = {
     "en-US": _EN,
-    "ca-ES": "L'escriptori 'Ubuntu' s'aturarà automàticament a les 2026-11-30T10:15+0000.",
-    "es-ES": "El escritorio 'Ubuntu' se apagará automáticamente a las 2026-11-30T10:15+0000.",
-    "eu-ES": "'Ubuntu' mahaigaina 2026-11-30T10:15+0000 orduan geldituko da.",
+    "ca-ES": "Informació important: L'escriptori 'Ubuntu' s'aturarà automàticament a les 10:15 UTC.",
+    "es-ES": "Información importante: El escritorio 'Ubuntu' se apagará automáticamente a las 10:15 UTC.",
+    "eu-ES": "Informazio garrantzitsua: 'Ubuntu' mahaigaina 10:15 UTC orduan geldituko da.",
     "pl": _EN,
     "fr-FR": _EN,
     "de-DE": _EN,
@@ -57,6 +58,11 @@ def _compose_mounts(filename):
     return mounts
 
 
+def _set_tz(monkeypatch, tz):
+    monkeypatch.setenv("TZ", tz)
+    time.tzset()
+
+
 @pytest.fixture(autouse=True)
 def _clear_texts_cache():
     """The texts are memoised module-wide; clear before and after each test."""
@@ -80,8 +86,61 @@ def test_texts_come_from_the_frontend_locales(dm, lang):
     assert dm.format_message("desktop-time-limit", lang, _PARAMS) == _EXPECTED[lang]
 
 
+def test_date_is_the_scheduler_local_time(dm, monkeypatch):
+    _set_tz(monkeypatch, "Europe/Madrid")
+    assert dm.format_message("desktop-time-limit", "en-US", _PARAMS) == (
+        "Important information: The 'Ubuntu' desktop will be stopped at 11:15 CET."
+    )
+
+
+def test_unparsable_date_is_shown_as_given(dm):
+    params = {**_PARAMS, "date": "soon"}
+    assert dm.format_message("desktop-time-limit", "en-US", params) == (
+        "Important information: The 'Ubuntu' desktop will be stopped at soon."
+    )
+
+
+def test_locale_without_title_sends_the_text_alone(tmp_path, monkeypatch):
+    desktop_messages = _desktop_messages()
+    (tmp_path / "en-US.json").write_text(
+        json.dumps(
+            {"components": {"desktop-timeout-modal": {"description": "{name} {date}"}}}
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(desktop_messages, "LOCALES_DIR", tmp_path)
+    desktop_messages._texts.cache_clear()
+
+    assert (
+        desktop_messages.format_message("desktop-time-limit", "en-US", _PARAMS)
+        == "Ubuntu 10:15 UTC"
+    )
+
+
 def test_unknown_code_keeps_todays_text(dm):
     assert dm.format_message("nope", "en-US", {}) == dm.UNKNOWN_MESSAGE
+
+
+@pytest.mark.parametrize("lang", ["ca", "ca-ES", "CA", "ca_ES"], ids=lambda v: v)
+def test_saved_language_is_used(dm, lang):
+    assert dm.format_message("desktop-time-limit", lang, _PARAMS) == _EXPECTED["ca-ES"]
+
+
+@pytest.mark.parametrize("lang", [None, ""], ids=["none", "empty"])
+def test_no_saved_language_is_english(dm, lang):
+    assert dm.format_message("desktop-time-limit", lang, _PARAMS) == _EN
+
+
+@pytest.mark.parametrize("lang", ["pl", "fr-FR", "de-DE", "cs-CZ"], ids=lambda v: v)
+def test_language_without_text_is_english(dm, lang):
+    assert dm.format_message("desktop-time-limit", lang, _PARAMS) == _EN
+
+
+def test_missing_param_does_not_raise(dm):
+    assert (
+        dm.format_message("desktop-time-limit", "en-US", {"name": "Ubuntu"})
+        == dm.UNKNOWN_MESSAGE
+    )
 
 
 @pytest.mark.parametrize(
