@@ -26,6 +26,16 @@ module.exports = {
   },
   overrides: [
     {
+      files: ['e2e/**/*.ts'],
+      parserOptions: {
+        project: './e2e/tsconfig.json',
+        tsconfigRootDir: __dirname
+      },
+      rules: {
+        '@typescript-eslint/no-floating-promises': 'error'
+      }
+    },
+    {
       files: ['e2e/**/*.{test,spec}.{js,ts,jsx,tsx}'],
       extends: ['plugin:playwright/recommended']
     },

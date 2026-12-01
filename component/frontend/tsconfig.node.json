@@ -2,7 +2,8 @@
   "extends": "@tsconfig/node20/tsconfig.json",
   "include": [
     "vite.config.*",
-    "playwright.config.*"
+    "playwright.config.*",
+    "e2e/fixtures/accounts.ts"
   ],
   "compilerOptions": {
     "composite": true,

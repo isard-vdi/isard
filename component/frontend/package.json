@@ -11,6 +11,7 @@
     "build-only": "vite build",
     "preview": "vite preview",
     "test:e2e": "playwright test",
+    "type-check:e2e": "tsc -p e2e/tsconfig.json --noEmit",
     "test:unit": "vitest run",
     "type-check": "vue-tsc --build --force",
     "lint": "eslint . --ext .vue,.js,.jsx,.cjs,.mjs,.ts,.tsx,.cts,.mts --ignore-path .gitignore",
