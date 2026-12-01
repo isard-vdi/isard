@@ -9,15 +9,21 @@ import (
 )
 
 func New(cfg cfg.DB) (r.QueryExecutor, error) {
+	// The driver identifies as admin when there is no user
+	usr := cfg.Usr
+	if usr == "" {
+		usr = "admin"
+	}
+
 	sess, err := r.Connect(r.ConnectOpts{
 		// TOOD: Cluster connections!
 		Address:  cfg.Addr(),
-		Username: cfg.Usr,
+		Username: usr,
 		Password: cfg.Pwd,
 		Database: cfg.DB,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("connect to the DB: %w", err)
+		return nil, fmt.Errorf("connect to the DB as %q: %w", usr, err)
 	}
 
 	return sess, nil

@@ -68,10 +68,11 @@ func New(name string, setDefaults func(), target interface{}) {
 	viper.AddConfigPath("$HOME/.config/isardvdi")
 	viper.AddConfigPath("/etc/isardvdi")
 
+	viper.SetEnvPrefix(strings.ToUpper(name))
+
 	setCommonDefaults()
 	setDefaults()
 
-	viper.SetEnvPrefix(strings.ToUpper(name))
 	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	viper.AutomaticEnv()
 
@@ -100,7 +101,17 @@ func setCommonDefaults() {
 	})
 }
 
+// SetDBDefaults sets the database defaults. Every field can be given by the
+// variable of the service (<PREFIX>_DB_HOST...) or, failing that, by the
+// RETHINKDB_* ones the Python services read.
 func SetDBDefaults() {
+	prefix := strings.ToUpper(viper.GetEnvPrefix())
+	viper.BindEnv("db.host", prefix+"_DB_HOST", "RETHINKDB_HOST")
+	viper.BindEnv("db.port", prefix+"_DB_PORT", "RETHINKDB_PORT")
+	viper.BindEnv("db.usr", prefix+"_DB_USR", "RETHINKDB_USER")
+	viper.BindEnv("db.pwd", prefix+"_DB_PWD", "RETHINKDB_PASSWORD")
+	viper.BindEnv("db.db", prefix+"_DB_DB", "RETHINKDB_DB")
+
 	viper.SetDefault("db", map[string]interface{}{
 		"host": "isard-db",
 		"port": 28015,
