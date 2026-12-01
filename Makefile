@@ -323,7 +323,7 @@ test-e2e: seed-test-db
 	-e E2E_BROWSER \
 	-v "${ISARDVDI_SRC}/testing/e2e:/e2e" \
 	-w "/e2e" \
-	mcr.microsoft.com/playwright:v1.57.0-jammy@sha256:6aca677c27a967caf7673d108ac67ffaf8fed134f27e17b27a05464ca0ace831 yarn playwright test $(E2E_ARGS)
+	mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579 yarn playwright test $(E2E_ARGS)
 
 .PHONY: ci-e2e
 ci-e2e: seed-test-db test-e2e

@@ -339,7 +339,7 @@ Run without `make` (Docker directly, matches CI exactly):
 cd testing/e2e && yarn
 docker run --rm --ipc=host --network=host \
   -v "$(pwd):/e2e" -w "/e2e" \
-  mcr.microsoft.com/playwright:v1.57.0-jammy \
+  mcr.microsoft.com/playwright:v1.65.1-noble \
   yarn playwright test --reporter=list
 ```
 
@@ -376,7 +376,7 @@ and are serial-safe even in parallel runs.
 ```
 testing/e2e/
 ├── playwright.config.ts        # env-driven (see table above)
-├── package.json                # @playwright/test 1.57.0
+├── package.json                # @playwright/test 1.65.1
 ├── fixtures/
 │   ├── common.js               # checkNoRouterErrors
 │   ├── login.js                # users/categories/SAML/LDAP/groups + loginHelpers
