@@ -9,6 +9,7 @@ import {
   getUserOptions,
   getUserDetailsOptions,
   getUserConfigOptions,
+  apiV4LoginConfigOptions,
   getProviderExportEnabledOptions,
   getProviderImportEnabledOptions
 } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
@@ -28,6 +29,7 @@ import SshPublicKeyModal from '@/components/profile/SshPublicKeyModal.vue'
 import VpnModal from '@/components/profile/VpnModal.vue'
 import profileImg from '@/assets/img/profile-img.svg'
 import QuotaModal from '@/components/profile/QuotaModal.vue'
+import { localeSwitchHidden } from '@/lib/locale-preference'
 
 const { t } = useI18n()
 
@@ -44,6 +46,14 @@ const { isPending: isUserLoading, data: user } = useQuery({
 const { isPending: isUserDetailsLoading, data: userDetails } = useQuery({
   ...getUserDetailsOptions()
 })
+
+const { isPending: isLoginConfigPending, data: loginConfig } = useQuery({
+  ...apiV4LoginConfigOptions(),
+  retry: false
+})
+const showLocaleSwitch = computed(
+  () => !isLoginConfigPending.value && !localeSwitchHidden(loginConfig.value)
+)
 
 const { data: exportEnabled } = useQuery(
   computed(() => ({
@@ -277,12 +287,12 @@ onMounted(() => {
                 </div>
               </div>
               <!-- Language selector -->
-              <div>
+              <div v-if="showLocaleSwitch">
                 <label class="block text-sm font-medium text-gray-warm-600 mb-2">
                   {{ t('views.profile.personal-info.fields.language') }}
                 </label>
                 <div class="max-w-120">
-                  <LocaleSwitch />
+                  <LocaleSwitch save />
                 </div>
               </div>
             </div>

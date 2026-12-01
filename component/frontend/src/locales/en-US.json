@@ -3293,6 +3293,9 @@
         "reclaim": "space reclaim",
         "background": "background"
       }
+    },
+    "locale-switch": {
+      "save-error": "Could not save the language. The previous one is kept."
     }
   },
   "authentication": {

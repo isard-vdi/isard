@@ -18,10 +18,13 @@ import { DEFAULT_DOCS_URL, DEFAULT_VIEWERS_DOCS_URL, docsUrl } from '@/lib/docs'
 import { getUserOptions, getUserConfigOptions } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
 import { cn } from '@/lib/utils'
 import { floatingCornerLift } from '@/composables/useFloatingCornerLift'
+import { useLocaleSync } from '@/composables/useLocaleSync'
 
 const { t, locale } = useI18n()
 const route = useRoute()
 const sessionStore = useSessionStore()
+
+useLocaleSync()
 
 const { data: userConfig } = useQuery({
   ...getUserConfigOptions(),

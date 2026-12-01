@@ -3293,6 +3293,9 @@
         "reclaim": "recuperació d'espai",
         "background": "segon pla"
       }
+    },
+    "locale-switch": {
+      "save-error": "No s'ha pogut desar l'idioma. Es manté l'anterior."
     }
   },
   "authentication": {

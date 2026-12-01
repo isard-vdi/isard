@@ -728,7 +728,9 @@ Common mechanics of every scenario:
   the URL after the layout is visible.
 - **Switch button**: `.frontend-toggler` in the old frontend, the button
   *Switch to legacy interface* / *No legacy equivalent* in the new one.
-  Absence is checked after the page's requests settle.
+  The new frontend applies the user's saved language, so that button is
+  found by the page's own translation of those two texts, whatever the
+  language. Absence is checked after the page's requests settle.
 - **Guard rule**: when the mode under test equals the installation mode,
   a lower-priority rule on the whole `fmre2e` category with another mode
   (`hidden`, or `all` when testing `hidden`) is created first, so the mode
@@ -959,7 +961,8 @@ Common mechanics of every scenario:
 1. The login lands on `/desktops`, with the button *Switch to new
    interface*; pressing it lands on `/frontend/desktops` and stores
    `preferredFrontend = vue3`.
-2. The button *Switch to legacy interface* is visible; pressing it lands
+2. The button *Switch to legacy interface*, in the user's saved
+   language, is visible; pressing it lands
    on `/desktops` and stores `preferredFrontend = vue2`.
 3. Neither `/frontend/desktops/new` nor `/desktops/new` shows the button.
 

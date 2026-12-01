@@ -3293,6 +3293,9 @@
         "reclaim": "recuperación de espacio",
         "background": "segundo plano"
       }
+    },
+    "locale-switch": {
+      "save-error": "No se ha podido guardar el idioma. Se mantiene el anterior."
     }
   },
   "authentication": {

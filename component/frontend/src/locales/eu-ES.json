@@ -3293,6 +3293,9 @@
         "reclaim": "espazioa berreskuratzea",
         "background": "ondo"
       }
+    },
+    "locale-switch": {
+      "save-error": "Ezin izan da hizkuntza gorde. Aurrekoa mantentzen da."
     }
   },
   "authentication": {

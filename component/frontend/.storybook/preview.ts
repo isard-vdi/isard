@@ -16,6 +16,7 @@ const preview: Preview = {
 
 import {i18n} from "../src/lib/i18n";
 import {createMemoryHistory, createRouter} from "vue-router";
+import { VueQueryPlugin } from "@tanstack/vue-query";
 
 // Stories rendering router-aware components need a router instance
 const router = createRouter({
@@ -26,6 +27,7 @@ const router = createRouter({
 setup((app) => {
   app.use(i18n);
   app.use(router);
+  app.use(VueQueryPlugin);
 });
 
 export default preview

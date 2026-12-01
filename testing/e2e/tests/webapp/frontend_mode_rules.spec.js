@@ -1325,14 +1325,28 @@ test.describe('Config — Frontend mode rules (admin webapp)', () => {
     }
 
     const oldToggler = (page) => page.locator('.frontend-toggler')
-    const newToggler = (page) =>
-      page.getByRole('button', { name: /^(Switch to legacy interface|No legacy equivalent)$/ })
+
+    // The new frontend applies the user's saved language: take the names from the page.
+    const newTogglerNames = (page) =>
+      page.evaluate(() => {
+        const t = document.querySelector('#app')?.__vue_app__?.config.globalProperties.$t
+        return t ? [t('frontend_toggler.to_vue2'), t('frontend_toggler.no_equivalent')] : []
+      })
+
+    async function newToggler(page) {
+      const found = await newTogglerNames(page)
+      // On the new frontend an empty list would make any absence check pass.
+      if (new URL(page.url()).pathname.startsWith('/frontend/')) expect(found).toHaveLength(2)
+      const names = found.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      const name = names.length ? new RegExp(`^(${names.join('|')})$`) : /(?!)/
+      return page.getByRole('button', { name })
+    }
 
     // Absence checks wait for the config queries of the page to finish.
     async function expectNoToggler(page) {
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {})
       await expect(oldToggler(page)).toHaveCount(0)
-      await expect(newToggler(page)).toHaveCount(0)
+      await expect(await newToggler(page)).toHaveCount(0)
     }
 
     const preferredFrontend = (page) =>
@@ -1681,8 +1695,14 @@ test.describe('Config — Frontend mode rules (admin webapp)', () => {
       await expectNewFrontend(page, '/frontend/desktops')
       expect(await preferredFrontend(page)).toBe('vue3')
 
-      const toLegacy = page.getByRole('button', { name: 'Switch to legacy interface' })
-      await expect(toLegacy).toBeVisible({ timeout: 15000 })
+      // The name is read again until the saved language has been applied.
+      let toLegacy
+      await expect(async () => {
+        const [name] = await newTogglerNames(page)
+        expect(name).toBeTruthy()
+        toLegacy = page.getByRole('button', { name, exact: true })
+        await expect(toLegacy).toBeVisible({ timeout: 1000 })
+      }).toPass({ timeout: 15000 })
       await toLegacy.click()
       await expectOldFrontend(page, '/desktops')
       expect(await preferredFrontend(page)).toBe('vue2')

@@ -60,16 +60,26 @@ export const setLocale = async (locale: Locale) => {
   document.querySelector('html')!.setAttribute('lang', locale)
 }
 
-export const setBrowserLocale = async () => {
-  for (const lang of navigator.languages) {
-    if (isLocale(lang)) {
-      await setLocale(lang)
-      return
-    }
+export const localeFromLang = (lang: string | null | undefined): Locale | undefined => {
+  if (!lang) return undefined
+  if (isLocale(lang)) return lang
 
-    if (localesWithoutRegion[lang]) {
-      await setLocale(localesWithoutRegion[lang])
-      return
-    }
+  const short = lang.split(/[-_]/)[0].toLowerCase()
+  return Object.keys(localesWithoutRegion).includes(short) ? localesWithoutRegion[short] : undefined
+}
+
+export const langFromLocale = (locale: Locale): string => locale.split('-')[0]
+
+export const browserLocale = (): Locale | undefined => {
+  for (const lang of navigator.languages) {
+    const locale = localeFromLang(lang)
+
+    if (locale) return locale
   }
+}
+
+export const setBrowserLocale = async () => {
+  const locale = browserLocale()
+
+  if (locale) await setLocale(locale)
 }
