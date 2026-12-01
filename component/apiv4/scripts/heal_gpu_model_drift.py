@@ -34,16 +34,12 @@ Run inside the apiv4 container::
     docker exec isard-apiv4 python3 /opt/isardvdi/scripts/heal_gpu_model_drift.py --apply
 """
 
-import os
 import re
 import sys
 from collections import Counter
 
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from rethinkdb import r
-
-DB_HOST = os.environ.get("RETHINKDB_HOST", "isard-db")
-DB_PORT = int(os.environ.get("RETHINKDB_PORT", "28015"))
-DB_NAME = os.environ.get("RETHINKDB_DB", "isard")
 
 # Match "<BRAND>-<MODEL>-<SUFFIX>" where suffix is the trailing
 # "<digit>...<class>" or "<digit>g.<digit>gb..." or "passthrough".
@@ -169,7 +165,7 @@ def _heal(conn, apply_changes):
 
 def main():
     apply_changes = "--apply" in sys.argv[1:]
-    conn = r.connect(host=DB_HOST, port=DB_PORT, db=DB_NAME)
+    conn = r.connect(**rethink_connect_kwargs())
     try:
         mode = "APPLY" if apply_changes else "DRY-RUN"
         print(f"=== heal_gpu_model_drift [{mode}] ===")

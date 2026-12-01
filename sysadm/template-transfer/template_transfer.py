@@ -28,6 +28,7 @@ import argparse
 import base64
 import json
 import logging
+import os
 import shlex
 import shutil
 import subprocess
@@ -408,7 +409,9 @@ except Exception:
     def get_conn():
         c = r.connect(host=os.environ.get("RETHINKDB_HOST", "isard-db"),
                       port=int(os.environ.get("RETHINKDB_PORT", "28015")),
-                      db=os.environ.get("RETHINKDB_DB", "isard"), timeout=20)
+                      db=os.environ.get("RETHINKDB_DB", "isard"),
+                      user=os.environ.get("RETHINKDB_USER", "admin"),
+                      password=os.environ.get("RETHINKDB_PASSWORD", ""), timeout=20)
         try:
             yield c
         finally:
@@ -1480,7 +1483,13 @@ def _legacy_conn():
         ).stdout.strip()
     except Exception:
         ip = ""
-    return r.connect(host=ip or "isard-db", port=28015, db="isard")
+    return r.connect(
+        host=ip or "isard-db",
+        port=28015,
+        db="isard",
+        user=os.environ.get("RETHINKDB_USER", "admin"),
+        password=os.environ.get("RETHINKDB_PASSWORD", ""),
+    )
 
 
 def origin_dump(domain_id):

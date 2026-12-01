@@ -8,6 +8,7 @@ Strategy:
 from __future__ import annotations
 
 import logging
+import os
 import shlex
 import shutil
 import subprocess
@@ -16,6 +17,15 @@ import time
 from pathlib import Path
 
 from .progress import fmt_dur, human_bytes, report_file_growth
+
+
+def credentials():
+    """User and password of a RethinkDB connection, read as every client of the stack reads them."""
+    return {
+        "user": os.environ.get("RETHINKDB_USER", "admin"),
+        "password": os.environ.get("RETHINKDB_PASSWORD", ""),
+    }
+
 
 log = logging.getLogger(__name__)
 
@@ -262,7 +272,7 @@ def drop_db(host: str, port: int, db: str, source_host: str | None = None) -> No
     from rethinkdb import r
 
     log.info("dropping db '%s' on %s:%d (clean restore)", db, host, port)
-    conn = r.connect(host=host, port=port, timeout=10)
+    conn = r.connect(host=host, port=port, timeout=10, **credentials())
     try:
         if db in r.db_list().run(conn):
             r.db_drop(db).run(conn)

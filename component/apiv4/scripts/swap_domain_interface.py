@@ -44,11 +44,8 @@ import os
 import sys
 import time
 
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from rethinkdb import r
-
-DB_HOST = os.environ.get("RETHINKDB_HOST", "isard-db")
-DB_PORT = int(os.environ.get("RETHINKDB_PORT", "28015"))
-DB_NAME = os.environ.get("RETHINKDB_DB", "isard")
 
 
 def _mac_multiset_hash(conn):
@@ -151,7 +148,7 @@ def main():
     if args.src == args.dst:
         parser.error("--from and --to must differ")
 
-    conn = r.connect(host=DB_HOST, port=DB_PORT, db=DB_NAME)
+    conn = r.connect(**rethink_connect_kwargs())
     try:
         mode = "APPLY" if args.apply else "DRY-RUN"
         print(f"=== swap_domain_interface [{mode}] {args.src!r} -> {args.dst!r} ===")

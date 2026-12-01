@@ -19,19 +19,15 @@ Dry-run by default. Idempotent. Run inside the apiv4 container::
 """
 
 import argparse
-import os
 import sys
 from collections import defaultdict
 
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from isardvdi_common.lib.bookings.reservables import Reservables
 from isardvdi_common.lib.bookings.reservables_planner import ReservablesPlannerProccess
 from rethinkdb import RethinkDB
 
 r = RethinkDB()
-
-DB_HOST = os.environ.get("RETHINKDB_HOST", "isard-db")
-DB_PORT = int(os.environ.get("RETHINKDB_PORT", "28015"))
-DB_NAME = os.environ.get("RETHINKDB_DB", "isard")
 
 
 def _live(conn):
@@ -94,7 +90,7 @@ def main():
     args = parser.parse_args()
     mode = "APPLY" if args.apply else "DRY-RUN"
 
-    conn = r.connect(host=DB_HOST, port=DB_PORT, db=DB_NAME)
+    conn = r.connect(**rethink_connect_kwargs())
     try:
         cards, profiles = _live(conn)
         plans = _orphan_plans(conn, cards, profiles)

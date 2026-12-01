@@ -24,6 +24,7 @@ from uuid import uuid4
 
 import gevent
 import pytz
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from isardvdi_common.lib.storage.migration_run import serve_drive_requests
 from rethinkdb import RethinkDB
 
@@ -56,12 +57,13 @@ class Scheduler:
         """
         JOB SCHEDULER
         """
+        connect_kwargs = rethink_connect_kwargs(
+            host=app.config["RETHINKDB_HOST"], port=app.config["RETHINKDB_PORT"]
+        )
+        # The store passes its own database to every connect
+        del connect_kwargs["db"]
         self.rStore = ReconnectingRethinkDBJobStore(
-            database="isard",
-            table="scheduler_jobs",
-            host=app.config["RETHINKDB_HOST"],
-            port=app.config["RETHINKDB_PORT"],
-            auth_key="",
+            database="isard", table="scheduler_jobs", **connect_kwargs
         )
 
         self.scheduler = ResilientGeventScheduler(

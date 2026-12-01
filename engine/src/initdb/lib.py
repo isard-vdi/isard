@@ -11,6 +11,7 @@ import time
 
 import bcrypt
 import pem
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from OpenSSL import crypto
 from rethinkdb import r
 
@@ -43,9 +44,11 @@ class Certificates(object):
         while not ready:
             try:
                 self.conn = r.connect(
-                    host=self.cfg["RETHINKDB_HOST"],
-                    port=self.cfg["RETHINKDB_PORT"],
-                    db=self.cfg["RETHINKDB_DB"],
+                    **rethink_connect_kwargs(
+                        host=self.cfg["RETHINKDB_HOST"],
+                        port=self.cfg["RETHINKDB_PORT"],
+                        db=self.cfg["RETHINKDB_DB"],
+                    )
                 ).repl()
                 r.db("isard").wait().run(self.conn)
                 print("Database server OK")

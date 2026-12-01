@@ -34,6 +34,7 @@ import time
 import traceback
 from subprocess import check_output
 
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from rethinkdb import RethinkDB
 
 POLL_INTERVAL_S = 5  # steady state: every tunnel settled
@@ -61,13 +62,7 @@ ENSURE_PORT_RETRY_MAX_S = 300
 
 def _rdb_connect():
     r = RethinkDB()
-    return r, r.connect(
-        host=os.environ.get("RETHINKDB_HOST", "isard-db"),
-        port=int(os.environ.get("RETHINKDB_PORT", "28015")),
-        password=os.environ.get("RETHINKDB_AUTH", ""),
-        db=os.environ.get("RETHINKDB_DB", "isard"),
-        timeout=10,
-    )
+    return r, r.connect(**rethink_connect_kwargs(timeout=10))
 
 
 def _bfd_state(port_name: str) -> str | None:

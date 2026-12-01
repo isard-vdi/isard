@@ -63,9 +63,9 @@ Two flavours:
 """
 
 import threading
-from os import environ
 from typing import TYPE_CHECKING, Any
 
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from isardvdi_common.connections.rethink_shared_connection import _query_observer_on_end
 from rethinkdb import r
 from rethinkdb.net import Connection
@@ -88,12 +88,7 @@ def dedicated_connection() -> Connection:
     The caller MUST close the returned connection (or use it as a
     context manager) when finished — the pool will not.
     """
-    conn = r.connect(
-        host=environ.get("RETHINKDB_HOST", "isard-db"),
-        port=int(environ.get("RETHINKDB_PORT", "28015")),
-        auth_key=environ.get("RETHINKDB_AUTH", ""),
-        db=environ.get("RETHINKDB_DB", "isard"),
-    )
+    conn = r.connect(**rethink_connect_kwargs())
     conn.add_query_observer(on_end=_query_observer_on_end)
     return conn
 
@@ -151,11 +146,6 @@ async def dedicated_async_connection() -> "AsyncioConnection":
     is no pool to clean up after them.
     """
     ra = _get_r_async()
-    conn = await ra.connect(
-        host=environ.get("RETHINKDB_HOST", "isard-db"),
-        port=int(environ.get("RETHINKDB_PORT", "28015")),
-        auth_key=environ.get("RETHINKDB_AUTH", ""),
-        db=environ.get("RETHINKDB_DB", "isard"),
-    )
+    conn = await ra.connect(**rethink_connect_kwargs())
     conn.add_query_observer(on_end=_query_observer_on_end)
     return conn

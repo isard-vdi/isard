@@ -9,6 +9,7 @@ import time
 import traceback
 import uuid
 
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from rethinkdb import r
 
 from .lib import *
@@ -34,9 +35,11 @@ class Populate(object):
         while not ready:
             try:
                 self.conn = r.connect(
-                    host=self.cfg["RETHINKDB_HOST"],
-                    port=self.cfg["RETHINKDB_PORT"],
-                    db=self.cfg["RETHINKDB_DB"],
+                    **rethink_connect_kwargs(
+                        host=self.cfg["RETHINKDB_HOST"],
+                        port=self.cfg["RETHINKDB_PORT"],
+                        db=self.cfg["RETHINKDB_DB"],
+                    )
                 ).repl()
                 print("Database server OK")
                 ready = True

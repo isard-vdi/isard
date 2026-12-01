@@ -26,6 +26,7 @@ import sys
 import time
 from pathlib import Path
 
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from rethinkdb import RethinkDB
 
 from scheduler import app
@@ -42,10 +43,11 @@ class loadConfig:
         while not ready:
             try:
                 conn = r.connect(
-                    host=app.config["RETHINKDB_HOST"],
-                    port=app.config["RETHINKDB_PORT"],
-                    auth_key="",
-                    db=app.config["RETHINKDB_DB"],
+                    **rethink_connect_kwargs(
+                        host=app.config["RETHINKDB_HOST"],
+                        port=app.config["RETHINKDB_PORT"],
+                        db=app.config["RETHINKDB_DB"],
+                    )
                 )
                 print("Database server OK")
                 ready = True
@@ -95,7 +97,6 @@ class loadConfig:
             app.config.setdefault(
                 "RETHINKDB_PORT", os.environ.get("RETHINKDB_PORT", "28015")
             )
-            app.config.setdefault("RETHINKDB_AUTH", "")
             app.config.setdefault(
                 "RETHINKDB_DB", os.environ.get("RETHINKDB_DB", "isard")
             )

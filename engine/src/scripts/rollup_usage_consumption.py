@@ -25,6 +25,7 @@ import os
 import sys
 import time
 
+from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from isardvdi_common.lib.usage.retention import load_config
 from isardvdi_common.lib.usage.rollup import (
     BackupWriter,
@@ -42,11 +43,7 @@ log = logging.getLogger("rollup_usage_consumption")
 
 
 def _connect():
-    return r.connect(
-        host=os.environ.get("RETHINKDB_HOST", "isard-db"),
-        port=int(os.environ.get("RETHINKDB_PORT", "28015")),
-        db=os.environ.get("RETHINKDB_DB", "isard"),
-    )
+    return r.connect(**rethink_connect_kwargs())
 
 
 def main(argv=None) -> int:

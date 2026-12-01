@@ -274,7 +274,7 @@ def _probe_target(host: str, port: int, db: str) -> tuple[bool, dict[str, int]]:
         )
         return False, {}
     try:
-        conn = r.connect(host=host, port=port, timeout=5)
+        conn = r.connect(host=host, port=port, timeout=5, **dump_mod.credentials())
     except Exception as exc:
         log.warning(
             "could not connect to %s:%d for pre-restore probe (%s)", host, port, exc
@@ -400,7 +400,13 @@ def _materialise_fake_storage(args, db_dir: Path | None) -> None:
         log.info(
             "connecting to %s:%d/%s for storage layout", host, port, args.restore_db
         )
-        conn = r.connect(host=host, port=port, db=args.restore_db, timeout=10)
+        conn = r.connect(
+            host=host,
+            port=port,
+            db=args.restore_db,
+            timeout=10,
+            **dump_mod.credentials(),
+        )
         try:
             storage_rows = list(r.db(args.restore_db).table("storage").run(conn))
             media_rows = list(r.db(args.restore_db).table("media").run(conn))
