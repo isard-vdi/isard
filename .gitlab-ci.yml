@@ -672,6 +672,48 @@ test-e2e:
     reports:
       junit: testing/e2e/test-results/junit.xml
 
+test-e2e-frontend:
+  extends:
+    - .real-deployment
+    - ".bun-cache:component/frontend"
+  variables:
+    E2E_BUN_IMAGE: !reference [.base-bun, image]
+    E2E_WORKERS: "4"
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+      allow_failure: true
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - component/frontend/**/*
+        - docker/static/**/*
+      when: manual
+      allow_failure: true
+  before_script:
+    - !reference [.real-deployment, before_script]
+    # Download bun
+    - docker create --name bun-bin $E2E_BUN_IMAGE
+    - docker cp bun-bin:/usr/local/bin/bun /usr/local/bin/bun
+    - docker rm bun-bin
+  script:
+    - make test-e2e-frontend && TEST_RC=0 || TEST_RC=$?
+    - docker-compose -f docker-compose.e2e.yml logs &> docker-compose.log
+    # Playwright writes [[ATTACHMENT|<path>]] relative to junit.xml; GitLab
+    # resolves them from CI_PROJECT_DIR, so prepend the dir prefix.
+    - |
+      if [ -f component/frontend/test-results/junit.xml ]; then
+        sed -i 's#\[\[ATTACHMENT|#\[\[ATTACHMENT|component/frontend/test-results/#g' component/frontend/test-results/junit.xml
+      fi
+    - exit $TEST_RC
+  artifacts:
+    when: always
+    paths:
+      - docker-compose.log
+      - component/frontend/test-results/
+      - component/frontend/playwright-report/
+    reports:
+      junit: component/frontend/test-results/junit.xml
+
 release:
   # semantic-release pushes the tag and creates the release; cancelling it
   # mid-flight leaves one without the other, so it opts out of the default.

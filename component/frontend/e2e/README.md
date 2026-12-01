@@ -5,8 +5,11 @@ IsardVDI stack serving the production bundle, never against `vite dev`.
 
 ## Running
 
-From `component/frontend`, on a host running the stack, with a local browser
-(`bunx playwright install chromium` once):
+From the repository root, on a host running the stack, `make test-e2e-frontend` seeds the test
+database, type-checks and runs every test in the pinned Playwright image. Narrow it with
+`E2E_ARGS='tests/login'`.
+
+From `component/frontend`, with a local browser (`bunx playwright install chromium` once):
 
 ```bash
 E2E_BASE_URL=https://localhost bun run test:e2e
