@@ -25,7 +25,8 @@ import {
   isTemplateNotReady,
   templateProgressPercent,
   templateRowCellClass,
-  templateStatus
+  templateStatus,
+  withoutTemplatesBeingCreated
 } from '@/components/template-status'
 
 const { t, d } = useI18n()
@@ -123,7 +124,7 @@ const withOwnerName = (template: UserSharedTemplate) => ({
 })
 
 const userSharedTemplates = computed(() => {
-  return (sharedTemplates?.value?.templates || []).map(withOwnerName)
+  return withoutTemplatesBeingCreated(sharedTemplates?.value?.templates ?? []).map(withOwnerName)
 })
 
 const userSharedTemplatesHeader = computed(() => [
