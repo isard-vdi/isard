@@ -65,6 +65,8 @@ interface Props {
   rows: Record<string, unknown>[]
   pageSize?: number
   rowClass?: HTMLAttributes['class']
+  /** Per-row classes, merged after `rowClass`, e.g. to set apart a row's state. */
+  getRowClass?: (row: Record<string, unknown>) => HTMLAttributes['class']
   higlightedRowId?: string
   isClickable: boolean
   defaultSort?: { key: string; desc?: boolean }
@@ -79,6 +81,7 @@ defineOptions({ inheritAttrs: false })
 const props = withDefaults(defineProps<Props>(), {
   pageSize: 10,
   higlightedRowId: undefined,
+  getRowClass: undefined,
   isClickable: false,
   defaultSort: undefined,
   cellClass: undefined,
@@ -242,7 +245,7 @@ const HEADER_SIZER_CLASSES = 'invisible h-0 overflow-hidden border-0'
               v-for="(row, rowIndex) in table.getPaginationRowModel().rows"
               :key="row.id"
               :class="
-                cn(props.rowClass, {
+                cn(props.rowClass, props.getRowClass?.(row.original), {
                   'bg-brand-100 hover:bg-brand-200':
                     row.original.id && row.original.id === props.higlightedRowId,
                   'cursor-pointer': props.isClickable === true

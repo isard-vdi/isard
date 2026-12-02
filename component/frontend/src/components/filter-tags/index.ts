@@ -26,7 +26,7 @@ export const pickFilterTags = (
     })
   )
 
-export type FilterTone = DomainKind | 'neutral' | 'brand'
+export type FilterTone = DomainKind | 'neutral' | 'brand' | 'info'
 
 export interface FilterToneStyle {
   /** The tag's fill and the text that stays readable on it. */
@@ -77,6 +77,13 @@ const FILTER_TONE_STYLES: Record<FilterTone, FilterToneStyle> = {
     fill: 'bg-brand-100 text-gray-warm-900',
     count: 'bg-brand-200',
     iconColor: 'brand-700'
+  },
+  // For values whose badge in the table is already coloured, so the filter
+  // reads as its legend; the colours are Badge's `blue`.
+  info: {
+    fill: 'bg-info-100 text-info-800',
+    count: 'bg-base-white/60',
+    iconColor: 'info-600'
   }
 }
 

@@ -92,10 +92,18 @@ const props = withDefaults(
     size?: keyof typeof sizes
     class?: HTMLAttributes['class']
     border?: boolean
+    iconColor?: string
+    /**
+     * Reserves room for this text instead of `content`'s own width, so badges
+     * stacked in a column can share the width of the longest one.
+     */
+    widthOf?: string
   }>(),
   {
     border: false,
-    size: 'md'
+    size: 'md',
+    iconColor: undefined,
+    widthOf: undefined
   }
 )
 
@@ -123,7 +131,21 @@ const shape = computed(() => shapes[props.shape] ?? shapes.square)
       )
     "
   >
-    <Icon v-if="props.icon" :name="props.icon" :size="size.icon" :stroke-color="color.icon" />
-    <span>{{ props.content }}</span>
+    <!-- `leading` replaces the icon with any other mark, e.g. a status dot. -->
+    <slot name="leading">
+      <Icon
+        v-if="props.icon"
+        :name="props.icon"
+        :size="size.icon"
+        :stroke-color="props.iconColor ?? color.icon"
+      />
+    </slot>
+    <span v-if="props.widthOf" class="inline-grid">
+      <span aria-hidden="true" class="invisible col-start-1 row-start-1 h-0">{{
+        props.widthOf
+      }}</span>
+      <span class="col-start-1 row-start-1">{{ props.content }}</span>
+    </span>
+    <span v-else>{{ props.content }}</span>
   </div>
 </template>
