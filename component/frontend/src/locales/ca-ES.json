@@ -643,11 +643,13 @@
       "data-table": {
         "headers": {
           "visibility": "Visibilitat",
-          "name": "Desplegament",
+          "name": "Nom",
           "description": "Descripció",
           "started-desktops": "Iniciats",
-          "visible-desktops": "Visibles",
           "total-users": "Usuaris"
+        },
+        "debug-options": {
+          "copy-id": "Copia l'ID del desplegament"
         }
       },
       "table-title": "Fes clic en un desplegable per veure i gestionar els detalls",
@@ -658,6 +660,7 @@
         "status": {
           "started": "Iniciats",
           "visible": "Visibles",
+          "partial": "Parcialment visibles",
           "hidden": "Ocults",
           "label": "Estat"
         }
@@ -685,7 +688,8 @@
       "visibility": {
         "visible": "Visible",
         "hidden": "Ocult",
-        "mixed": "Parcialment visible"
+        "mixed": "Parcialment visible",
+        "tooltip": "{state} · {visible} de {total} escriptoris visibles"
       },
       "actions": {
         "go-to-direct-viewer": "Ves al visor directe"

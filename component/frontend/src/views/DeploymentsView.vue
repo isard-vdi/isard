@@ -13,14 +13,22 @@ import {
   updateDeploymentCoOwnersMutation
 } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
 import { type ErrorResponse, type OwnedDeployment } from '@/gen/oas/apiv4'
-import { visibilityStateFromCounts } from '@/lib/deployment-visibility'
+import {
+  visibilityKey,
+  visibilityStateFromCounts,
+  visibilityStyle,
+  VISIBILITY_LABELS,
+  type VisibilityKey
+} from '@/lib/deployment-visibility'
 import { QuotaExceededModal } from '@/components/modal'
 import { AllowedModal, type AllowedOption, type AllowedSelection } from '@/components/modal/allowed'
 import { toast } from '@/components/ui/toast'
 import { DeleteModal } from '@/components/deployments/actions/delete-modal'
 import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
 import Badge from '@/components/badge/Badge.vue'
-import BadgeInfo from '@/components/badge/info/BadgeInfo.vue'
+import DomainImage from '@/components/domain/DomainImage.vue'
+import { Icon } from '@/components/icon'
+import { TruncatedText } from '@/components/truncated-text'
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -31,7 +39,13 @@ import {
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
-import { cn } from '@/lib/utils'
+import { cn, copyToClipboard } from '@/lib/utils'
+import {
+  ContextMenu,
+  ContextMenuTrigger,
+  ContextMenuContent,
+  ContextMenuItem
+} from '@/components/ui/context-menu'
 import { QUOTA_STALE_TIME } from '@/lib/constants'
 import { RecreateModal } from '@/components/deployments/actions/recreate-modal'
 import { DownloadCsvModal } from '@/components/deployments/actions/download-csv-modal'
@@ -90,34 +104,50 @@ const clearDeploymentFilters = () => {
   deploymentFilterTags.value = emptyFilterTags(DEPLOYMENT_FILTER_CATEGORIES)
 }
 
+// Derived from the counts, not from tag_visible alone: that flag is the OR
+// over the desktops, so it cannot tell "all visible" from "some visible".
+const deploymentVisibility = (deployment: OwnedDeployment): VisibilityKey =>
+  visibilityKey(
+    visibilityStateFromCounts(
+      deployment.visible_desktops,
+      deployment.total_desktops,
+      !!deployment.tag_visible
+    )
+  )
+
+const VISIBILITY_FILTER_ORDER: VisibilityKey[] = ['visible', 'partial', 'hidden']
+
 const deploymentFilterCategories = computed<FilterCategory[]>(() => {
   const all = deployments.value?.deployments ?? []
-  const visible = all.filter((deployment) => deployment.tag_visible === true).length
   return [
     {
       key: 'status',
       label: t('views.deployments.filters.status.label'),
-      options: [
-        {
-          value: 'visible',
-          label: t('views.deployments.filters.status.visible'),
-          count: visible,
-          icon: 'eye'
-        },
-        {
-          value: 'hidden',
-          label: t('views.deployments.filters.status.hidden'),
-          count: all.length - visible,
-          icon: 'eye-off'
-        }
-      ]
+      options: VISIBILITY_FILTER_ORDER.map((key) => ({
+        value: key,
+        label: t(`views.deployments.filters.status.${key}`),
+        count: all.filter((deployment) => deploymentVisibility(deployment) === key).length,
+        icon: visibilityStyle(key).icon,
+        tone: visibilityStyle(key).filterTone
+      }))
     }
   ]
 })
 
+// The API returns deployments unordered (owned, then co-owned), and they
+// carry no date to sort by recency like the other tables do.
+const DEPLOYMENTS_DEFAULT_SORT = { key: 'name', desc: false }
+
 const filteredDeployments = computed(() => {
   const allDeployments = deployments.value?.deployments ?? []
-  return allDeployments.filter(areDeploymentsVisible)
+  return allDeployments.filter(areDeploymentsVisible).map((deployment) => ({
+    ...deployment,
+    // Only feeds the column's sort, so "5/15" lands between "0/24" and
+    // "12/12" rather than by raw visible count.
+    visibility_ratio: deployment.total_desktops
+      ? deployment.visible_desktops / deployment.total_desktops
+      : Number(!!deployment.tag_visible)
+  }))
 })
 
 // Visibility
@@ -130,8 +160,7 @@ const areDeploymentsVisible = (deployments: OwnedDeployment) => {
 
   const statuses = deploymentFilterTags.value.status ?? []
   const matchesVisibility =
-    statuses.length === 0 ||
-    statuses.includes(deployments.tag_visible === true ? 'visible' : 'hidden')
+    statuses.length === 0 || statuses.includes(deploymentVisibility(deployments))
 
   return matchesSearch && matchesVisibility
 }
@@ -141,12 +170,11 @@ const inputSearch = ref<string>('')
 // Data Table Header
 const header = computed(() => [
   {
-    key: 'tag_visible',
-    name: t('views.deployments.data-table.headers.visibility'),
-    sortable: true,
-    // Fixed rather than max-content: the longest badge is "partially visible",
-    // and sizing to it shifts every other column as soon as one row has it.
-    width: '240px'
+    key: 'image',
+    name: '',
+    sortable: false,
+    width: 'min-content',
+    cellClass: 'pl-3.5'
   },
   {
     key: 'name',
@@ -159,22 +187,24 @@ const header = computed(() => [
     sortable: true
   },
   {
-    key: 'started_desktops',
-    name: t('views.deployments.data-table.headers.started-desktops'),
+    key: 'visibility_ratio',
+    name: t('views.deployments.data-table.headers.visibility'),
     sortable: true,
     width: 'minmax(max-content, 120px)'
   },
   {
-    key: 'visible_desktops',
-    name: t('views.deployments.data-table.headers.visible-desktops'),
+    key: 'started_desktops',
+    name: t('views.deployments.data-table.headers.started-desktops'),
     sortable: true,
-    width: 'minmax(max-content, 120px)'
+    width: 'minmax(max-content, 120px)',
+    headerClass: 'justify-center'
   },
   {
     key: 'total_users',
     name: t('views.deployments.data-table.headers.total-users'),
     sortable: true,
-    width: 'minmax(max-content, 120px)'
+    width: 'minmax(max-content, 120px)',
+    headerClass: 'justify-center'
   },
   {
     key: 'dropdown_menu',
@@ -189,31 +219,53 @@ const totalDeployments = computed(() => deployments.value?.deployments?.length ?
 
 const isFirstRun = computed(() => !deploymentsArePending.value && totalDeployments.value === 0)
 
-// Derived from the counts, not from tag_visible alone: that flag is the OR
-// over the desktops, so it cannot tell "all visible" from "some visible".
-const badgeState = (deployment: OwnedDeployment) => {
-  const state = visibilityStateFromCounts(
-    deployment.visible_desktops,
-    deployment.total_desktops,
-    !!deployment.tag_visible
-  )
-  if (state === 'indeterminate') {
-    return {
-      color: 'lightyellow' as const,
-      content: t('views.deployments.visibility.mixed'),
-      icon: 'minus',
-      shape: 'square' as const,
-      class: 'gap-2 whitespace-nowrap'
-    }
-  }
+const isHidden = (deployment: OwnedDeployment) => deploymentVisibility(deployment) === 'hidden'
+
+const ROW_MARK =
+  "relative before:absolute before:inset-y-3 before:left-0 before:w-[3px] before:rounded-full before:content-['']"
+const deploymentRowClass = (row: Record<string, unknown>) =>
+  isHidden(row as OwnedDeployment)
+    ? `${ROW_MARK} bg-gray-warm-100 before:bg-gray-warm-300`
+    : `${ROW_MARK} before:bg-secondary-2-500`
+
+const countBadgeClass = (row: Record<string, unknown>) =>
+  isHidden(row as OwnedDeployment) && 'bg-base-white'
+
+const visibilityLabel = (deployment: OwnedDeployment) =>
+  t('views.deployments.visibility.tooltip', {
+    state: t(VISIBILITY_LABELS[deploymentVisibility(deployment)]),
+    visible: deployment.visible_desktops,
+    total: deployment.total_desktops
+  })
+
+const visibilityFraction = (deployment: OwnedDeployment) =>
+  `${deployment.visible_desktops}/${deployment.total_desktops}`
+
+const startedFraction = (deployment: OwnedDeployment) =>
+  `${deployment.started_desktops}/${deployment.total_desktops}`
+
+const longest = (texts: string[]) =>
+  texts.reduce((widest, text) => (text.length > widest.length ? text : widest), '')
+const widestBadgeText = computed(() => {
+  const all = deployments.value?.deployments ?? []
   return {
-    color: state ? ('blue' as const) : ('gray' as const),
-    content: state
-      ? t('views.deployments.visibility.visible')
-      : t('views.deployments.visibility.hidden'),
-    icon: state ? 'eye' : 'eye-off',
+    visibility: longest(all.map(visibilityFraction)),
+    started: longest(all.map(startedFraction)),
+    users: longest(all.map((deployment) => String(deployment.total_users)))
+  }
+})
+
+const badgeState = (deployment: OwnedDeployment) => {
+  const style = visibilityStyle(deploymentVisibility(deployment))
+  return {
+    color: style.color,
+    icon: style.icon,
+    iconColor: style.iconColor,
+    content: visibilityFraction(deployment),
+    widthOf: widestBadgeText.value.visibility,
     shape: 'square' as const,
-    class: 'gap-2 whitespace-nowrap'
+    size: 'sm' as const,
+    class: cn('gap-1.5 whitespace-nowrap tabular-nums', style.badgeClass)
   }
 }
 
@@ -547,31 +599,137 @@ const DEPLOYMENTS_SEARCH_INPUT_ID = 'deployments-search'
         :headers="header"
         :rows="filteredDeployments"
         :is-clickable="true"
+        :default-sort="DEPLOYMENTS_DEFAULT_SORT"
         row-class="hover:bg-brand-100"
+        :get-row-class="deploymentRowClass"
         cell-class="h-19"
         sticky-header
         sticky-footer
         @row-click="goToDeployment"
       >
-        <template #cell-tag_visible="{ row }">
-          <Badge v-bind="badgeState(row as OwnedDeployment)" />
+        <template #cell-image="{ row }">
+          <DomainImage
+            :image-url="row.image?.url"
+            variant="compact"
+            :class="
+              cn('size-12 shrink-0 rounded-lg', isHidden(row as OwnedDeployment) && 'opacity-60')
+            "
+          >
+            <ContextMenu>
+              <ContextMenuTrigger class="absolute inset-0" />
+              <ContextMenuContent class="bg-white border border-gray-warm-300 rounded-lg">
+                <ContextMenuItem @click.stop="copyToClipboard(row.id)">{{
+                  t('views.deployments.data-table.debug-options.copy-id')
+                }}</ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
+          </DomainImage>
+        </template>
+        <template #cell-visibility_ratio="{ row }">
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <Badge
+                v-bind="badgeState(row as OwnedDeployment)"
+                :aria-label="visibilityLabel(row as OwnedDeployment)"
+              />
+            </TooltipTrigger>
+            <TooltipContent :title="visibilityLabel(row as OwnedDeployment)" />
+          </Tooltip>
         </template>
         <template #cell-name="{ row }">
-          <div class="text-sm font-semibold">{{ row.name }}</div>
-        </template>
-        <template #cell-description="{ row }">
-          <div class="text-xs font-medium text-gray-warm-600 pr-2 line-clamp-2">
-            {{ row.description }}
+          <div class="flex min-w-0 flex-col gap-0.5">
+            <div class="text-sm font-semibold text-brand-700">{{ row.name }}</div>
+            <div
+              v-if="isHidden(row as OwnedDeployment)"
+              class="inline-flex w-max max-w-full items-center gap-1.5 text-xs font-semibold text-gray-warm-600"
+            >
+              <Icon
+                name="eye-off"
+                class="size-3.5 shrink-0"
+                stroke-color="currentColor"
+                aria-hidden="true"
+              />
+              <span class="truncate">{{ t('views.deployments.visibility.hidden') }}</span>
+            </div>
           </div>
         </template>
-        <template #cell-started_desktops="{ row }">
-          <BadgeInfo icon="power-01" :content="row.started_desktops" />
+        <template #cell-description="{ row }">
+          <TruncatedText
+            v-if="row.description"
+            :title="row.description"
+            :lines="2"
+            class="text-xs text-gray-warm-600"
+          />
         </template>
-        <template #cell-visible_desktops="{ row }">
-          <BadgeInfo icon="eye" :content="row.visible_desktops" />
+        <template #cell-started_desktops="{ row }">
+          <div class="flex w-full justify-center">
+            <div class="grid">
+              <span
+                aria-hidden="true"
+                class="invisible col-start-1 row-start-1 h-0 overflow-hidden whitespace-nowrap pr-6 text-xs font-semibold"
+              >
+                {{ t('views.deployments.data-table.headers.started-desktops') }}
+              </span>
+              <Badge
+                color="gray"
+                shape="square"
+                size="sm"
+                :content="startedFraction(row as OwnedDeployment)"
+                :width-of="widestBadgeText.started"
+                :class="
+                  cn(
+                    'col-start-1 row-start-1 gap-1.5 justify-self-start whitespace-nowrap tabular-nums',
+                    !row.started_desktops && 'text-gray-warm-500',
+                    countBadgeClass(row)
+                  )
+                "
+              >
+                <template #leading>
+                  <span
+                    aria-hidden="true"
+                    class="flex size-3.5 shrink-0 items-center justify-center"
+                  >
+                    <span
+                      :class="
+                        cn(
+                          'size-2 rounded-full',
+                          row.started_desktops
+                            ? 'bg-success-500 ring-3 ring-success-100'
+                            : 'ring-[1.5px] ring-inset ring-gray-warm-300'
+                        )
+                      "
+                    />
+                  </span>
+                </template>
+              </Badge>
+            </div>
+          </div>
         </template>
         <template #cell-total_users="{ row }">
-          <BadgeInfo icon="user-03" :content="row.total_users" />
+          <div class="flex w-full justify-center">
+            <div class="grid">
+              <span
+                aria-hidden="true"
+                class="invisible col-start-1 row-start-1 h-0 overflow-hidden whitespace-nowrap pr-6 text-xs font-semibold"
+              >
+                {{ t('views.deployments.data-table.headers.total-users') }}
+              </span>
+              <Badge
+                color="gray"
+                shape="square"
+                size="sm"
+                icon="user-03"
+                :content="String(row.total_users)"
+                :width-of="widestBadgeText.users"
+                :class="
+                  cn(
+                    'col-start-1 row-start-1 gap-1.5 justify-self-start whitespace-nowrap tabular-nums',
+                    countBadgeClass(row)
+                  )
+                "
+              />
+            </div>
+          </div>
         </template>
         <template #cell-dropdown_menu="{ row }">
           <Tooltip>
