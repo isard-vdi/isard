@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""docker/db/provision.py against a real server: each service user can do its job and nothing more."""
+"""docker/db/provision.py, role mode, against a real server: each service user can do its job and nothing more."""
 
 import json
 import os
@@ -62,7 +62,7 @@ def server(provision, monkeypatch):
             r.db(database).table(table).insert(
                 [{"id": f"{table}-{i}", "n": i} for i in range(3)]
             ).run(conn)
-        provision["provision"](conn, database=database)
+        provision["provision"](conn, database=database, mode="role")
         yield {
             "conn": conn,
             "database": database,
@@ -169,7 +169,7 @@ def test_provisioning_twice_changes_nothing(server):
     before = sorted(
         permissions.filter(r.row["user"].match("^isard_")).run(conn), key=str
     )
-    server["provision"]["provision"](conn, database=server["database"])
+    server["provision"]["provision"](conn, database=server["database"], mode="role")
 
     assert (
         sorted(permissions.filter(r.row["user"].match("^isard_")).run(conn), key=str)
@@ -182,7 +182,7 @@ def test_a_user_no_longer_listed_is_removed(server):
     accounts = r.db("rethinkdb").table("users")
     accounts.insert({"id": "isard_retired", "password": "x"}).run(conn)
 
-    server["provision"]["provision"](conn, database=server["database"])
+    server["provision"]["provision"](conn, database=server["database"], mode="role")
 
     assert accounts.get("isard_retired").run(conn) is None
 
@@ -191,7 +191,9 @@ def test_a_new_password_replaces_the_old_one(server, monkeypatch):
     old = server["password"]("isard_apiv4")
     monkeypatch.setenv("RETHINKDB_APIV4_PASSWORD", "rotated-password")
 
-    server["provision"]["provision"](server["conn"], database=server["database"])
+    server["provision"]["provision"](
+        server["conn"], database=server["database"], mode="role"
+    )
 
     _connect("isard_apiv4", "rotated-password").close()
     with pytest.raises(ReqlAuthError):
@@ -203,7 +205,9 @@ def test_an_empty_service_password_stops_before_touching_anything(server, monkey
     monkeypatch.setenv("RETHINKDB_APIV4_PASSWORD", "would-be-rotated")
 
     with pytest.raises(SystemExit, match="RETHINKDB_BASTION_PASSWORD"):
-        server["provision"]["provision"](server["conn"], database=server["database"])
+        server["provision"]["provision"](
+            server["conn"], database=server["database"], mode="role"
+        )
     _connect("isard_apiv4", server["password"]("isard_apiv4")).close()
 
 
@@ -351,7 +355,9 @@ def test_consulta_cannot_grant_itself_more(server):
 def test_provisioning_again_keeps_consulta_and_its_password(server):
     _as_consulta(server)[0].close()
 
-    server["provision"]["provision"](server["conn"], database=server["database"])
+    server["provision"]["provision"](
+        server["conn"], database=server["database"], mode="role"
+    )
 
     conn, db = _as_consulta(server)
     assert db.table("users").count().run(conn) == 3

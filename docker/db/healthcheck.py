@@ -8,8 +8,12 @@ import sys
 from rethinkdb import r
 
 try:
-    if not os.path.exists("/tmp/isard-db-provisioned"):
-        sys.exit(1)
+    with open("/tmp/isard-db-provisioned") as flag:
+        provisioner = int(flag.read())
+    # the provisioner keeps the permissions of every new table in place, so it must still be running
+    with open(f"/proc/{provisioner}/stat") as stat:
+        if stat.read().rsplit(")", 1)[1].split()[0] == "Z":
+            sys.exit(1)
     conn = r.connect(
         "127.0.0.1",
         28015,
