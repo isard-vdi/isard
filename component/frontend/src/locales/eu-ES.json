@@ -71,20 +71,6 @@
         "title": "Zakarrontziko elementua"
       }
     },
-    "bookings": {
-      "summary": {
-        "title": "Erreserbak",
-        "subtitle": "Ikusi zure hurrengo eta azken erreserbak"
-      },
-      "item": {
-        "title": "Erreserbak",
-        "subtitle": "Erreserbatu denbora mahaigain edo hedaketa batean"
-      }
-    },
-    "planning": {
-      "title": "Plangintza",
-      "subtitle": "Plangintzatu erreserbagarri diren baliabideen erabilgarritasuna"
-    },
     "notification-title-template": "({n}) {title}",
     "forgot-password": {
       "title": "Pasahitza ahaztu duzu?"
@@ -2713,68 +2699,6 @@
         "cancel": "Itzuli euskarriei"
       }
     },
-    "bookings": {
-      "errors": {
-        "end-before-start": "Erreserba amaitzeko ordua ezin da hasiera-ordua baino lehenagokoa izan",
-        "forbid": "Denbora gehiago behar duzu erreserba sortzeko",
-        "maximum-time": "Ezin duzu hain erreserba luzea sortu",
-        "minimum-time": "Erreserbak gutxienez 5 minutu iraun behar du",
-        "past-booking": "Ezin duzu erreserba bat sortu iraganean",
-        "no-availability": "Ez dago erabilgarritasunik hautatutako ordu-tartean"
-      },
-      "item": {
-        "enough-units": "Behar adina unitate",
-        "event-titles": {
-          "available": "Erabilgarri",
-          "overridable": "Ordezkagarria",
-          "unavailable": "Ez dago eskuragarri"
-        },
-        "modal": {
-          "cancel": "Ezeztatu",
-          "create": {
-            "button": "Gehitu erreserba",
-            "modal-title": "Gehitu erreserba"
-          },
-          "delete": {
-            "button": "Ezabatu"
-          },
-          "edit": {
-            "button": "Gorde aldaketak",
-            "modal-title": "Editatu erreserba"
-          },
-          "end-date": "Amaiera-data",
-          "end-time": "Amaitzeko ordua",
-          "profile": "Profila",
-          "select-profile": "Mesedez, hautatu profil bat",
-          "start-date": "Hasiera-data",
-          "start-time": "Hasiera-ordua",
-          "title": "Izenburua",
-          "view": {
-            "modal-title": "Ikusi erreserba"
-          }
-        },
-        "new-planning": {
-          "bookable-item": "Elementuaren izena",
-          "bookable-type": "Erreserba daitekeen mota"
-        },
-        "split-labels": {
-          "availability": "Prestasuna",
-          "bookings": "Erreserbak"
-        },
-        "status-bar": {
-          "buttons": {
-            "add-booking": "Gehitu erreserba"
-          },
-          "forbid-time": "Behar den aurrerapen-denbora",
-          "max-items": "Erreserben maximoa",
-          "max-time": "Erreserbaren gehienezko denbora"
-        },
-        "units": "unitate"
-      },
-      "summary": {
-        "title": "Zure erreserba guztiak"
-      }
-    },
     "form-header": {
       "cancel-creation": "Utzi sorkuntza",
       "cancel-edit": "Utzi edizioa",
@@ -3529,20 +3453,6 @@
         "generic": "Errore bat gertatu da",
         "not_found": "Erreserba ez da aurkitu",
         "booking_exceeds_max_time": "Ezin duzu GPUa hainbeste denboraz erreserbatu. Hautatu lehenagoko amaiera-ordu bat."
-      }
-    },
-    "planning": {
-      "errors": {
-        "conflict": "Plana lehendik dagoen plan bati gainjartzen zaio",
-        "generic": "Errore bat gertatu da",
-        "incorrect_new_plan_body_data": "Planaren datuak ez dira zuzenak",
-        "invalid_date_range": "Data-tartea ez da baliozkoa",
-        "invalid_end_date": "Amaiera-datak ez du balio",
-        "invalid_start_date": "Hasiera-datak ez du balio",
-        "no_available_profile": "Ez dago profilik elementu honetarako",
-        "not_found": "Ez da planik aurkitu",
-        "reservable_item_not_found": "Ez da aurkitu erreserbatu daitekeen elementua",
-        "unable_to_insert": "Ezin izan da plana sortu"
       }
     },
     "new-media": {

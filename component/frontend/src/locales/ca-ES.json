@@ -102,20 +102,6 @@
       "title": "Compartits amb tu",
       "subtitle": "Comença a treballar amb desplegaments creats per a tu"
     },
-    "bookings": {
-      "summary": {
-        "title": "Reserves",
-        "subtitle": "Revisa totes les teves reserves properes i recents"
-      },
-      "item": {
-        "title": "Reserves",
-        "subtitle": "Reserva temps en un escriptori o desplegament"
-      }
-    },
-    "planning": {
-      "title": "Planificació",
-      "subtitle": "Planifica la disponibilitat dels recursos reservables"
-    },
     "direct-viewer": {
       "title": "Visor directe"
     },
@@ -3008,68 +2994,6 @@
     "notification-modal": {
       "title": "Notificacions"
     },
-    "bookings": {
-      "errors": {
-        "end-before-start": "L'hora de fi de la reserva no pot ser anterior a l'hora d'inici",
-        "forbid": "Necessites més temps d'antelació per crear la reserva",
-        "maximum-time": "No pots crear una reserva tan llarga",
-        "minimum-time": "La reserva ha de durar com a mínim 5 minuts",
-        "past-booking": "No pots crear una reserva en el passat",
-        "no-availability": "No hi ha disponibilitat en la franja horària seleccionada"
-      },
-      "item": {
-        "enough-units": "Unitats suficients",
-        "event-titles": {
-          "available": "Disponible",
-          "overridable": "Substituïble",
-          "unavailable": "No disponible"
-        },
-        "modal": {
-          "cancel": "Cancel·la",
-          "create": {
-            "button": "Afegeix una reserva",
-            "modal-title": "Afegeix una reserva"
-          },
-          "delete": {
-            "button": "Elimina"
-          },
-          "edit": {
-            "button": "Desa els canvis",
-            "modal-title": "Edita la reserva"
-          },
-          "end-date": "Data de fi",
-          "end-time": "Hora de fi",
-          "profile": "Perfil",
-          "select-profile": "Si us plau, selecciona un perfil",
-          "start-date": "Data d'inici",
-          "start-time": "Hora d'inici",
-          "title": "Títol",
-          "view": {
-            "modal-title": "Mostra la reserva"
-          }
-        },
-        "new-planning": {
-          "bookable-item": "Nom de l'element",
-          "bookable-type": "Tipus reservable"
-        },
-        "split-labels": {
-          "availability": "Disponibilitat",
-          "bookings": "Reserves"
-        },
-        "status-bar": {
-          "buttons": {
-            "add-booking": "Afegeix una reserva"
-          },
-          "forbid-time": "Temps d'antelació necessari",
-          "max-items": "Màxim de reserves",
-          "max-time": "Temps màxim de reserva"
-        },
-        "units": "unitats"
-      },
-      "summary": {
-        "title": "Totes les teves reserves"
-      }
-    },
     "datatable": {
       "empty": "No hi ha escriptoris disponibles",
       "pagination": {
@@ -3520,20 +3444,6 @@
     },
     "loading": "S'està carregant...",
     "loading-error": "Error en carregar les dades",
-    "planning": {
-      "errors": {
-        "conflict": "El pla se solapa amb un pla existent",
-        "generic": "S'ha produït un error",
-        "incorrect_new_plan_body_data": "Les dades del pla són incorrectes",
-        "invalid_date_range": "L'interval de dates no és vàlid",
-        "invalid_end_date": "La data de fi no és vàlida",
-        "invalid_start_date": "La data d'inici no és vàlida",
-        "no_available_profile": "No hi ha cap perfil disponible per a aquest element",
-        "not_found": "Pla no trobat",
-        "reservable_item_not_found": "No s'ha trobat l'element reservable",
-        "unable_to_insert": "No s'ha pogut crear el pla"
-      }
-    },
     "edit-desktop": {
       "errors": {
         "generic": "Hi ha hagut un error en desar l’escriptori. Torna-ho a provar.",

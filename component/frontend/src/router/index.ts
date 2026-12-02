@@ -319,67 +319,6 @@ const router = createRouter({
               }
             }
           ]
-        },
-        {
-          path: 'bookings',
-          name: 'bookings-root',
-          meta: {
-            allowedTokenTypes: ['login'],
-            allowedRoles: ['admin', 'manager', 'advanced', 'user'] as Role[]
-          },
-          children: [
-            {
-              path: 'summary',
-              name: 'booking-summary',
-              beforeEnter: () => {
-                window.location.assign('/booking/summary')
-                return false
-              },
-              component: () => import('../views/booking/BookingSummaryView.vue'),
-              meta: {
-                title: 'router.bookings.summary.title',
-                subtitle: 'router.bookings.summary.subtitle'
-              }
-            },
-            {
-              path: ':type(desktop|deployment)/:id',
-              name: 'booking',
-              beforeEnter: (to) => {
-                window.location.assign(`/booking/${to.params.type}/${to.params.id}`)
-                return false
-              },
-              component: () => import('../views/booking/BookingView.vue'),
-              meta: {
-                title: 'router.bookings.item.title',
-                subtitle: 'router.bookings.item.subtitle'
-              }
-            }
-          ]
-        },
-        {
-          path: 'planning',
-          name: 'planning-root',
-          meta: {
-            allowedTokenTypes: ['login'],
-            // managers reach the planner when their category has the GPU
-            // plannings permission; the planner API is itself category-scoped
-            allowedRoles: ['admin', 'manager'] as Role[]
-          },
-          children: [
-            {
-              path: '',
-              name: 'planning',
-              beforeEnter: () => {
-                window.location.assign('/planning')
-                return false
-              },
-              component: () => import('../views/planning/PlanningView.vue'),
-              meta: {
-                title: 'router.planning.title',
-                subtitle: 'router.planning.subtitle'
-              }
-            }
-          ]
         }
       ]
     },
