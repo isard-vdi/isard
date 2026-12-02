@@ -135,14 +135,30 @@ def _promotion_detail(previous_status, previous_detail):
     return detail
 
 
+def _storage_deleted_detail(storage_id):
+    return f"storage_deleted: {storage_id}"
+
+
 def _promote_domains_to_stopped(storage_object):
     """Promote only domains waiting on storage to ``Stopped``.
 
     Skips domains currently running or in a transitional status so we
-    never yank a live VM from under the engine's state machine.
+    never yank a live VM from under the engine's state machine. A ``Failed``
+    one goes to ``StartingPaused`` only when this very disk failed it.
     """
     for domain in storage_object.domains:
         previous_status = domain.status
+        if previous_status == "Failed" and domain.detail == _storage_deleted_detail(
+            storage_object.id
+        ):
+            Domain.update_document_if(
+                domain.id,
+                {"status": "StartingPaused", "current_action": None},
+                field="status",
+                values=("Failed",),
+                validate=False,
+            )
+            continue
         if previous_status in _DOMAIN_PRE_READY_STATUSES:
             # the engine and the chain's later steps write these statuses too
             Domain.update_document_if(
@@ -393,9 +409,11 @@ def _apply_storage_update(storage_dict, observer=False, read_at=None):
         # and left the ``!= "deleted"`` test below unreachable. Both halves
         # reach the same distance — a disk marked orphan whose desktop still
         # reads Stopped is the failure this is here to prevent.
-        for domain in storage_object.domains + storage_object.domains_dependents(
-            include_deleted=True
-        ):
+        for domain in storage_object.domains:
+            domain.status = "Failed"
+            if status == "deleted":
+                domain.detail = _storage_deleted_detail(storage_object.id)
+        for domain in storage_object.domains_dependents(include_deleted=True):
             domain.status = "Failed"
         for child in storage_object.dependents(include_deleted=True):
             Storage.update_document_if(
