@@ -163,6 +163,17 @@ const measureColumns = () => {
 }
 
 useResizeObserver(() => (props.stickyHeader ? bodyGrid.value?.el : undefined), measureColumns)
+
+// The columns can be redistributed while the grid keeps its size: a web font
+// arriving after the first paint, or a cell's content changing width. Watching
+// each cell of the hidden sizer row (the body grid's first row) catches that,
+// which the grid's own box does not.
+const sizerCells = computed<HTMLElement[]>(() => {
+  void props.headers.length
+  const sizerRow = props.stickyHeader ? bodyGrid.value?.el?.firstElementChild : undefined
+  return sizerRow ? (Array.from(sizerRow.children) as HTMLElement[]) : []
+})
+useResizeObserver(sizerCells, measureColumns)
 watch(
   [() => props.stickyHeader, () => props.headers, () => table.getPaginationRowModel().rows],
   measureColumns,
