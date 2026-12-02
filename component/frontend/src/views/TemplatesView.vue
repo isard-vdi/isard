@@ -52,11 +52,13 @@ import { TemplateToggleVisibilityModal } from '@/components/template-toggle-visi
 import {
   TemplateStatusBadge,
   TemplateStatusImage,
-  isTemplateFailed,
+  isTemplateNotReady,
   isTemplateVisible,
+  templateProgressPercent,
   templateRowCellClass,
   templateStatus
 } from '@/components/template-status'
+import Progress from '@/components/ui/progress/Progress.vue'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { toggleVariants } from '@/components/ui/toggle'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -355,8 +357,9 @@ const handleSaveAllowed = (selection: AllowedSelection) => {
   updateTemplateAllowed({ path: { template_id: templateId }, body: selection })
 }
 
-const isFailed = isTemplateFailed
+const isNotReady = isTemplateNotReady
 const rowStatus = (row: Record<string, unknown>) => templateStatus(row, activeTab.value === 'user')
+const isCreating = (row: Record<string, unknown>) => rowStatus(row) === 'creating'
 const rowCellClass = (row: Record<string, unknown>) => templateRowCellClass(rowStatus(row))
 
 // `accessed` is only written on template create/duplicate, so it reads as the creation date
@@ -571,7 +574,14 @@ const TEMPLATE_DEFAULT_SORT = { key: 'accessed', desc: true }
       </template>
 
       <template #cell-description="{ row }">
-        <p class="text-xs font-medium text-gray-warm-600 line-clamp-2">
+        <div v-if="isCreating(row)">
+          <div class="text-end text-xs mb-0.5">{{ templateProgressPercent(row.progress) }}%</div>
+          <Progress
+            class="h-2 text-info-400 w-50"
+            :model-value="templateProgressPercent(row.progress)"
+          />
+        </div>
+        <p v-else class="text-xs font-medium text-gray-warm-600 line-clamp-2">
           {{ row.description }}
         </p>
       </template>
@@ -603,6 +613,7 @@ const TEMPLATE_DEFAULT_SORT = { key: 'accessed', desc: true }
                 icon="info-circle"
                 class="aspect-square p-[10px]"
                 :aria-label="t('views.templates.table.actions.info')"
+                :disabled="isCreating(row)"
                 @click="openTemplateInfoModal(row.id)"
               />
             </TooltipTrigger>
@@ -615,6 +626,7 @@ const TEMPLATE_DEFAULT_SORT = { key: 'accessed', desc: true }
                 hierarchy="secondary-gray"
                 :icon="isTemplateVisible(row) ? 'eye' : 'eye-off'"
                 class="aspect-square p-[10px]"
+                :disabled="isCreating(row)"
                 :aria-label="
                   t(`views.templates.table.actions.${isTemplateVisible(row) ? 'hide' : 'show'}`)
                 "
@@ -644,6 +656,7 @@ const TEMPLATE_DEFAULT_SORT = { key: 'accessed', desc: true }
                       icon="dots-vertical"
                       class="aspect-square p-[10px]"
                       :aria-label="t('common.actions.more')"
+                      :disabled="isCreating(row)"
                     />
                   </DropdownMenuTrigger>
 
@@ -679,7 +692,7 @@ const TEMPLATE_DEFAULT_SORT = { key: 'accessed', desc: true }
                         </Button>
                       </DropdownMenuItem>
                       <DropdownMenuItem
-                        :disabled="isFailed(row)"
+                        :disabled="isNotReady(row)"
                         @click="
                           handleWithDesktopQuotaCheck(
                             () => (convertModalData = { id: row.id, name: row.name })
@@ -697,7 +710,7 @@ const TEMPLATE_DEFAULT_SORT = { key: 'accessed', desc: true }
                         </Button>
                       </DropdownMenuItem>
                       <DropdownMenuItem
-                        :disabled="templateCreationCheckIsPending || isFailed(row)"
+                        :disabled="templateCreationCheckIsPending || isNotReady(row)"
                         @click="
                           handleWithTemplateQuotaCheck(() =>
                             router.push({
@@ -750,6 +763,7 @@ const TEMPLATE_DEFAULT_SORT = { key: 'accessed', desc: true }
                 icon="info-circle"
                 class="aspect-square p-[10px]"
                 :aria-label="t('views.templates.table.actions.info')"
+                :disabled="isCreating(row)"
                 @click="openTemplateInfoModal(row.id)"
               />
             </TooltipTrigger>
@@ -763,7 +777,7 @@ const TEMPLATE_DEFAULT_SORT = { key: 'accessed', desc: true }
                 icon="copy-07"
                 class="aspect-square p-[10px]"
                 :aria-label="t('views.templates.table.actions.duplicate')"
-                :disabled="templateCreationCheckIsPending || isFailed(row)"
+                :disabled="templateCreationCheckIsPending || isNotReady(row)"
                 @click="
                   handleWithTemplateQuotaCheck(() =>
                     router.push({ name: 'duplicate-template', params: { templateId: row.id } })

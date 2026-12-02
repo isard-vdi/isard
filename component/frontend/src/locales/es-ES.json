@@ -439,6 +439,8 @@
           "duplicate": "Duplicar plantilla",
           "info": "Información"
         },
+        "creating-badge": "Creando plantilla",
+        "creating-message": "Esta plantilla todavía se está creando. No se puede usar hasta que termine.",
         "failed-badge": "Plantilla con errores",
         "failed-message": "Esta plantilla ha fallado y no se puede usar para crear escritorios ni despliegues",
         "not-ready-message": "Esta plantilla todavía no está lista y no se puede usar para crear escritorios ni despliegues",
