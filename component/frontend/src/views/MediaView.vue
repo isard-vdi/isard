@@ -5,7 +5,6 @@ import {
   getUserSharedMediaOptions,
   startMediaDownloadMutation,
   abortMediaDownloadMutation,
-  deleteMediaMutation,
   checkQuotaNewMediaOptions,
   checkQuotaNewDesktopOptions,
   updateMediaAllowedMutation,
@@ -31,6 +30,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { Button } from '@/components/ui/button'
 import { useMutation } from '@tanstack/vue-query'
 import NewMediaModal from '@/components/media/NewMediaModal.vue'
+import { MediaDeleteModal } from '@/components/media/media-delete-modal'
 import { AlertModal, QuotaExceededModal } from '@/components/modal'
 import { AllowedModal, type AllowedSelection } from '@/components/modal/allowed'
 import { toast } from '@/components/ui/toast'
@@ -129,19 +129,6 @@ const { mutate: abortDownload } = useMutation({
       messageKey: 'views.media.action-error-modal.abort',
       detail: formatErrorDetail(error)
     }
-  }
-})
-
-const { mutate: deleteMedia, isPending: deleteMediaIsPending } = useMutation({
-  ...deleteMediaMutation(),
-  onError: (error) => {
-    actionErrorModal.value = {
-      messageKey: 'views.media.action-error-modal.delete',
-      detail: formatErrorDetail(error)
-    }
-  },
-  onSettled: (_data, _error) => {
-    closeDeleteModal()
   }
 })
 
@@ -390,6 +377,14 @@ const handleDeleteClick = (mediaId: string, mediaName: string) => {
 
 const closeDeleteModal = () => {
   deleteModalMediaData.value = null
+}
+
+const handleDeleteError = (error: unknown) => {
+  actionErrorModal.value = {
+    messageKey: 'views.media.action-error-modal.delete',
+    detail: formatErrorDetail(error)
+  }
+  closeDeleteModal()
 }
 
 const allowedModalMediaData = ref<{
@@ -681,38 +676,15 @@ const MEDIA_DEFAULT_SORT = { key: 'accessed', desc: true }
         </Button>
       </template>
     </EmptyState>
-    <!-- Delete Modal -->
-    <AlertModal
-      :open="deleteModalMediaData !== null"
-      level="danger"
-      :title="
-        t('views.media.delete-confirmation-modal.title', {
-          name: deleteModalMediaData?.name
-        })
-      "
-      :description="t('views.media.delete-confirmation-modal.subtitle')"
+    <MediaDeleteModal
+      v-if="deleteModalMediaData"
+      open
+      :media-id="deleteModalMediaData.id"
+      :media-name="deleteModalMediaData.name"
       @close="closeDeleteModal"
-    >
-      <template #footer>
-        <Button hierarchy="link-gray" @click="closeDeleteModal()">{{
-          t('views.media.delete-confirmation-modal.cancel')
-        }}</Button>
-
-        <Button
-          hierarchy="destructive"
-          :disabled="deleteMediaIsPending"
-          @click="deleteMedia({ path: { media_id: deleteModalMediaData!.id } })"
-        >
-          <Icon
-            v-if="deleteMediaIsPending"
-            class="motion-safe:animate-[spin_2s_linear_infinite]"
-            name="loading-02"
-            stroke-color="currentColor"
-          />
-          {{ t('views.media.delete-confirmation-modal.confirm') }}
-        </Button>
-      </template>
-    </AlertModal>
+      @deleted="closeDeleteModal"
+      @error="handleDeleteError"
+    />
   </PageContainer>
 
   <!-- Quota Exceeded Modal -->

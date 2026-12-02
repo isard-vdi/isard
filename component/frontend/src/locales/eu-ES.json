@@ -604,12 +604,6 @@
       "alloweds": {
         "success": "Baimendutako erabiltzaileak eta taldeak eguneratu dira",
         "error": "Baimendutako erabiltzaileak eta taldeak ezin izan dira eguneratu"
-      },
-      "delete-confirmation-modal": {
-        "title": "Euskarria ezabatu '{name}'",
-        "subtitle": "Ekintza hau ezin da desegin eta lotutako datu guztiak galduko dira.",
-        "cancel": "Ezeztatu",
-        "confirm": "Ezabatu"
       }
     },
     "rdp": {
@@ -2624,6 +2618,19 @@
       "year": "Urtea"
     },
     "media": {
+      "delete-modal": {
+        "title": "Euskarria ezabatu '{name}'",
+        "warning": "Euskarri hau mahaigain hauetatik kenduko da. Hauek guztiak geldituko dira martxan badaude.",
+        "empty": "Ez dago mahaigainik euskarri hau erabiltzen duenik. Ekintza hau ezin da desegin eta lotutako datu guztiak galduko dira.",
+        "headers": {
+          "kind": "Mota",
+          "name": "Izena",
+          "user": "Erabiltzailea"
+        },
+        "cancel": "Ezeztatu",
+        "confirm": "Ezabatu",
+        "load-error": "Ezin izan dira euskarri hau erabiltzen duten mahaigainak kargatu, beraz orain ezin da ezabatu. Itxi elkarrizketa-koadro hau eta saiatu berriro."
+      },
       "media-type": {
         "owned": "Nire euskarriak",
         "shared": "Partekatutako euskarriak"
