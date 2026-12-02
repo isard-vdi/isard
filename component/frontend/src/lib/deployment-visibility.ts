@@ -103,6 +103,41 @@ export function visibilityStateFromCounts(
   return visible === total ? true : 'indeterminate'
 }
 
+/** The tri-state as a key, for filters and lookups that cannot index by boolean. */
+export type VisibilityKey = 'visible' | 'partial' | 'hidden'
+
+export const visibilityKey = (state: VisibilityState): VisibilityKey =>
+  state === 'indeterminate' ? 'partial' : state ? 'visible' : 'hidden'
+
+const VISIBILITY_STYLES = {
+  seen: {
+    color: 'blue',
+    icon: 'eye',
+    iconColor: 'info-600',
+    badgeClass: '',
+    filterTone: 'info'
+  },
+  hidden: {
+    color: 'gray',
+    icon: 'eye-off',
+    iconColor: 'gray-warm-400',
+    badgeClass:
+      'bg-base-white text-gray-warm-500 shadow-none drop-shadow-none outline-[1.5px] outline-dashed outline-gray-warm-300 outline-offset-[-1.5px]',
+    filterTone: 'neutral'
+  }
+} as const
+
+/** The look of a state: blue as soon as some desktop is visible. */
+export const visibilityStyle = (key: VisibilityKey) =>
+  VISIBILITY_STYLES[key === 'hidden' ? 'hidden' : 'seen']
+
+/** i18n key of each state's name. */
+export const VISIBILITY_LABELS: Record<VisibilityKey, string> = {
+  visible: 'views.deployments.visibility.visible',
+  partial: 'views.deployments.visibility.mixed',
+  hidden: 'views.deployments.visibility.hidden'
+}
+
 /**
  * Re-derive every aggregate the API computes from the per-desktop rows.
  *
