@@ -102,20 +102,6 @@
       "title": "Compartidos contigo",
       "subtitle": "Empieza a trabajar con despliegues creados para ti"
     },
-    "bookings": {
-      "summary": {
-        "title": "Reservas",
-        "subtitle": "Revisa todas tus reservas próximas y recientes"
-      },
-      "item": {
-        "title": "Reservas",
-        "subtitle": "Reserva tiempo para un escritorio o despliegue"
-      }
-    },
-    "planning": {
-      "title": "Planificación",
-      "subtitle": "Planifica la disponibilidad de los recursos reservables"
-    },
     "direct-viewer": {
       "title": "Visor directo"
     },
@@ -3017,68 +3003,6 @@
         "too_large": "El archivo es demasiado grande. Tamaño máximo: 5 MB."
       }
     },
-    "bookings": {
-      "errors": {
-        "end-before-start": "La hora de fin de la reserva no puede ser anterior a la hora de inicio",
-        "forbid": "Necesitas más tiempo de antelación para crear la reserva",
-        "maximum-time": "No puedes crear una reserva tan larga",
-        "minimum-time": "La reserva debe durar al menos 5 minutos",
-        "past-booking": "No puedes crear una reserva en el pasado",
-        "no-availability": "No hay disponibilidad en la franja horaria seleccionada"
-      },
-      "item": {
-        "enough-units": "Unidades suficientes",
-        "event-titles": {
-          "available": "Disponible",
-          "overridable": "Sustituible",
-          "unavailable": "No disponible"
-        },
-        "modal": {
-          "cancel": "Cancelar",
-          "create": {
-            "button": "Añadir reserva",
-            "modal-title": "Añadir reserva"
-          },
-          "delete": {
-            "button": "Eliminar"
-          },
-          "edit": {
-            "button": "Guardar cambios",
-            "modal-title": "Editar reserva"
-          },
-          "end-date": "Fecha de fin",
-          "end-time": "Hora de fin",
-          "profile": "Perfil",
-          "select-profile": "Por favor, selecciona un perfil",
-          "start-date": "Fecha de inicio",
-          "start-time": "Hora de inicio",
-          "title": "Título",
-          "view": {
-            "modal-title": "Ver reserva"
-          }
-        },
-        "new-planning": {
-          "bookable-item": "Nombre del elemento",
-          "bookable-type": "Tipo reservable"
-        },
-        "split-labels": {
-          "availability": "Disponibilidad",
-          "bookings": "Reservas"
-        },
-        "status-bar": {
-          "buttons": {
-            "add-booking": "Añadir reserva"
-          },
-          "forbid-time": "Tiempo de antelación necesario",
-          "max-items": "Máximo de reservas",
-          "max-time": "Tiempo máximo de reserva"
-        },
-        "units": "unidades"
-      },
-      "summary": {
-        "title": "Todas tus reservas"
-      }
-    },
     "date-picker": {
       "apply": "Aplicar",
       "cancel": "Cancelar",
@@ -3606,20 +3530,6 @@
     },
     "loading": "Cargando...",
     "loading-error": "Error al cargar los datos",
-    "planning": {
-      "errors": {
-        "conflict": "El plan se solapa con un plan existente",
-        "generic": "Se ha producido un error",
-        "incorrect_new_plan_body_data": "Los datos del plan son incorrectos",
-        "invalid_date_range": "El rango de fechas no es válido",
-        "invalid_end_date": "La fecha de fin no es válida",
-        "invalid_start_date": "La fecha de inicio no es válida",
-        "no_available_profile": "No hay ningún perfil disponible para este elemento",
-        "not_found": "Plan no encontrado",
-        "reservable_item_not_found": "No se ha encontrado el elemento reservable",
-        "unable_to_insert": "No se ha podido crear el plan"
-      }
-    },
     "edit-deployment": {
       "errors": {
         "generic": {
