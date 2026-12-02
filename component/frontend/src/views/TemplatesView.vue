@@ -56,7 +56,8 @@ import {
   isTemplateVisible,
   templateProgressPercent,
   templateRowCellClass,
-  templateStatus
+  templateStatus,
+  withoutTemplatesBeingCreated
 } from '@/components/template-status'
 import Progress from '@/components/ui/progress/Progress.vue'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -192,10 +193,14 @@ const withOwnerName = (template: UserSharedTemplate) => ({
   owner: typeof template.user === 'string' ? template.user : (template.user?.name ?? '')
 })
 
+const visibleSharedTemplates = computed(() =>
+  withoutTemplatesBeingCreated(sharedTemplates.value?.templates ?? [])
+)
+
 const tableRows = computed(() => {
   // Only owned templates carry a visibility flag, so the filter is theirs alone.
   if (activeTab.value === 'shared') {
-    return (sharedTemplates.value?.templates || []).map(withOwnerName)
+    return visibleSharedTemplates.value.map(withOwnerName)
   }
 
   const visibility = templateFilterTags.value.visibility ?? []
@@ -209,7 +214,7 @@ const tableRows = computed(() => {
 // Unfiltered count of the active tab, to tell a first run from a fruitless search.
 const totalTemplates = computed(() =>
   activeTab.value === 'shared'
-    ? (sharedTemplates.value?.templates?.length ?? 0)
+    ? visibleSharedTemplates.value.length
     : (userTemplates.value?.templates?.length ?? 0)
 )
 

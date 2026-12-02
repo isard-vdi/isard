@@ -17,6 +17,13 @@ export const UNUSABLE_TEMPLATE_STATUSES: ReadonlySet<string> = new Set<string>([
   TemplateStatusEnum.DOWNLOADING
 ])
 
+export const isTemplateBeingCreated = (template: Record<string, unknown>) =>
+  template.status === TemplateStatusEnum.CREATING_TEMPLATE
+
+// Progress only reaches the owner, so the shared list leaves these rows out.
+export const withoutTemplatesBeingCreated = <T extends Record<string, unknown>>(templates: T[]) =>
+  templates.filter((template) => !isTemplateBeingCreated(template))
+
 export const isTemplateNotReady = (template: Record<string, unknown>) =>
   UNUSABLE_TEMPLATE_STATUSES.has(template.status as string)
 
