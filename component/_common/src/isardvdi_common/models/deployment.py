@@ -408,11 +408,24 @@ class Deployment(RethinkCustomBase):
                 "boots": "boot_order",
                 "videos": "videos",
             }
+            if table == "media":
+                deployments = r.table("deployments").filter(
+                    lambda deployment: deployment["create_dict"].contains(
+                        lambda create_item: create_item["hardware"]["isos"]
+                        .default([])
+                        .contains(lambda media: media["id"].eq(item["id"]))
+                        | create_item["hardware"]["floppies"]
+                        .default([])
+                        .contains(lambda media: media["id"].eq(item["id"]))
+                    )
+                )
+            else:
+                deployments = r.table("deployments").get_all(
+                    item["id"], index=indexes[table]
+                )
             with cls._rdb_context():
                 return list(
-                    r.table("deployments")
-                    .get_all(item["id"], index=indexes[table])
-                    .eq_join("user", r.table("users"))
+                    deployments.eq_join("user", r.table("users"))
                     .pluck(
                         {
                             "left": {"id": True},
