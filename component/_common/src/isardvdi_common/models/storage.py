@@ -206,6 +206,10 @@ PENDING_ACTIONS = {
         "flagged_by": ("the integrity on-disk dependents scan",),
         "cleared_by": "an admin decision",
     },
+    "find": {
+        "flagged_by": ("a storage refresh that did not find the file",),
+        "cleared_by": "find",
+    },
 }
 
 
@@ -917,9 +921,12 @@ class Storage(RethinkCustomBase):
         the row is ``damaged`` and the reading is not a deletion (only a check
         verdict, :meth:`write_check`, or a repair clears damage), when an
         ``observer`` reads a row some chain holds in ``maintenance``, or when
-        the row was deleted after the reading started (``read_at``).
+        the row was deleted after the reading started (``read_at``). An
+        ``observer`` never writes ``deleted``: its status is dropped.
         Returns the row's status afterwards, or None when there is no row."""
         data = {k: v for k, v in reading.items() if k != "id"}
+        if observer and data.get("status") == "deleted":
+            del data["status"]
         if "qemu-img-info" in data:
             # stamp when this size was read, so the sparsify-growth rule can tell a
             # recent baseline from one too old to read a delta against
@@ -1296,10 +1303,17 @@ class Storage(RethinkCustomBase):
         :type release_maintenance: bool
         :param update_parent: Also set ``parent`` from the backing the check reads
         :type update_parent: bool
-        :return: Task ID
+        :param blocking: ``False`` is a refresh nobody waits for: a disk that
+            already has a pending task is left alone and ``None`` is returned
+        :type blocking: bool
+        :return: Task ID, or ``None`` when a non-blocking refresh found the disk busy
         :rtype: str
         """
         self._refuse_if_recycled()
+        if not blocking:
+            pending = current_task_id(Task._redis, self.id)
+            if pending and Task.exists(pending) and Task(pending).pending:
+                return None
         update = {"queue": "core", "task": "storage_update"}
         if not release_maintenance:
             update["job_kwargs"] = {"kwargs": {"observer": True}}

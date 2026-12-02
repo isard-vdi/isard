@@ -311,6 +311,16 @@ class TestFailureIsNeverFatal:
         conn.zrevrange.side_effect = RuntimeError("redis down")
         assert owner_task_ids(conn, "d-1") == []
 
+    def test_a_read_failure_reraises_under_strict(self):
+        """A caller that must tell "no tasks" from "could not ask" -- the
+        migration's park gate -- reads ``strict=True`` and gets the exception,
+        not the same empty list a quiet disk returns."""
+        conn = MagicMock()
+        conn.zrevrange.side_effect = RuntimeError("redis down")
+        with pytest.raises(RuntimeError):
+            owner_task_ids(conn, "d-1", strict=True)
+        assert owner_task_ids(conn, "d-1") == []
+
 
 class TestCurrentTaskId:
     """``current_task_id`` is the primitive every reader of the retired row

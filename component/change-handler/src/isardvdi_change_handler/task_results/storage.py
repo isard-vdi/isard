@@ -353,7 +353,23 @@ def _apply_storage_update(storage_dict, observer=False, read_at=None):
             },
             if_absent=True,
         )
+    if (
+        observer
+        and storage_dict.get("status") == "deleted"
+        and status not in ("deleted", "maintenance", "recycled")
+    ):
+        Storage.flag_pending(
+            storage_dict["id"],
+            "find",
+            found_by="storage refresh",
+            detail={"reason": "the refresh did not find the file where it looked"},
+            if_absent=True,
+        )
     storage_object = Storage(storage_dict["id"])
+    if storage_dict.get("status") not in (None, "deleted") and "find" in (
+        getattr(storage_object, "pending_actions", None) or {}
+    ):
+        Storage.clear_pending(storage_dict["id"], "find")
     if grew:
         Storage.flag_pending(
             storage_dict["id"],

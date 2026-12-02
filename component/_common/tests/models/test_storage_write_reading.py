@@ -182,6 +182,32 @@ def test_the_chain_that_holds_maintenance_releases_it(store):
     assert Storage.write_reading({"id": "s1", "status": "ready"}) == "ready"
 
 
+def test_an_observer_that_finds_no_file_does_not_delete_a_ready_row(store):
+    """#8797: an OBSERVER read is a size refresh nobody asked to delete anything.
+    When its path has gone (the migration moved the disk out from under it) it
+    reports ``deleted`` -- but an observer must never turn that into a deletion of
+    a live row. The row (and the desktops behind it) must stay as they are; a
+    genuine ``find`` is what deletes. Fails on ``main``, where the observer's
+    ``deleted`` lands on the ``ready`` row and the change-handler then Fails every
+    desktop on it."""
+    Storage, rows = store
+    rows["s1"] = {"id": "s1", "status": "ready", "status_time": 1}
+    status = Storage.write_reading({"id": "s1", "status": "deleted"}, observer=True)
+    assert status == "ready"
+    assert rows["s1"]["status"] == "ready"
+    assert rows["s1"]["status_time"] == 1
+
+
+def test_a_non_observer_reading_still_deletes_a_ready_row(store):
+    """Control: a NON-observer read (a ``find``, an admin check) that finds no
+    file still deletes the row, exactly as before. Passes on ``main`` and after
+    the fix -- only the observer path changes."""
+    Storage, rows = store
+    rows["s1"] = {"id": "s1", "status": "ready", "status_time": 1}
+    assert Storage.write_reading({"id": "s1", "status": "deleted"}) == "deleted"
+    assert rows["s1"]["status"] == "deleted"
+
+
 def test_a_row_deleted_after_the_reading_started_stays_deleted(store):
     Storage, rows = store
     rows["s1"] = {"id": "s1", "status": "deleted", "status_time": 200}

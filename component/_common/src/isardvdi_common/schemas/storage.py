@@ -60,6 +60,8 @@ class StoragePendingAction(str, Enum):
     review_coherence = "review_coherence"
     #: on-disk disks still back onto this one though the database treats it as gone
     review_dependents = "review_dependents"
+    #: a refresh did not find the file, so a find has to look for it
+    find = "find"
 
 
 class FormatSpecific(BaseModel):

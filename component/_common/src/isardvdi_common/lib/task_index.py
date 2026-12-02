@@ -245,13 +245,16 @@ def drop_index(connection, owner_id, kind=STORAGE):
         log.warning("task index: could not drop %s", key, exc_info=True)
 
 
-def owner_task_ids(connection, owner_id, kind=STORAGE):
+def owner_task_ids(connection, owner_id, kind=STORAGE, strict=False):
     """``owner_id``'s task ids, newest first, proven to still exist.
 
     Members whose job rq has since dropped are removed from the answer AND
     from the index — the lazy half of "dangling is impossible". The liveness
     check is one pipelined sweep: per-member round trips make a full index cost
     an order of magnitude more.
+
+    ``strict=True`` re-raises a redis failure instead of answering ``[]``, for
+    a caller that must tell "no tasks" from "could not ask".
     """
     key = index_key(kind, owner_id)
     try:
@@ -271,4 +274,6 @@ def owner_task_ids(connection, owner_id, kind=STORAGE):
         return [job_id for job_id, exists in zip(members, alive) if exists]
     except Exception:
         log.warning("task index: could not read %s", key, exc_info=True)
+        if strict:
+            raise
         return []
