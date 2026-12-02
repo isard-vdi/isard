@@ -151,6 +151,12 @@ class TestAddStartNowLimit:
             "get_total_user_bookings_count",
             classmethod(lambda cls, user_id: 0),
         )
+        # Overlap is covered elsewhere; these cases are only about the limit.
+        monkeypatch.setattr(
+            mod.BookingsProcessed,
+            "_assert_no_item_overlap",
+            classmethod(lambda cls, *a, **kw: None),
+        )
         monkeypatch.setattr(
             mod.ReservablesPlannerProccess,
             "new_booking_plans",
@@ -200,5 +206,8 @@ class TestAddStartNowLimit:
         assert add_stub["insert"].call_count == 1
 
     def test_a_calendar_booking_is_not_held_to_it(self, add_stub):
+        # A calendar booking is bounded by max_time (700), not the start-now cap
+        # (120), so a 600-min window well over the cap is still booked.
+        add_stub["priority"]["value"] = _priority(120, 700)
         self._add(600, now=False, start=datetime.now(pytz.UTC) + timedelta(days=1))
         assert add_stub["insert"].call_count == 1

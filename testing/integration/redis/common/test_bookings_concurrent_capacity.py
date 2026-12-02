@@ -141,6 +141,9 @@ def store(monkeypatch):
             lambda cls, payload, item_type, item_id: {
                 "max_items": state.max_items,
                 "priority": {state.profile_for(item_id): 50},
+                # generous time rule: this file proves capacity/quota, not the window checks
+                "max_time": 100000,
+                "forbid_time": 0,
             }
         ),
     )
@@ -148,6 +151,12 @@ def store(monkeypatch):
         mod.BookingsProcessed,
         "get_total_user_bookings_count",
         classmethod(lambda cls, user_id: state.count_for_user(user_id)),
+    )
+    # Distinct desktops never overlap; the overlap read is not what this file tests.
+    monkeypatch.setattr(
+        mod.BookingsProcessed,
+        "_assert_no_item_overlap",
+        classmethod(lambda cls, *a, **kw: None),
     )
 
     def _new_booking_plans(payload, booking):

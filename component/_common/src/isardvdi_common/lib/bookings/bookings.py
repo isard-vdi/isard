@@ -55,6 +55,7 @@ _get_cached_deployment_bookings_cache: SynchronizedTTLCache = SynchronizedTTLCac
 class BookingsProcessed(RethinkSharedConnection):
 
     _rdb_table = "bookings"
+    MIN_BOOKING_MINUTES = 5  # the minimum window the booking UIs offer
 
     @classmethod
     @cached(cache=_get_cached_desktop_bookings_cache)
@@ -242,6 +243,69 @@ class BookingsProcessed(RethinkSharedConnection):
         cls.clear_get_cached_desktop_bookings_cache()
         cls.clear_get_cached_deployment_bookings_cache()
 
+    @staticmethod
+    def _validate_booking_times(start_dt, end_dt, priorities, now):
+        """Reject an incoherent, past, over-long or too-soon booking window."""
+        if end_dt <= start_dt:
+            raise Error(
+                "bad_request",
+                "Booking end must be after its start.",
+                description_code="booking_end_before_start",
+            )
+        if end_dt <= datetime.now(pytz.UTC):
+            raise Error(
+                "bad_request",
+                "A booking cannot be set wholly in the past.",
+                description_code="booking_in_the_past",
+            )
+        # now:true has its own start-now limit; the minimum, forbid_time and
+        # max_time gate only the scheduled path, as the browser does.
+        if not now:
+            if end_dt - start_dt < timedelta(
+                minutes=BookingsProcessed.MIN_BOOKING_MINUTES
+            ):
+                raise Error(
+                    "bad_request",
+                    "The booking is shorter than the minimum allowed.",
+                    description_code="booking_too_short",
+                )
+            if end_dt - start_dt > timedelta(minutes=priorities["max_time"]):
+                raise Error(
+                    "bad_request",
+                    "The booking is longer than the user may book.",
+                    description_code="booking_exceeds_max_time",
+                )
+            if start_dt <= datetime.now(pytz.UTC) + timedelta(
+                minutes=priorities["forbid_time"]
+            ):
+                raise Error(
+                    "bad_request",
+                    "The booking starts within the user's forbid_time window.",
+                    description_code="booking_within_forbid_time",
+                )
+
+    @classmethod
+    def _assert_no_item_overlap(cls, item_id, start_dt, end_dt, skip_booking_id=None):
+        """Refuse a second booking of the same item in an overlapping window.
+
+        Overlap is strict (half-open): windows that merely touch at a boundary
+        do not conflict, matching the browser's canCreate check.
+        """
+        with cls._rdb_context():
+            query = r.table("bookings").get_all(item_id, index="item_id")
+            query = query.filter(
+                lambda b: (b["start"] < end_dt) & (b["end"] > start_dt)
+            )
+            if skip_booking_id:
+                query = query.filter(lambda b: b["id"] != skip_booking_id)
+            overlapping = query.count().run(cls._rdb_connection)
+        if overlapping:
+            raise Error(
+                "conflict",
+                "The booking overlaps another booking for this item.",
+                description_code="booking_overlaps",
+            )
+
     @classmethod
     def add(
         cls,
@@ -312,6 +376,9 @@ class BookingsProcessed(RethinkSharedConnection):
                     "Invalid booking start/end date format.",
                     description_code="invalid_booking_date",
                 )
+
+            cls._validate_booking_times(start_dt, end_dt, priorities, now)
+            cls._assert_no_item_overlap(item_id, start_dt, end_dt)
 
             # Measured from the server clock: a start-now `start` comes from the
             # browser's. The extra minute covers ends cut to the minute.
@@ -410,6 +477,14 @@ class BookingsProcessed(RethinkSharedConnection):
             )
         new_start = datetime.strptime(start, "%Y-%m-%dT%H:%M%z").astimezone(pytz.UTC)
         new_end = datetime.strptime(end, "%Y-%m-%dT%H:%M%z").astimezone(pytz.UTC)
+        # A move is never a start-now booking, so it takes the full validation.
+        priorities = cls.get_user_priority(
+            payload, booking["item_type"], booking["item_id"]
+        )
+        cls._validate_booking_times(new_start, new_end, priorities, now=False)
+        cls._assert_no_item_overlap(
+            booking["item_id"], new_start, new_end, skip_booking_id=booking_id
+        )
         # Same check-then-write as add(), just moving an existing booking instead
         # of creating one: the fit is measured against the other bookings, so two
         # simultaneous moves into the same window both see room that only one of

@@ -92,6 +92,15 @@ def _make_booking(start_h=11, end_h=12):
     }
 
 
+def _iso(delta_min):
+    """A wire-format datetime string `delta_min` minutes from now (UTC)."""
+    from datetime import timedelta
+
+    return (datetime.now(timezone.utc) + timedelta(minutes=delta_min)).strftime(
+        "%Y-%m-%dT%H:%M%z"
+    )
+
+
 class TestExistingBookingUpdateFits:
     """Pin Bug 1 remediation — ``existing_booking_update_fits`` was
     stubbed to ``return False`` during the apiv3 → apiv4 port. Every
@@ -326,24 +335,272 @@ class TestBookingsUpdate:
             )
 
     def test_raises_conflict_when_fits_returns_false(self, update_stub, monkeypatch):
+        import contextlib
+
         from isardvdi_common.helpers.error_base import ErrorBase
         from isardvdi_common.lib.bookings.reservables_planner import (
             ReservablesPlannerProccess,
         )
 
+        mod = update_stub["mod"]
         update_stub["mock_table"].return_value.get.return_value.run.return_value = (
             _make_booking()
+        )
+        # Window validation and the capacity lock run before the fit check; give
+        # them valid inputs and a no-op so the test still reaches fit -> conflict.
+        monkeypatch.setattr(
+            mod, "resource_lock", lambda *a, **k: contextlib.nullcontext()
+        )
+        monkeypatch.setattr(
+            mod.BookingsProcessed,
+            "get_user_priority",
+            classmethod(
+                lambda cls, p, it, iid: {
+                    "priority": {"NVIDIA-A40-1Q": 50},
+                    "forbid_time": 15,
+                    "max_time": 120,
+                    "max_items": 10,
+                }
+            ),
+        )
+        monkeypatch.setattr(
+            mod.BookingsProcessed,
+            "_assert_no_item_overlap",
+            classmethod(lambda cls, *a, **kw: None),
         )
         monkeypatch.setattr(
             ReservablesPlannerProccess,
             "existing_booking_update_fits",
             classmethod(lambda cls, *a, **kw: False),
         )
-        with pytest.raises(ErrorBase):
-            update_stub["mod"].BookingsProcessed.update(
+        with pytest.raises(ErrorBase) as exc:
+            mod.BookingsProcessed.update(
                 booking_id="b1",
                 payload={"user_id": "u1"},
                 title="renamed",
-                start="2026-05-01T11:00+0000",
-                end="2026-05-01T12:00+0000",
+                start=_iso(60),
+                end=_iso(90),
             )
+        assert exc.value.error["description_code"] == "booking_does_not_fit_date"
+
+    @pytest.fixture
+    def _priority_stub(self, update_stub, monkeypatch):
+        """Booking fetched + a priority rule, so update() reaches validation."""
+        mod = update_stub["mod"]
+        update_stub["mock_table"].return_value.get.return_value.run.return_value = (
+            _make_booking()
+        )
+        monkeypatch.setattr(
+            mod.BookingsProcessed,
+            "get_user_priority",
+            classmethod(
+                lambda cls, p, it, iid: {
+                    "priority": {"NVIDIA-A40-1Q": 50},
+                    "forbid_time": 15,
+                    "max_time": 120,
+                    "max_items": 10,
+                }
+            ),
+        )
+        return mod
+
+    # The impossible edits from probe-bookings-api.py step 8b: on main they all
+    # 500 (the B2 crash); the server must instead reject them as bad requests.
+    def test_update_rejects_reversed_window(self, _priority_stub):
+        from isardvdi_common.helpers.error_base import ErrorBase
+
+        with pytest.raises(ErrorBase) as exc:
+            _priority_stub.BookingsProcessed.update(
+                booking_id="b1",
+                payload={"user_id": "u1"},
+                title="x",
+                start=_iso(120),
+                end=_iso(90),
+            )
+        assert exc.value.error["description_code"] == "booking_end_before_start"
+
+    def test_update_rejects_past_window(self, _priority_stub):
+        from isardvdi_common.helpers.error_base import ErrorBase
+
+        with pytest.raises(ErrorBase) as exc:
+            _priority_stub.BookingsProcessed.update(
+                booking_id="b1",
+                payload={"user_id": "u1"},
+                title="x",
+                start=_iso(-180),
+                end=_iso(-150),
+            )
+        assert exc.value.error["description_code"] == "booking_in_the_past"
+
+    def test_update_rejects_over_max_time(self, _priority_stub):
+        from isardvdi_common.helpers.error_base import ErrorBase
+
+        with pytest.raises(ErrorBase) as exc:
+            _priority_stub.BookingsProcessed.update(
+                booking_id="b1",
+                payload={"user_id": "u1"},
+                title="x",
+                start=_iso(60),
+                end=_iso(60 + 150),  # 150 min > max_time 120
+            )
+        assert exc.value.error["description_code"] == "booking_exceeds_max_time"
+
+
+class TestBookingWindowValidation:
+    """B4/B5/B6: the server-side window validation shared by add() and update().
+
+    Before the fix the server accepted reversed, wholly-past, over-length,
+    too-soon and self-overlapping bookings (probe-bookings-api.py blocks 1-6);
+    only the browser checked. These pin the single validation path.
+    """
+
+    PRIORITIES = {
+        "priority": {"NVIDIA-A40-1Q": 50},
+        "forbid_time": 15,
+        "max_time": 120,
+        "max_items": 10,
+    }
+
+    def _dt(self, mins):
+        from datetime import datetime, timedelta, timezone
+
+        return datetime.now(timezone.utc) + timedelta(minutes=mins)
+
+    def test_rejects_end_before_start(self):
+        from isardvdi_common.helpers.error_base import ErrorBase
+        from isardvdi_common.lib.bookings.bookings import BookingsProcessed
+
+        with pytest.raises(ErrorBase) as exc:
+            BookingsProcessed._validate_booking_times(
+                self._dt(120), self._dt(90), self.PRIORITIES, False
+            )
+        assert exc.value.error["description_code"] == "booking_end_before_start"
+
+    def test_rejects_wholly_past_window(self):
+        from isardvdi_common.helpers.error_base import ErrorBase
+        from isardvdi_common.lib.bookings.bookings import BookingsProcessed
+
+        with pytest.raises(ErrorBase) as exc:
+            BookingsProcessed._validate_booking_times(
+                self._dt(-180), self._dt(-150), self.PRIORITIES, False
+            )
+        assert exc.value.error["description_code"] == "booking_in_the_past"
+
+    def test_rejects_over_max_time(self):
+        from isardvdi_common.helpers.error_base import ErrorBase
+        from isardvdi_common.lib.bookings.bookings import BookingsProcessed
+
+        with pytest.raises(ErrorBase) as exc:
+            BookingsProcessed._validate_booking_times(
+                self._dt(60), self._dt(60 + 150), self.PRIORITIES, False
+            )
+        assert exc.value.error["description_code"] == "booking_exceeds_max_time"
+
+    def test_rejects_window_shorter_than_the_minimum(self):
+        from isardvdi_common.helpers.error_base import ErrorBase
+        from isardvdi_common.lib.bookings.bookings import BookingsProcessed
+
+        # A 1-minute window (probe step 5) is below the 5-min client minimum.
+        with pytest.raises(ErrorBase) as exc:
+            BookingsProcessed._validate_booking_times(
+                self._dt(60), self._dt(61), self.PRIORITIES, False
+            )
+        assert exc.value.error["description_code"] == "booking_too_short"
+
+    def test_a_window_of_exactly_the_minimum_passes(self):
+        from isardvdi_common.lib.bookings.bookings import BookingsProcessed
+
+        BookingsProcessed._validate_booking_times(
+            self._dt(60),
+            self._dt(60 + BookingsProcessed.MIN_BOOKING_MINUTES),
+            self.PRIORITIES,
+            False,
+        )
+
+    def test_rejects_start_within_forbid_time(self):
+        from isardvdi_common.helpers.error_base import ErrorBase
+        from isardvdi_common.lib.bookings.bookings import BookingsProcessed
+
+        with pytest.raises(ErrorBase) as exc:
+            BookingsProcessed._validate_booking_times(
+                self._dt(5), self._dt(35), self.PRIORITIES, False
+            )
+        assert exc.value.error["description_code"] == "booking_within_forbid_time"
+
+    def test_now_booking_is_exempt_from_forbid_time(self):
+        from isardvdi_common.lib.bookings.bookings import BookingsProcessed
+
+        # now=True starts at once (inside forbid_time) and must be allowed.
+        BookingsProcessed._validate_booking_times(
+            self._dt(0), self._dt(30), self.PRIORITIES, True
+        )
+
+    def test_valid_future_window_passes(self):
+        from isardvdi_common.lib.bookings.bookings import BookingsProcessed
+
+        BookingsProcessed._validate_booking_times(
+            self._dt(60), self._dt(90), self.PRIORITIES, False
+        )
+
+    def test_overlap_raises_when_an_item_booking_overlaps(self, monkeypatch):
+        from isardvdi_common.helpers.error_base import ErrorBase
+        from isardvdi_common.lib.bookings import bookings as mod
+
+        _install_overlap_count(monkeypatch, mod, count=2)
+        with pytest.raises(ErrorBase) as exc:
+            mod.BookingsProcessed._assert_no_item_overlap(
+                "d1", self._dt(60), self._dt(120)
+            )
+        assert exc.value.error["description_code"] == "booking_overlaps"
+
+    def test_overlap_passes_when_nothing_overlaps(self, monkeypatch):
+        from isardvdi_common.lib.bookings import bookings as mod
+
+        _install_overlap_count(monkeypatch, mod, count=0)
+        mod.BookingsProcessed._assert_no_item_overlap(
+            "d1", self._dt(60), self._dt(120), skip_booking_id="b1"
+        )
+
+    def test_add_and_update_wire_the_window_validation(self):
+        import inspect
+
+        from isardvdi_common.lib.bookings.bookings import BookingsProcessed
+
+        for fn in (BookingsProcessed.add, BookingsProcessed.update):
+            src = inspect.getsource(fn)
+            assert "_validate_booking_times" in src
+            assert "_assert_no_item_overlap" in src
+
+
+def _install_overlap_count(monkeypatch, mod, count):
+    """Stub the bookings table so the overlap query's count() returns `count`."""
+
+    class _Ctx:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class _Chain:
+        def get_all(self, *a, **k):
+            return self
+
+        def filter(self, *a, **k):
+            return self
+
+        def count(self):
+            return self
+
+        def run(self, conn):
+            return count
+
+    monkeypatch.setattr(
+        mod.BookingsProcessed, "_rdb_context", classmethod(lambda cls: _Ctx())
+    )
+    monkeypatch.setattr(
+        type(mod.BookingsProcessed),
+        "_rdb_connection",
+        property(lambda self: MagicMock(name="conn")),
+    )
+    monkeypatch.setattr(mod.r, "table", lambda name: _Chain())
