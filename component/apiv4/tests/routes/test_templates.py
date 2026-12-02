@@ -306,6 +306,46 @@ def test_set_template_enabled_enable_runs_quota_check(monkeypatch, test_client):
     assert cascade_calls == []
 
 
+def test_update_template_keeps_uploaded_image_file(monkeypatch, test_client):
+    """The edit route forwards image.file to the service though the field is write-only."""
+    jwt = MockJWT(role_id="advanced")
+    captured = {}
+
+    def fake_edit(desktop_id, data, token_payload):
+        captured["desktop_id"] = desktop_id
+        captured["data"] = data
+
+    monkeypatch.setattr(
+        "api.services.desktops.DesktopService.edit_desktop",
+        staticmethod(fake_edit),
+    )
+    monkeypatch.setattr(
+        "isardvdi_common.helpers.helpers.Helpers.owns_domain_id",
+        staticmethod(lambda payload, domain_id: domain_id),
+    )
+    monkeypatch.setattr("api.dependencies.domains.Domain", _FakeDomainTemplate)
+
+    response = test_client(
+        url="/item/template/template-1/edit",
+        method="PUT",
+        body={
+            "image": {
+                "id": "",
+                "type": "user",
+                "file": {"data": "aGVsbG8=", "filename": "logo.png"},
+            }
+        },
+        jwt=jwt,
+    )
+
+    assert response.status_code == 200
+    assert captured["desktop_id"] == "template-1"
+    assert captured["data"]["image"]["file"] == {
+        "data": "aGVsbG8=",
+        "filename": "logo.png",
+    }
+
+
 # ─── Template CRUD (T1 shim replacements) ────────────────────────────────
 # These endpoints replace v3 shims like POST /template, POST
 # /template/duplicate/{id}, DELETE /template/{id} and GET

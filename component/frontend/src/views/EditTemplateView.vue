@@ -116,7 +116,6 @@ const handleSubmit = () => {
       :image="templateDetails?.image"
       :image-domain-id="templateId"
       :image-persist-on-save="false"
-      :image-allow-upload="false"
       always-show-configuration
       context="edit-template"
     />
