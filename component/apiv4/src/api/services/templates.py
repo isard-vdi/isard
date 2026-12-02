@@ -47,6 +47,9 @@ from isardvdi_common.models.interfaces import Interface as RethinkInterfaces
 from isardvdi_common.models.user import User as RethinkUser
 from isardvdi_common.models.videos import Video as RethinkVideos
 
+# Status the shared list hides, as only the owner receives its progress.
+CREATING_TEMPLATE_STATUS = "CreatingTemplate"
+
 templates_cache = SynchronizedTTLCache(maxsize=1, ttl=360)
 
 
@@ -208,6 +211,7 @@ class TemplateService:
             # shared broadly, or shared with a group they belong to. The
             # media sibling already excludes the owner; templates never did.
             exclude_owner_user_id=payload["user_id"],
+            exclude_statuses=[CREATING_TEMPLATE_STATUS],
         )
 
     @classmethod

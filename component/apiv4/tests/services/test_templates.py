@@ -63,6 +63,14 @@ class TestGetUserSharedTemplates:
         assert kwargs["exclude_owner_user_id"] == "u1"
         assert kwargs["only_in_allowed"] is True
 
+    @patch("api.services.templates.Alloweds.get_items_allowed", return_value=[])
+    @patch("api.services.templates.RethinkUser.exists", return_value=True)
+    def test_excludes_templates_being_created(self, _exists, mock_alloweds):
+        """Progress only reaches the owner, so a shared row would sit at 0 %."""
+        TemplateService.get_user_shared_templates({"user_id": "u1"})
+        kwargs = mock_alloweds.call_args.kwargs
+        assert list(kwargs["exclude_statuses"]) == ["CreatingTemplate"]
+
     @patch("api.services.templates.RethinkUser.exists", return_value=False)
     def test_raises_not_found_for_missing_user(self, _exists):
         with pytest.raises(Error):
