@@ -331,6 +331,99 @@ class TestGetDeploymentUserDesktops:
         result = DeploymentService.get_deployment_user_desktops("d1", "u1")
         assert [d["status"] for d in result["desktops"]] == ["Creating", "Started"]
 
+    @staticmethod
+    def _desktops(rows):
+        with (
+            patch(
+                "api.services.deployments.CommonDeploymentDesktops.get_deployment_user_desktops",
+                return_value=rows,
+            ),
+            patch(
+                "api.services.deployments.CommonDeployments.retrieve_user_deployment",
+                return_value={"id": "d1"},
+            ),
+            patch(
+                "api.services.deployments.CommonDeploymentUsers.get_users",
+                return_value=["u1"],
+            ),
+            patch("api.services.deployments.RethinkUser.exists", return_value=True),
+            patch(
+                "api.services.deployments.RethinkDeployment.exists", return_value=True
+            ),
+            patch(
+                "isardvdi_common.lib.domains.desktops.desktops.current_allowed_rdp_security",
+                return_value=("rdp", "tls", "nla"),
+            ),
+        ):
+            return DeploymentService.get_deployment_user_desktops("d1", "u1")[
+                "desktops"
+            ]
+
+    @staticmethod
+    def _row(viewer, interfaces=("default", "wireguard")):
+        return {
+            "id": "desk-1",
+            "status": "Started",
+            "viewer": viewer,
+            "guest_properties": {
+                "viewers": {
+                    "browser_vnc": {"options": None},
+                    "browser_rdp": {"options": None},
+                    "file_rdpgw": {"options": None},
+                }
+            },
+            "create_dict": {
+                "hardware": {"interfaces": [{"id": i} for i in interfaces]}
+            },
+        }
+
+    def test_started_wireguard_desktop_carries_ip_and_rdp(self):
+        (desktop,) = self._desktops(
+            [
+                self._row(
+                    {
+                        "passwd": "x",
+                        "guest_ip": "10.2.0.5",
+                        "rdp": {"state": "ready", "protocol": "nla"},
+                        "rdp_last": {"connected": True},
+                    }
+                )
+            ]
+        )
+        assert desktop["ip"] == "10.2.0.5"
+        assert desktop["rdp"] == {
+            "state": "ready",
+            "protocol": "nla",
+            "last": {"connected": True},
+        }
+        assert "browser_rdp" in desktop["viewers"]
+
+    def test_rdp_is_pending_until_the_vpn_reports_it(self):
+        (desktop,) = self._desktops(
+            [self._row({"passwd": "x", "guest_ip": "10.2.0.5"})]
+        )
+        assert desktop["rdp"] == {"state": "pending"}
+
+    def test_desktop_without_guest_ip_is_waiting_for_it(self):
+        (desktop,) = self._desktops([self._row({"passwd": "x"})])
+        assert desktop["status"] == "WaitingIP"
+        assert desktop.get("ip") is None
+        assert desktop.get("rdp") is None
+
+    def test_desktop_without_wireguard_offers_no_rdp_viewer(self):
+        (desktop,) = self._desktops(
+            [self._row({"passwd": "x"}, interfaces=("default",))]
+        )
+        assert desktop["viewers"] == ["browser_vnc"]
+        assert desktop.get("ip") is None
+
+    def test_viewer_password_is_not_returned(self):
+        (desktop,) = self._desktops(
+            [self._row({"passwd": "secret", "guest_ip": "10.2.0.5"})]
+        )
+        assert "viewer" not in desktop
+        assert "create_dict" not in desktop
+
     @patch("api.services.deployments.RethinkDeployment.exists", return_value=False)
     def test_raises_not_found(self, _exists):
         with pytest.raises(Error):
