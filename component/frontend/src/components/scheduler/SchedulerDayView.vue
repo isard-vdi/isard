@@ -1,0 +1,245 @@
+<script lang="ts" setup>
+import type { HTMLAttributes } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
+import { cn } from '@/lib/utils'
+import { injectSchedulerContext } from './context'
+import {
+  isSameDay,
+  layoutSegments,
+  minutesFromDayTop,
+  segmentsForDay,
+  segmentStyle,
+  snapMinutes,
+  type PlacedSegment
+} from './helpers'
+import SchedulerTimeAxis from './SchedulerTimeAxis.vue'
+import SchedulerSplitHeader from './SchedulerSplitHeader.vue'
+import SchedulerEvent from './SchedulerEvent.vue'
+import type { SchedulerSplit } from './types'
+import { useScrollToHour } from './useScrollToHour'
+
+const props = defineProps<{ class?: HTMLAttributes['class'] }>()
+const ctx = injectSchedulerContext()
+useScrollToHour(useTemplateRef<HTMLElement>('root'))
+
+const day = computed(() => ctx.anchor.value)
+
+const lanes = computed<SchedulerSplit[]>(() =>
+  ctx.splits.value.length > 0 ? ctx.splits.value : [{ id: '__default', label: '' }]
+)
+
+function placedForLane(splitId: string): PlacedSegment[] {
+  const laneEvents = ctx.events.value.filter((e) =>
+    splitId === '__default' ? !e.splitId : e.splitId === splitId
+  )
+  return layoutSegments(segmentsForDay(laneEvents, day.value, ctx.hourRange.value))
+}
+
+const hourFrom = computed(() => ctx.hourRange.value[0])
+const hourTo = computed(() => ctx.hourRange.value[1])
+const totalMinutes = computed(() => (hourTo.value - hourFrom.value) * 60)
+
+function nowTop(day: Date): string | null {
+  const now = ctx.now.value
+  if (!isSameDay(now, day)) return null
+  const minutes = minutesFromDayTop(now, day, hourFrom.value)
+  if (minutes < 0 || minutes > totalMinutes.value) return null
+  return `${(minutes / totalMinutes.value) * 100}%`
+}
+
+const laneRefs = ref<Map<string, HTMLElement>>(new Map())
+
+function setLaneRef(splitId: string, el: HTMLElement | null) {
+  if (el) laneRefs.value.set(splitId, el)
+  else laneRefs.value.delete(splitId)
+}
+
+function pointerToDateTime(splitId: string, clientY: number): Date {
+  const el = laneRefs.value.get(splitId)
+  if (!el) return new Date(day.value)
+  const rect = el.getBoundingClientRect()
+  const ratio = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height))
+  const minutesFromTop = ratio * totalMinutes.value
+  const snapped = snapMinutes(minutesFromTop, ctx.snapToMinutes.value)
+  const date = new Date(day.value)
+  date.setHours(hourFrom.value, 0, 0, 0)
+  date.setMinutes(snapped)
+  return date
+}
+
+const dragStart = ref<{ date: Date; splitId: string } | null>(null)
+let clickHandledByPointer = false
+
+function onCellClick(splitId: string, hourIndex: number) {
+  if (clickHandledByPointer) {
+    clickHandledByPointer = false
+    return
+  }
+  if (dragStart.value) return
+  if (ctx.readonly.value) return
+  if (ctx.disabledSplitIds.value.has(splitId)) return
+  const date = new Date(day.value)
+  date.setHours(hourFrom.value + hourIndex, 0, 0, 0)
+  ctx.emitCellClick(date, splitId === '__default' ? undefined : splitId)
+}
+
+function onPointerDown(e: PointerEvent, splitId: string) {
+  clickHandledByPointer = false
+  if (ctx.readonly.value) return
+  if ((e.target as HTMLElement).closest?.('[data-slot="scheduler-event"]')) return
+  if (ctx.disabledSplitIds.value.has(splitId)) return
+  const date = pointerToDateTime(splitId, e.clientY)
+  dragStart.value = { date, splitId }
+  ctx.dragRange.value = {
+    start: date,
+    end: date,
+    splitId: splitId === '__default' ? undefined : splitId
+  }
+  const target = e.target as HTMLElement
+  if (target.setPointerCapture) target.setPointerCapture(e.pointerId)
+}
+
+function onPointerMove(e: PointerEvent, splitId: string) {
+  if (!dragStart.value || dragStart.value.splitId !== splitId) return
+  const date = pointerToDateTime(splitId, e.clientY)
+  const start = dragStart.value.date < date ? dragStart.value.date : date
+  const end = dragStart.value.date < date ? date : dragStart.value.date
+  ctx.dragRange.value = { start, end, splitId: splitId === '__default' ? undefined : splitId }
+}
+
+function onPointerUp(e: PointerEvent, splitId: string) {
+  if (!dragStart.value || dragStart.value.splitId !== splitId) return
+  const drag = ctx.dragRange.value
+  const startInit = dragStart.value.date
+  dragStart.value = null
+  ctx.dragRange.value = null
+  const target = e.target as HTMLElement
+  if (target.releasePointerCapture) target.releasePointerCapture(e.pointerId)
+  if (!drag) return
+  if (drag.start.getTime() === drag.end.getTime()) {
+    clickHandledByPointer = true
+    ctx.emitCellClick(startInit, splitId === '__default' ? undefined : splitId)
+  } else {
+    ctx.emitDragCreate({
+      start: drag.start,
+      end: drag.end,
+      splitId: splitId === '__default' ? undefined : splitId
+    })
+  }
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && (dragStart.value || ctx.dragRange.value)) {
+    dragStart.value = null
+    ctx.dragRange.value = null
+    e.preventDefault()
+  }
+}
+</script>
+
+<template>
+  <div
+    v-if="ctx.view.value === 'day'"
+    ref="root"
+    data-slot="scheduler-day-view"
+    tabindex="0"
+    :class="
+      cn(
+        'grid grid-cols-[4rem_1fr] flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700',
+        props.class
+      )
+    "
+    @keydown="onKeydown"
+  >
+    <div
+      class="col-span-2 sticky top-[var(--scheduler-sticky-top,0px)] z-10 bg-base-white border-b border-gray-warm-200 grid grid-cols-[4rem_1fr]"
+    >
+      <div></div>
+      <div class="px-2 py-1 text-sm font-semibold text-gray-warm-700">
+        {{ ctx.formatDayLabel(day) }}
+      </div>
+    </div>
+    <div
+      v-if="lanes.length > 1 || (lanes[0] && lanes[0].id !== '__default')"
+      class="col-span-2 sticky top-[calc(var(--scheduler-sticky-top,0px)+1.75rem)] z-10 bg-base-white border-b border-gray-warm-100 grid grid-cols-[4rem_1fr]"
+    >
+      <div></div>
+      <div class="grid" :style="{ gridTemplateColumns: `repeat(${lanes.length}, minmax(0, 1fr))` }">
+        <SchedulerSplitHeader v-for="lane in lanes" :key="lane.id" :split="lane" />
+      </div>
+    </div>
+    <SchedulerTimeAxis />
+    <div
+      class="grid relative"
+      :style="{ gridTemplateColumns: `repeat(${lanes.length}, minmax(0, 1fr))` }"
+    >
+      <div
+        v-if="nowTop(day) !== null"
+        data-slot="scheduler-now-indicator"
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-x-0 z-[5] h-0.5 bg-error-600"
+        :style="{ top: nowTop(day) }"
+      >
+        <span class="absolute -left-1 -top-1 size-2.5 rounded-full bg-error-600" />
+      </div>
+      <div
+        v-for="lane in lanes"
+        :key="lane.id"
+        :ref="(el) => setLaneRef(lane.id, el as HTMLElement | null)"
+        data-slot="scheduler-day-column"
+        :data-split-id="lane.id"
+        class="relative isolate border-l border-gray-warm-200 first:border-l-0"
+        @pointerdown="(e) => onPointerDown(e, lane.id)"
+        @pointermove="(e) => onPointerMove(e, lane.id)"
+        @pointerup="(e) => onPointerUp(e, lane.id)"
+      >
+        <div
+          v-for="h in hourTo - hourFrom"
+          :key="h"
+          data-slot="scheduler-day-cell"
+          aria-hidden="true"
+          :class="
+            cn(
+              'min-h-10 border-t border-gray-warm-100',
+              'hover:bg-gray-warm-50',
+              ctx.disabledSplitIds.value.has(lane.id) && 'cursor-not-allowed opacity-50'
+            )
+          "
+          @click="onCellClick(lane.id, h - 1)"
+        />
+        <SchedulerEvent
+          v-for="segment in placedForLane(lane.id)"
+          :key="segment.event.id"
+          :event="segment.event"
+          class="absolute overflow-hidden"
+          :style="segmentStyle(segment, day, ctx.hourRange.value)"
+        >
+          <template v-if="$slots.event" #default="slotProps">
+            <slot name="event" v-bind="slotProps" />
+          </template>
+        </SchedulerEvent>
+        <div
+          v-if="ctx.dragRange.value && (ctx.dragRange.value.splitId ?? '__default') === lane.id"
+          class="absolute z-50 left-1 right-1 rounded-md border border-brand-700 bg-brand-100/40 text-brand-700 text-xs px-1 py-0.5 pointer-events-none flex items-center justify-center"
+          :style="{
+            top:
+              (((ctx.dragRange.value.start.getHours() - hourFrom) * 60 +
+                ctx.dragRange.value.start.getMinutes()) /
+                totalMinutes) *
+                100 +
+              '%',
+            height:
+              ((ctx.dragRange.value.end.getTime() - ctx.dragRange.value.start.getTime()) /
+                60000 /
+                totalMinutes) *
+                100 +
+              '%'
+          }"
+        >
+          {{ ctx.formatTime(ctx.dragRange.value.start) }} –
+          {{ ctx.formatTime(ctx.dragRange.value.end) }}
+        </div>
+      </div>
+    </div>
+  </div>
+</template>

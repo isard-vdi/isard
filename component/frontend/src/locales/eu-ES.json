@@ -3073,6 +3073,15 @@
         "manage": "Joan hedapenen kudeaketara"
       }
     },
+    "bookings": {
+      "item": {
+        "event-titles": {
+          "available": "Eskuragarri",
+          "unavailable": "Eskuraezin",
+          "overridable": "Gaindiezina"
+        }
+      }
+    },
     "notification-modal": {
       "title": "Jakinarazpenak"
     },

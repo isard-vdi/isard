@@ -1,0 +1,1066 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { defineComponent, h, nextTick } from 'vue'
+import SchedulerWeekView from './SchedulerWeekView.vue'
+import Scheduler from './Scheduler.vue'
+import { injectSchedulerContext } from './context'
+import type { SchedulerEvent as TSchedulerEvent } from './types'
+
+const sampleEvents: TSchedulerEvent[] = [
+  {
+    id: 'e1',
+    start: new Date(2026, 5, 8, 9, 0),
+    end: new Date(2026, 5, 8, 10, 30),
+    title: 'Standup',
+    variant: 'default'
+  },
+  {
+    id: 'e2',
+    start: new Date(2026, 5, 9, 14, 0),
+    end: new Date(2026, 5, 9, 15, 0),
+    title: 'Review',
+    variant: 'success'
+  }
+]
+
+/**
+ * Helper that mounts <Scheduler> with a child that injects the context
+ * and exposes it on `wrapper.vm`. Lets us assert on context values.
+ */
+function mountWithContextProbe(props: Record<string, unknown>) {
+  let captured: ReturnType<typeof injectSchedulerContext> | null = null
+  const Probe = defineComponent({
+    setup() {
+      captured = injectSchedulerContext()
+      return () => h('div')
+    }
+  })
+  const wrapper = mount(Scheduler, {
+    props,
+    slots: { default: () => h(Probe) }
+  })
+  return { wrapper, ctx: () => captured! }
+}
+
+describe('Scheduler — root', () => {
+  it('provides context with default view "week" when no defaultView given', () => {
+    const { ctx } = mountWithContextProbe({ events: sampleEvents })
+    expect(ctx().view.value).toBe('week')
+  })
+
+  it('respects defaultView prop', () => {
+    const { ctx } = mountWithContextProbe({ events: sampleEvents, defaultView: 'day' })
+    expect(ctx().view.value).toBe('day')
+  })
+
+  it('respects defaultAnchor prop', () => {
+    const anchor = new Date(2026, 0, 15)
+    const { ctx } = mountWithContextProbe({ events: sampleEvents, defaultAnchor: anchor })
+    expect(ctx().anchor.value.getTime()).toBe(anchor.getTime())
+  })
+
+  it('filters events by visible range', () => {
+    const { ctx } = mountWithContextProbe({
+      events: sampleEvents,
+      defaultView: 'week',
+      defaultAnchor: new Date(2026, 5, 10) // week of June 8-14
+    })
+    expect(ctx().events.value).toHaveLength(2)
+  })
+
+  it('excludes events outside the visible range', () => {
+    const { ctx } = mountWithContextProbe({
+      events: sampleEvents,
+      defaultView: 'day',
+      defaultAnchor: new Date(2026, 5, 8) // only June 8
+    })
+    expect(ctx().events.value).toHaveLength(1)
+    expect(ctx().events.value[0].id).toBe('e1')
+  })
+
+  it('goNext on week view advances anchor by 7 days', () => {
+    const { ctx } = mountWithContextProbe({
+      events: [],
+      defaultAnchor: new Date(2026, 5, 8)
+    })
+    const before = ctx().anchor.value.getDate()
+    ctx().goNext()
+    expect(ctx().anchor.value.getDate()).toBe(before + 7)
+  })
+
+  it('goPrev on month view subtracts one month', () => {
+    const { ctx } = mountWithContextProbe({
+      events: [],
+      defaultView: 'month',
+      defaultAnchor: new Date(2026, 5, 15)
+    })
+    ctx().goPrev()
+    expect(ctx().anchor.value.getMonth()).toBe(4) // May
+  })
+
+  it('goToday sets anchor to today', () => {
+    const { ctx } = mountWithContextProbe({
+      events: [],
+      defaultAnchor: new Date(2026, 0, 1)
+    })
+    ctx().goToday()
+    const now = new Date()
+    expect(ctx().anchor.value.getFullYear()).toBe(now.getFullYear())
+    expect(ctx().anchor.value.getMonth()).toBe(now.getMonth())
+    expect(ctx().anchor.value.getDate()).toBe(now.getDate())
+  })
+
+  it('emits update:view when setView is called', async () => {
+    const { wrapper, ctx } = mountWithContextProbe({ events: [] })
+    ctx().setView('day')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.emitted('update:view')).toBeTruthy()
+    expect(wrapper.emitted('update:view')![0]).toEqual(['day'])
+  })
+
+  it('emits update:anchor when setAnchor is called', async () => {
+    const { wrapper, ctx } = mountWithContextProbe({ events: [] })
+    const newAnchor = new Date(2026, 11, 25)
+    ctx().setAnchor(newAnchor)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.emitted('update:anchor')).toBeTruthy()
+  })
+
+  it('respects controlled view via v-model:view (prop wins over internal state)', async () => {
+    const { wrapper, ctx } = mountWithContextProbe({ events: [], view: 'day' })
+    expect(ctx().view.value).toBe('day')
+    await wrapper.setProps({ view: 'month' })
+    expect(ctx().view.value).toBe('month')
+  })
+
+  it('readonly prop is exposed via context', () => {
+    const { ctx } = mountWithContextProbe({ events: [], readonly: true })
+    expect(ctx().readonly.value).toBe(true)
+  })
+
+  it('disabledSplitIds is exposed as a Set', () => {
+    const { ctx } = mountWithContextProbe({
+      events: [],
+      disabledSplitIds: ['availability']
+    })
+    expect(ctx().disabledSplitIds.value.has('availability')).toBe(true)
+  })
+
+  it('hourRange defaults to [0, 24]', () => {
+    const { ctx } = mountWithContextProbe({ events: [] })
+    expect(ctx().hourRange.value).toEqual([0, 24])
+  })
+
+  it('snapToMinutes defaults to 15', () => {
+    const { ctx } = mountWithContextProbe({ events: [] })
+    expect(ctx().snapToMinutes.value).toBe(15)
+  })
+
+  it('headingValue updates when locale prop changes', async () => {
+    const { wrapper, ctx } = mountWithContextProbe({
+      events: [],
+      defaultView: 'month',
+      defaultAnchor: new Date(2026, 5, 15),
+      locale: 'en'
+    })
+    const before = ctx().headingValue.value
+    await wrapper.setProps({ locale: 'ca' })
+    expect(ctx().headingValue.value).not.toBe(before)
+  })
+})
+
+import SchedulerPrevButton from './SchedulerPrevButton.vue'
+import SchedulerNextButton from './SchedulerNextButton.vue'
+import SchedulerTodayButton from './SchedulerTodayButton.vue'
+
+function mountToolbarButton(button: any, schedulerProps: Record<string, unknown>) {
+  return mount(Scheduler, {
+    props: schedulerProps,
+    slots: { default: () => h(button) }
+  })
+}
+
+describe('SchedulerPrevButton', () => {
+  it('clicking it advances the anchor backwards', async () => {
+    const w = mountToolbarButton(SchedulerPrevButton, {
+      events: [],
+      defaultView: 'week',
+      defaultAnchor: new Date(2026, 5, 15)
+    })
+    await w.find('[data-slot="scheduler-prev-button"]').trigger('click')
+    const after = w.emitted('update:anchor')![0][0] as Date
+    expect(after.getDate()).toBe(8)
+  })
+
+  it('has aria-label for accessibility', () => {
+    const w = mountToolbarButton(SchedulerPrevButton, { events: [] })
+    expect(w.find('[data-slot="scheduler-prev-button"]').attributes('aria-label')).toBeTruthy()
+  })
+})
+
+describe('SchedulerNextButton', () => {
+  it('clicking advances forward', async () => {
+    const w = mountToolbarButton(SchedulerNextButton, {
+      events: [],
+      defaultView: 'week',
+      defaultAnchor: new Date(2026, 5, 8)
+    })
+    await w.find('[data-slot="scheduler-next-button"]').trigger('click')
+    const after = w.emitted('update:anchor')![0][0] as Date
+    expect(after.getDate()).toBe(15)
+  })
+})
+
+describe('SchedulerTodayButton', () => {
+  it('clicking sets anchor to today', async () => {
+    const w = mountToolbarButton(SchedulerTodayButton, {
+      events: [],
+      defaultAnchor: new Date(2026, 0, 1)
+    })
+    await w.find('[data-slot="scheduler-today-button"]').trigger('click')
+    const after = w.emitted('update:anchor')![0][0] as Date
+    const now = new Date()
+    expect(after.getDate()).toBe(now.getDate())
+  })
+})
+
+import SchedulerHeading from './SchedulerHeading.vue'
+
+describe('SchedulerHeading', () => {
+  it('renders ctx.headingValue for the current view+anchor', () => {
+    const w = mount(Scheduler, {
+      props: {
+        events: [],
+        defaultView: 'month',
+        defaultAnchor: new Date(2026, 5, 15)
+      },
+      slots: { default: () => h(SchedulerHeading) }
+    })
+    const text = w.find('[data-slot="scheduler-heading"]').text()
+    expect(text.toLowerCase()).toMatch(/2026/)
+  })
+})
+
+import SchedulerViewSwitcher from './SchedulerViewSwitcher.vue'
+
+describe('SchedulerViewSwitcher', () => {
+  it('shows all allowed views as toggle items', () => {
+    const w = mount(Scheduler, {
+      props: { events: [], allowedViews: ['day', 'week'] },
+      slots: { default: () => h(SchedulerViewSwitcher) }
+    })
+    const items = w.findAll('[data-slot="scheduler-view-switcher"] button')
+    expect(items).toHaveLength(2)
+  })
+
+  it('clicking a view changes ctx.view and emits update:view', async () => {
+    const w = mount(Scheduler, {
+      props: { events: [], defaultView: 'week' },
+      slots: { default: () => h(SchedulerViewSwitcher) }
+    })
+    const dayBtn = w
+      .findAll('[data-slot="scheduler-view-switcher"] button')
+      .find((b) => b.text().toLowerCase().includes('day'))!
+    await dayBtn.trigger('click')
+    expect(w.emitted('update:view')![0]).toEqual(['day'])
+  })
+})
+
+import SchedulerEvent from './SchedulerEvent.vue'
+import SchedulerSplitHeader from './SchedulerSplitHeader.vue'
+import SchedulerTimeAxis from './SchedulerTimeAxis.vue'
+import SchedulerDayView from './SchedulerDayView.vue'
+
+describe('SchedulerEvent', () => {
+  const event = {
+    id: 'e1',
+    start: new Date(2026, 5, 8, 9, 0),
+    end: new Date(2026, 5, 8, 10, 30),
+    title: 'Meeting'
+  }
+
+  it('renders the event title', () => {
+    const w = mount(Scheduler, {
+      props: { events: [event] },
+      slots: { default: () => h(SchedulerEvent, { event }) }
+    })
+    expect(w.find('[data-slot="scheduler-event"]').text()).toContain('Meeting')
+  })
+
+  it.each([
+    ['default', 'bg-brand-700'],
+    ['success', 'bg-success-800'],
+    ['warning', 'bg-warning-700'],
+    ['destructive', 'bg-error-600'],
+    ['muted', 'bg-gray-warm-200']
+  ])('variant %s uses class containing %s', (variant, expected) => {
+    const w = mount(Scheduler, {
+      props: { events: [{ ...event, variant: variant as any }] },
+      slots: { default: () => h(SchedulerEvent, { event: { ...event, variant: variant as any } }) }
+    })
+    expect(w.find('[data-slot="scheduler-event"]').classes().join(' ')).toContain(expected)
+  })
+
+  it('emits eventClick on click via ctx', async () => {
+    const w = mount(Scheduler, {
+      props: { events: [event] },
+      slots: { default: () => h(SchedulerEvent, { event }) }
+    })
+    await w.find('[data-slot="scheduler-event"]').trigger('click')
+    const emitted = w.emitted('eventClick')
+    expect(emitted).toBeTruthy()
+    expect((emitted![0][0] as any).event.id).toBe('e1')
+  })
+
+  it('has role=button and tabindex=0 for keyboard a11y', () => {
+    const w = mount(Scheduler, {
+      props: { events: [event] },
+      slots: { default: () => h(SchedulerEvent, { event }) }
+    })
+    const el = w.find('[data-slot="scheduler-event"]')
+    expect(el.attributes('role')).toBe('button')
+    expect(el.attributes('tabindex')).toBe('0')
+  })
+
+  it('Enter triggers eventClick', async () => {
+    const w = mount(Scheduler, {
+      props: { events: [event] },
+      slots: { default: () => h(SchedulerEvent, { event }) }
+    })
+    await w.find('[data-slot="scheduler-event"]').trigger('keydown', { key: 'Enter' })
+    expect(w.emitted('eventClick')).toBeTruthy()
+  })
+})
+
+describe('SchedulerSplitHeader', () => {
+  it('renders the split label', () => {
+    const w = mount(Scheduler, {
+      props: { events: [] },
+      slots: {
+        default: () => h(SchedulerSplitHeader, { split: { id: 's1', label: 'Bookings' } })
+      }
+    })
+    expect(w.find('[data-slot="scheduler-split-header"]').text()).toContain('Bookings')
+  })
+})
+
+describe('SchedulerTimeAxis', () => {
+  it('renders one cell per hour in the hour range', () => {
+    const w = mount(Scheduler, {
+      props: { events: [], hourRange: [9, 12] },
+      slots: { default: () => h(SchedulerTimeAxis) }
+    })
+    const cells = w.findAll('[data-slot="scheduler-time-axis-cell"]')
+    expect(cells).toHaveLength(3)
+  })
+})
+
+describe('SchedulerDayView (render)', () => {
+  it('renders a column per split (or one column if no splits)', () => {
+    const w = mount(Scheduler, {
+      props: {
+        events: [],
+        defaultView: 'day',
+        splits: [
+          { id: 'a', label: 'A' },
+          { id: 'b', label: 'B' }
+        ]
+      },
+      slots: { default: () => h(SchedulerDayView) }
+    })
+    expect(w.findAll('[data-slot="scheduler-day-column"]')).toHaveLength(2)
+  })
+
+  it('places events inside their split column', () => {
+    const w = mount(Scheduler, {
+      props: {
+        events: [
+          {
+            id: 'e1',
+            start: new Date(2026, 5, 8, 9, 0),
+            end: new Date(2026, 5, 8, 10, 0),
+            title: 'A-evt',
+            splitId: 'a'
+          }
+        ],
+        defaultView: 'day',
+        defaultAnchor: new Date(2026, 5, 8),
+        splits: [
+          { id: 'a', label: 'A' },
+          { id: 'b', label: 'B' }
+        ]
+      },
+      slots: { default: () => h(SchedulerDayView) }
+    })
+    const columnA = w.find('[data-slot="scheduler-day-column"][data-split-id="a"]')
+    expect(columnA.text()).toContain('A-evt')
+  })
+
+  it('cell click emits cellClick', async () => {
+    const w = mount(Scheduler, {
+      props: {
+        events: [],
+        defaultView: 'day',
+        defaultAnchor: new Date(2026, 5, 8)
+      },
+      slots: { default: () => h(SchedulerDayView) }
+    })
+    const cell = w.find('[data-slot="scheduler-day-cell"]')
+    await cell.trigger('click')
+    expect(w.emitted('cellClick')).toBeTruthy()
+  })
+})
+
+describe('SchedulerWeekView (render)', () => {
+  it('renders 7 day columns', () => {
+    const w = mount(Scheduler, {
+      props: {
+        events: [],
+        defaultView: 'week',
+        defaultAnchor: new Date(2026, 5, 10)
+      },
+      slots: { default: () => h(SchedulerWeekView) }
+    })
+    expect(w.findAll('[data-slot="scheduler-week-day"]')).toHaveLength(7)
+  })
+
+  it('places event in the day column matching its start date', () => {
+    const w = mount(Scheduler, {
+      props: {
+        events: [
+          {
+            id: 'e1',
+            start: new Date(2026, 5, 10, 9, 0),
+            end: new Date(2026, 5, 10, 10, 0),
+            title: 'Wed-evt'
+          }
+        ],
+        defaultView: 'week',
+        defaultAnchor: new Date(2026, 5, 10)
+      },
+      slots: { default: () => h(SchedulerWeekView) }
+    })
+    // June 10 is Wednesday — index 2 (Mon=0, Tue=1, Wed=2)
+    const wedCol = w.findAll('[data-slot="scheduler-week-day"]')[2]
+    expect(wedCol.text()).toContain('Wed-evt')
+  })
+})
+
+import SchedulerMonthView from './SchedulerMonthView.vue'
+
+describe('SchedulerMonthView', () => {
+  it('renders 6 rows × 7 columns = 42 day cells', () => {
+    const w = mount(Scheduler, {
+      props: {
+        events: [],
+        defaultView: 'month',
+        defaultAnchor: new Date(2026, 5, 15)
+      },
+      slots: { default: () => h(SchedulerMonthView) }
+    })
+    expect(w.findAll('[data-slot="scheduler-month-day"]')).toHaveLength(42)
+  })
+
+  it('shows "+N more" when a day has more than 3 events', () => {
+    const events = Array.from({ length: 5 }, (_, i) => ({
+      id: `e${i}`,
+      start: new Date(2026, 5, 10, 9 + i, 0),
+      end: new Date(2026, 5, 10, 10 + i, 0),
+      title: `Evt ${i}`
+    }))
+    const w = mount(Scheduler, {
+      props: {
+        events,
+        defaultView: 'month',
+        defaultAnchor: new Date(2026, 5, 10)
+      },
+      slots: { default: () => h(SchedulerMonthView) }
+    })
+    expect(w.text()).toContain('+2 more')
+  })
+
+  it('cell click emits cellClick with that day', async () => {
+    const w = mount(Scheduler, {
+      props: {
+        events: [],
+        defaultView: 'month',
+        defaultAnchor: new Date(2026, 5, 15)
+      },
+      slots: { default: () => h(SchedulerMonthView) }
+    })
+    await w.findAll('[data-slot="scheduler-month-day"]')[15].trigger('click')
+    expect(w.emitted('cellClick')).toBeTruthy()
+  })
+})
+
+import SchedulerDragGhost from './SchedulerDragGhost.vue'
+
+describe('SchedulerDayView — drag-to-create', () => {
+  it('pointerdown + pointermove + pointerup with movement emits dragCreate', async () => {
+    const w = mount(Scheduler, {
+      props: {
+        events: [],
+        defaultView: 'day',
+        defaultAnchor: new Date(2026, 5, 8),
+        snapToMinutes: 15
+      },
+      slots: { default: () => h(SchedulerDayView) },
+      attachTo: document.body
+    })
+    const lane = w.find('[data-slot="scheduler-day-column"]')
+    const rect = {
+      top: 0,
+      left: 0,
+      height: 240,
+      width: 100,
+      right: 100,
+      bottom: 240,
+      x: 0,
+      y: 0,
+      toJSON: () => ({})
+    }
+    ;(lane.element as HTMLElement).getBoundingClientRect = () => rect as DOMRect
+
+    await lane.trigger('pointerdown', { clientY: 90, pointerId: 1 })
+    await lane.trigger('pointermove', { clientY: 100, pointerId: 1 })
+    await lane.trigger('pointerup', { clientY: 100, pointerId: 1 })
+
+    const emitted = w.emitted('dragCreate')
+    expect(emitted).toBeTruthy()
+    const payload = emitted![0][0] as any
+    expect(payload.start.getHours()).toBe(9)
+    expect(payload.end.getHours()).toBe(10)
+    w.unmount()
+  })
+
+  it('readonly disables drag (no emission)', async () => {
+    const w = mount(Scheduler, {
+      props: {
+        events: [],
+        defaultView: 'day',
+        defaultAnchor: new Date(2026, 5, 8),
+        readonly: true
+      },
+      slots: { default: () => h(SchedulerDayView) },
+      attachTo: document.body
+    })
+    const lane = w.find('[data-slot="scheduler-day-column"]')
+    await lane.trigger('pointerdown', { clientY: 90, pointerId: 1 })
+    await lane.trigger('pointermove', { clientY: 100, pointerId: 1 })
+    await lane.trigger('pointerup', { clientY: 100, pointerId: 1 })
+    expect(w.emitted('dragCreate')).toBeFalsy()
+    w.unmount()
+  })
+
+  it('disabledSplitIds blocks the drag on that split', async () => {
+    const w = mount(Scheduler, {
+      props: {
+        events: [],
+        defaultView: 'day',
+        defaultAnchor: new Date(2026, 5, 8),
+        splits: [
+          { id: 'a', label: 'A' },
+          { id: 'b', label: 'B' }
+        ],
+        disabledSplitIds: ['b']
+      },
+      slots: { default: () => h(SchedulerDayView) },
+      attachTo: document.body
+    })
+    const laneB = w.find('[data-slot="scheduler-day-column"][data-split-id="b"]')
+    await laneB.trigger('pointerdown', { clientY: 50, pointerId: 1 })
+    await laneB.trigger('pointermove', { clientY: 80, pointerId: 1 })
+    await laneB.trigger('pointerup', { clientY: 80, pointerId: 1 })
+    expect(w.emitted('dragCreate')).toBeFalsy()
+    w.unmount()
+  })
+})
+
+describe('SchedulerDragGhost', () => {
+  it('does not render when dragRange is null', () => {
+    const w = mount(Scheduler, {
+      props: { events: [] },
+      slots: { default: () => h(SchedulerDragGhost) }
+    })
+    expect(w.find('[data-slot="scheduler-drag-ghost"]').exists()).toBe(false)
+  })
+})
+
+describe('Keyboard navigation', () => {
+  it('Esc cancels an in-progress dragRange', async () => {
+    const w = mount(Scheduler, {
+      props: { events: [], defaultView: 'day', defaultAnchor: new Date(2026, 5, 8) },
+      slots: { default: () => h(SchedulerDayView) },
+      attachTo: document.body
+    })
+    const lane = w.find('[data-slot="scheduler-day-column"]')
+    const rect = {
+      top: 0,
+      left: 0,
+      height: 240,
+      width: 100,
+      right: 100,
+      bottom: 240,
+      x: 0,
+      y: 0,
+      toJSON: () => ({})
+    }
+    ;(lane.element as HTMLElement).getBoundingClientRect = () => rect as DOMRect
+    await lane.trigger('pointerdown', { clientY: 90, pointerId: 1 })
+    await lane.trigger('pointermove', { clientY: 120, pointerId: 1 })
+    await w.find('[data-slot="scheduler-day-view"]').trigger('keydown', { key: 'Escape' })
+    await lane.trigger('pointerup', { clientY: 120, pointerId: 1 })
+    expect(w.emitted('dragCreate')).toBeFalsy()
+    w.unmount()
+  })
+
+  it('week view is keyboard-focusable (outer Scheduler provides the aria-label)', () => {
+    const w = mount(Scheduler, {
+      props: { events: [], defaultView: 'week' },
+      slots: { default: () => h(SchedulerWeekView) }
+    })
+    const view = w.find('[data-slot="scheduler-week-view"]')
+    expect(view.attributes('tabindex')).toBe('0')
+    // The outer Scheduler (role="region") provides the aria-label for AT
+    const region = w.find('[data-slot="scheduler"]')
+    expect(region.attributes('aria-label')).toBeTruthy()
+  })
+
+  it('month view uses ARIA grid pattern with rows and gridcells', () => {
+    const w = mount(Scheduler, {
+      props: {
+        events: [],
+        defaultView: 'month',
+        defaultAnchor: new Date(2026, 5, 15)
+      },
+      slots: { default: () => h(SchedulerMonthView) }
+    })
+    const grid = w.find('[data-slot="scheduler-month-view"]')
+    expect(grid.attributes('role')).toBe('grid')
+    // 6 week rows + 1 weekday header row = 7 row roles total
+    expect(w.findAll('[role="row"]')).toHaveLength(7)
+    // 42 gridcells (6×7 days)
+    expect(w.findAll('[role="gridcell"]')).toHaveLength(42)
+    // 7 columnheaders
+    expect(w.findAll('[role="columnheader"]')).toHaveLength(7)
+  })
+})
+
+describe('Empty state', () => {
+  it('does NOT render anything by default when events is empty (grid stays interactive)', () => {
+    const w = mount(Scheduler, {
+      props: { events: [], defaultView: 'week' },
+      slots: { default: () => h(SchedulerWeekView) }
+    })
+    expect(w.find('[data-test="custom-empty"]').exists()).toBe(false)
+    // The view (grid) still renders so users can click cells to create events
+    expect(w.find('[data-slot="scheduler-week-view"]').exists()).toBe(true)
+  })
+
+  it('renders #empty slot when events is empty and slot is provided', () => {
+    const w = mount(Scheduler, {
+      props: { events: [] },
+      slots: {
+        default: () => h(SchedulerWeekView),
+        empty: () => h('div', { 'data-test': 'custom-empty' }, 'No bookings today')
+      }
+    })
+    expect(w.find('[data-test="custom-empty"]').exists()).toBe(true)
+  })
+
+  it('does NOT render #empty slot when events are present', () => {
+    const w = mount(Scheduler, {
+      props: {
+        events: [
+          {
+            id: 'e1',
+            start: new Date(2026, 5, 8, 9, 0),
+            end: new Date(2026, 5, 8, 10, 0),
+            title: 'X'
+          }
+        ],
+        defaultView: 'week',
+        defaultAnchor: new Date(2026, 5, 8)
+      },
+      slots: {
+        default: () => h(SchedulerWeekView),
+        empty: () => h('div', { 'data-test': 'custom-empty' }, 'No bookings today')
+      }
+    })
+    expect(w.find('[data-test="custom-empty"]').exists()).toBe(false)
+  })
+})
+
+describe('Event slot forwarding through views', () => {
+  it('SchedulerWeekView #event slot replaces default event render', () => {
+    const event = {
+      id: 'e1',
+      start: new Date(2026, 5, 8, 9, 0),
+      end: new Date(2026, 5, 8, 10, 0),
+      title: 'Standup'
+    }
+    const w = mount(Scheduler, {
+      props: { events: [event], defaultView: 'week', defaultAnchor: new Date(2026, 5, 8) },
+      slots: {
+        default: () =>
+          h(
+            SchedulerWeekView,
+            {},
+            {
+              event: ({ event: e }: { event: typeof event }) =>
+                h('div', { 'data-test': 'custom-event' }, `WK:${e.title}`)
+            }
+          )
+      }
+    })
+    expect(w.find('[data-test="custom-event"]').exists()).toBe(true)
+    expect(w.find('[data-test="custom-event"]').text()).toBe('WK:Standup')
+  })
+
+  it('SchedulerDayView #event slot replaces default event render', () => {
+    const event = {
+      id: 'e1',
+      start: new Date(2026, 5, 8, 9, 0),
+      end: new Date(2026, 5, 8, 10, 0),
+      title: 'Standup'
+    }
+    const w = mount(Scheduler, {
+      props: { events: [event], defaultView: 'day', defaultAnchor: new Date(2026, 5, 8) },
+      slots: {
+        default: () =>
+          h(
+            SchedulerDayView,
+            {},
+            {
+              event: ({ event: e }: { event: typeof event }) =>
+                h('div', { 'data-test': 'custom-event' }, `D:${e.title}`)
+            }
+          )
+      }
+    })
+    expect(w.find('[data-test="custom-event"]').exists()).toBe(true)
+    expect(w.find('[data-test="custom-event"]').text()).toBe('D:Standup')
+  })
+
+  it('SchedulerMonthView #event slot replaces default event render', () => {
+    const event = {
+      id: 'e1',
+      start: new Date(2026, 5, 10, 9, 0),
+      end: new Date(2026, 5, 10, 10, 0),
+      title: 'Standup'
+    }
+    const w = mount(Scheduler, {
+      props: { events: [event], defaultView: 'month', defaultAnchor: new Date(2026, 5, 10) },
+      slots: {
+        default: () =>
+          h(
+            SchedulerMonthView,
+            {},
+            {
+              event: ({ event: e }: { event: typeof event }) =>
+                h('div', { 'data-test': 'custom-event' }, `M:${e.title}`)
+            }
+          )
+      }
+    })
+    expect(w.find('[data-test="custom-event"]').exists()).toBe(true)
+    expect(w.find('[data-test="custom-event"]').text()).toBe('M:Standup')
+  })
+})
+
+describe('View switching', () => {
+  it('only the view matching ctx.view renders when all 3 are mounted', async () => {
+    const w = mount(Scheduler, {
+      props: { events: [], defaultView: 'week' },
+      slots: {
+        default: () => [h(SchedulerDayView), h(SchedulerWeekView), h(SchedulerMonthView)]
+      }
+    })
+    expect(w.find('[data-slot="scheduler-week-view"]').exists()).toBe(true)
+    expect(w.find('[data-slot="scheduler-day-view"]').exists()).toBe(false)
+    expect(w.find('[data-slot="scheduler-month-view"]').exists()).toBe(false)
+  })
+
+  it('switching view via ViewSwitcher swaps which view renders', async () => {
+    const w = mount(Scheduler, {
+      props: { events: [], defaultView: 'week' },
+      slots: {
+        default: () => [
+          h(SchedulerViewSwitcher),
+          h(SchedulerDayView),
+          h(SchedulerWeekView),
+          h(SchedulerMonthView)
+        ]
+      }
+    })
+    const dayBtn = w
+      .findAll('[data-slot="scheduler-view-switcher"] button')
+      .find((b) => b.text().toLowerCase().includes('day'))!
+    await dayBtn.trigger('click')
+    expect(w.find('[data-slot="scheduler-day-view"]').exists()).toBe(true)
+    expect(w.find('[data-slot="scheduler-week-view"]').exists()).toBe(false)
+    expect(w.find('[data-slot="scheduler-month-view"]').exists()).toBe(false)
+  })
+})
+
+describe('Opening hour', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  const openAt = (now: Date, props: Record<string, unknown> = {}) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(now)
+    return mountWithContextProbe({ events: [], ...props }).ctx()
+  }
+
+  it('opens two hours before now, so the current-time line is on screen', () => {
+    expect(openAt(new Date(2026, 5, 15, 14, 30)).scrollToHour.value).toBe(12)
+  })
+
+  it('opens at the start of the day shortly after midnight', () => {
+    expect(openAt(new Date(2026, 5, 15, 1, 10)).scrollToHour.value).toBe(0)
+  })
+
+  it('stays inside the hour range', () => {
+    const hourRange = [8, 18]
+    expect(openAt(new Date(2026, 5, 15, 22, 0), { hourRange }).scrollToHour.value).toBe(17)
+    expect(openAt(new Date(2026, 5, 15, 7, 0), { hourRange }).scrollToHour.value).toBe(8)
+  })
+
+  it('opens on the hour it is given', () => {
+    expect(openAt(new Date(2026, 5, 15, 14, 30), { scrollToHour: 6 }).scrollToHour.value).toBe(6)
+  })
+
+  it.each([
+    ['week', SchedulerWeekView, 'scheduler-week-view'],
+    ['day', SchedulerDayView, 'scheduler-day-view']
+  ] as const)('scrolls the %s view down to that hour', async (view, component, slot) => {
+    const HOUR_PX = 40
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      const index = Array.from(this.parentElement?.children ?? []).indexOf(this)
+      const top = this.dataset.slot === 'scheduler-time-axis-cell' ? index * HOUR_PX : 0
+      return { top, bottom: top + HOUR_PX, height: HOUR_PX } as DOMRect
+    })
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 5, 15, 14, 30))
+    const w = mount(Scheduler, {
+      props: { events: [], defaultView: view },
+      slots: { default: () => h(component) },
+      attachTo: document.body
+    })
+    await nextTick()
+    expect((w.find(`[data-slot="${slot}"]`).element as HTMLElement).scrollTop).toBe(12 * HOUR_PX)
+    w.unmount()
+  })
+})
+
+describe('Day headers', () => {
+  it('month view names the weekday only, without the day of the month', () => {
+    const w = mount(Scheduler, {
+      props: {
+        events: [],
+        defaultView: 'month',
+        defaultAnchor: new Date(2026, 10, 15),
+        locale: 'ca-ES'
+      },
+      slots: { default: () => h(SchedulerMonthView) }
+    })
+    const headers = w.findAll('[role="columnheader"]').map((header) => header.text())
+    expect(headers[0]).toBe('dl.')
+    expect(headers.filter((label) => /\d/.test(label))).toEqual([])
+  })
+
+  it('week view keeps the day of the month next to the weekday', () => {
+    const w = mount(Scheduler, {
+      props: {
+        events: [],
+        defaultView: 'week',
+        defaultAnchor: new Date(2026, 9, 26),
+        locale: 'en-US'
+      },
+      slots: { default: () => h(SchedulerWeekView) }
+    })
+    const first = w.find('[data-slot="scheduler-week-day-header"]').text()
+    expect(first).toContain('Mon')
+    expect(first).toContain('26')
+  })
+})
+
+describe('Background events', () => {
+  const day = new Date(2026, 5, 8)
+  const window: TSchedulerEvent = {
+    id: 'window',
+    start: new Date(2026, 5, 8, 8, 0),
+    end: new Date(2026, 5, 8, 12, 0),
+    title: 'Available',
+    variant: 'success',
+    background: true
+  }
+  const booking: TSchedulerEvent = {
+    id: 'booking',
+    start: new Date(2026, 5, 8, 9, 0),
+    end: new Date(2026, 5, 8, 10, 0),
+    title: 'Booking'
+  }
+  const mountWeek = () =>
+    mount(Scheduler, {
+      props: { events: [window, booking], defaultView: 'week', defaultAnchor: day },
+      slots: { default: () => h(SchedulerWeekView) }
+    })
+
+  it('keeps a background event out of the tab order and away from assistive tech', () => {
+    const el = mountWeek().find('[data-slot="scheduler-event"][data-background]')
+    expect(el.text()).toContain('Available')
+    expect(el.attributes('role')).toBeUndefined()
+    expect(el.attributes('tabindex')).toBeUndefined()
+    expect(el.attributes('aria-label')).toBeUndefined()
+  })
+
+  it('does not open a background event when it is clicked', async () => {
+    const w = mountWeek()
+    await w.find('[data-slot="scheduler-event"][data-background]').trigger('click')
+    expect(w.emitted('eventClick')).toBeFalsy()
+  })
+
+  it('draws the background event under the booking that overlaps it', () => {
+    const w = mountWeek()
+    const zIndex = (selector: string) =>
+      Number((w.find(selector).element as HTMLElement).style.zIndex)
+    expect(zIndex('[data-slot="scheduler-event"][data-background]')).toBeLessThan(
+      zIndex('[data-slot="scheduler-event"]:not([data-background])')
+    )
+  })
+})
+
+describe('Overlapping events', () => {
+  it('sets overlapping events side by side, the later one on top', () => {
+    const w = mount(Scheduler, {
+      props: {
+        events: [
+          {
+            id: 'a',
+            start: new Date(2026, 5, 8, 9, 0),
+            end: new Date(2026, 5, 8, 11, 0),
+            title: 'A'
+          },
+          {
+            id: 'b',
+            start: new Date(2026, 5, 8, 10, 0),
+            end: new Date(2026, 5, 8, 12, 0),
+            title: 'B'
+          }
+        ],
+        defaultView: 'week',
+        defaultAnchor: new Date(2026, 5, 8)
+      },
+      slots: { default: () => h(SchedulerWeekView) }
+    })
+    const [a, b] = w
+      .findAll('[data-slot="scheduler-event"]')
+      .map((event) => (event.element as HTMLElement).style)
+    expect(a.left).not.toBe(b.left)
+    expect(Number(b.zIndex)).toBeGreaterThan(Number(a.zIndex))
+  })
+
+  it('gives events that only touch the full width', () => {
+    const w = mount(Scheduler, {
+      props: {
+        events: [
+          {
+            id: 'a',
+            start: new Date(2026, 5, 8, 9, 0),
+            end: new Date(2026, 5, 8, 10, 0),
+            title: 'A'
+          },
+          {
+            id: 'b',
+            start: new Date(2026, 5, 8, 10, 0),
+            end: new Date(2026, 5, 8, 11, 0),
+            title: 'B'
+          }
+        ],
+        defaultView: 'week',
+        defaultAnchor: new Date(2026, 5, 8)
+      },
+      slots: { default: () => h(SchedulerWeekView) }
+    })
+    const [a, b] = w
+      .findAll('[data-slot="scheduler-event"]')
+      .map((event) => (event.element as HTMLElement).style)
+    expect(a.left).toBe(b.left)
+    expect(a.width).toBe(b.width)
+  })
+})
+
+describe('Current-time line', () => {
+  afterEach(() => vi.useRealTimers())
+
+  const mountAt = (now: Date, view: 'week' | 'day', anchor: Date) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(now)
+    return mount(Scheduler, {
+      props: { events: [], defaultView: view, defaultAnchor: anchor },
+      slots: { default: () => h(view === 'week' ? SchedulerWeekView : SchedulerDayView) }
+    })
+  }
+
+  it('marks the current time on today in the week view', () => {
+    // Wednesday 10 June 2026 at noon: the third day, half way down.
+    const w = mountAt(new Date(2026, 5, 10, 12, 0), 'week', new Date(2026, 5, 10))
+    const days = w.findAll('[data-slot="scheduler-week-day"]')
+    const line = days[2].find('[data-slot="scheduler-now-indicator"]')
+    expect(line.exists()).toBe(true)
+    expect((line.element as HTMLElement).style.top).toBe('50%')
+    expect(w.findAll('[data-slot="scheduler-now-indicator"]')).toHaveLength(1)
+  })
+
+  it('marks the current time in the day view', () => {
+    const w = mountAt(new Date(2026, 5, 10, 6, 0), 'day', new Date(2026, 5, 10))
+    const line = w.find('[data-slot="scheduler-now-indicator"]')
+    expect(line.exists()).toBe(true)
+    expect((line.element as HTMLElement).style.top).toBe('25%')
+  })
+
+  it('draws no line on a week or a day that is not today', () => {
+    const now = new Date(2026, 5, 10, 12, 0)
+    expect(
+      mountAt(now, 'week', new Date(2026, 5, 17))
+        .find('[data-slot="scheduler-now-indicator"]')
+        .exists()
+    ).toBe(false)
+    expect(
+      mountAt(now, 'day', new Date(2026, 5, 11))
+        .find('[data-slot="scheduler-now-indicator"]')
+        .exists()
+    ).toBe(false)
+  })
+})
+
+describe('Drag-create snapping', () => {
+  // 240px for 24 hours: 10px an hour, so clientY 93 is 09:18 and 127 is 12:42.
+  it.each([
+    [15, [9, 15], [12, 45]],
+    [30, [9, 30], [12, 30]],
+    [60, [9, 0], [13, 0]]
+  ])('snaps both ends of a drag to %i minutes', async (snapToMinutes, start, end) => {
+    const w = mount(Scheduler, {
+      props: { events: [], defaultView: 'day', defaultAnchor: new Date(2026, 5, 8), snapToMinutes },
+      slots: { default: () => h(SchedulerDayView) },
+      attachTo: document.body
+    })
+    const lane = w.find('[data-slot="scheduler-day-column"]')
+    ;(lane.element as HTMLElement).getBoundingClientRect = () =>
+      ({ top: 0, height: 240 }) as DOMRect
+    await lane.trigger('pointerdown', { clientY: 93, pointerId: 1 })
+    await lane.trigger('pointermove', { clientY: 127, pointerId: 1 })
+    await lane.trigger('pointerup', { clientY: 127, pointerId: 1 })
+    const [[payload]] = w.emitted('dragCreate') as [[{ start: Date; end: Date }]]
+    expect([payload.start.getHours(), payload.start.getMinutes()]).toEqual(start)
+    expect([payload.end.getHours(), payload.end.getMinutes()]).toEqual(end)
+    w.unmount()
+  })
+})
