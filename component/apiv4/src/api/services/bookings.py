@@ -61,6 +61,7 @@ class BookingsService:
         item_type: Literal["desktop", "deployment"],
         item_id: str,
         return_type: Literal["all", "event", "availability"] = "all",
+        return_unavailable: bool = False,
     ) -> list[dict] | dict:
         # TODO: update code in isardvdi_common to recieve datetime objects directly, instead of recieving strings and parsing them
         start_date = start_date.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M%z")
@@ -73,6 +74,7 @@ class BookingsService:
             item_type=item_type,
             item_id=item_id,
             returnType=return_type,
+            returnUnavailable=return_unavailable,
         )
 
     @staticmethod
