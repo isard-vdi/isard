@@ -372,6 +372,7 @@ class Alloweds(RethinkCustomBase):
         only_in_allowed=False,
         exclude_owner_user_id=None,
         require_enabled=False,
+        exclude_statuses=None,
     ):
         try:
             query = r.table(table)
@@ -391,6 +392,14 @@ class Alloweds(RethinkCustomBase):
                 )
             elif require_enabled:
                 query = query.filter({"enabled": True})
+            if exclude_statuses:
+                statuses = list(exclude_statuses)
+                # A row without ``status`` is kept: the default never matches.
+                query = query.filter(
+                    lambda t: r.not_(
+                        r.expr(statuses).contains(t["status"].default(None))
+                    )
+                )
             if query_filter:
                 query = query.filter(query_filter)
             if query_merge:
