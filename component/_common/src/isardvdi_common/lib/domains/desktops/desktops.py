@@ -319,6 +319,44 @@ class DesktopsProcessed(RethinkSharedConnection):
             return decoded.get("detail") or decoded.get("msg") or detail
         return detail
 
+    @staticmethod
+    def set_started_ip_and_rdp(desktop, guest_properties):
+        """Fill ``ip`` and ``rdp`` on a started desktop, from its ``viewer``.
+
+        Expects ``status`` already parsed by ``parse_frontend_desktop_status``
+        and ``viewers`` already set. A started desktop without the wireguard
+        interface cannot be reached over RDP, so its RDP viewers are dropped
+        instead. Shared by every listing that offers viewers, so they all
+        open and block the RDP viewers alike.
+        """
+        if desktop["status"] != DesktopStatusEnum.started.value:
+            return desktop
+        interfaces = ((desktop.get("create_dict") or {}).get("hardware") or {}).get(
+            "interfaces"
+        ) or []
+        viewer = desktop.get("viewer") or {}
+        if "wireguard" in [i["id"] for i in interfaces]:
+            desktop["ip"] = viewer.get("guest_ip")
+            rdp = rdp_effective(viewer.get("rdp"), current_allowed_rdp_security())
+            if (
+                not rdp
+                and desktop["ip"]
+                and has_rdp_viewer((guest_properties or {}).get("viewers"))
+            ):
+                rdp = {"state": "pending"}
+            if rdp and viewer.get("rdp_last"):
+                rdp = {**rdp, "last": viewer["rdp_last"]}
+            desktop["rdp"] = rdp
+        else:
+            # viewers come hyphenated or in the underscored DB form
+            desktop["viewers"] = [
+                v
+                for v in desktop["viewers"]
+                if v.replace("_", "-")
+                not in ["file-rdpgw", "file-rdpvpn", "browser-rdp"]
+            ]
+        return desktop
+
     @classmethod
     def _parse_desktop(cls, desktop):
         # TODO(separate-common-classes): move this to a desktop helpers class
@@ -337,26 +375,7 @@ class DesktopsProcessed(RethinkSharedConnection):
         gp = desktop.get("guest_properties") or default_guest_properties()
         desktop["viewers"] = [v.replace("_", "-") for v in available_viewers(gp)]
 
-        if desktop["status"] == DesktopStatusEnum.started.value:
-            if "wireguard" in [
-                i["id"] for i in desktop["create_dict"]["hardware"]["interfaces"]
-            ]:
-                desktop["ip"] = desktop.get("viewer", {}).get("guest_ip")
-                rdp = rdp_effective(
-                    desktop.get("viewer", {}).get("rdp"),
-                    current_allowed_rdp_security(),
-                )
-                if not rdp and desktop["ip"] and has_rdp_viewer(gp.get("viewers")):
-                    rdp = {"state": "pending"}
-                if rdp and desktop.get("viewer", {}).get("rdp_last"):
-                    rdp = {**rdp, "last": desktop["viewer"]["rdp_last"]}
-                desktop["rdp"] = rdp
-            else:
-                desktop["viewers"] = [
-                    v
-                    for v in desktop["viewers"]
-                    if v not in ["file-rdpgw", "file-rdpvpn", "browser-rdp"]
-                ]
+        cls.set_started_ip_and_rdp(desktop, gp)
 
         if desktop["status"] == DesktopStatusEnum.downloading.value:
             progress = download_progress(desktop.get("progress"))

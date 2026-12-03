@@ -518,7 +518,6 @@ class DeploymentService:
             # same way the desktop list and the socketio events do, otherwise
             # clients get a status they have no translation for.
             CommonDesktops.parse_frontend_desktop_status(desktop)
-            desktop.pop("create_dict", None)
             desktop["visible"] = desktop.pop("tag_visible", None)
             # ``guest_properties.viewers`` keys are the underscored DB form
             # (``browser_vnc`` / ``file_spice`` / ...). The Pydantic
@@ -526,6 +525,15 @@ class DeploymentService:
             # output via ``_hyphenate_viewers_for_clients`` so old- and
             # new-frontend i18n lookups resolve.
             desktop["viewers"] = available_viewers(desktop.get("guest_properties"))
+            # Same IP and RDP state the desktop list sends: without them the
+            # client keeps the RDP viewers blocked waiting for an IP.
+            CommonDesktops.set_started_ip_and_rdp(
+                desktop, desktop.get("guest_properties")
+            )
+            desktop.pop("create_dict", None)
+            # Only read to build ``ip`` and ``rdp``; it carries the viewer
+            # password, which no client of this endpoint needs.
+            desktop.pop("viewer", None)
             if "guest_properties" in desktop and "viewers" in (
                 desktop["guest_properties"] or {}
             ):

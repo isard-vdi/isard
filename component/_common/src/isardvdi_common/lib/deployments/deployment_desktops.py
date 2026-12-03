@@ -98,11 +98,12 @@ class DeploymentDesktopsProcessed(RethinkSharedConnection):
                     "name",
                     "id",
                     "status",
-                    "ip",
                     "description",
                     "accessed",
                     "total_desktops",
                     "tag_visible",
+                    # ``passwd`` tells a starting desktop from a started one;
+                    # the rest becomes the ``ip`` and ``rdp`` the client gets.
                     {"viewer": {"guest_ip", "passwd", "rdp", "rdp_last"}},
                     "guest_properties",
                     # Needed by ``parse_frontend_desktop_status`` to tell a
