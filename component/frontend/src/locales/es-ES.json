@@ -27,6 +27,9 @@
     "forgot-password": {
       "title": "¿Has olvidado tu contraseña?"
     },
+    "reset-password": {
+      "title": "Cambiar contraseña"
+    },
     "export-user": {
       "title": "Exportar elementos del usuario",
       "subtitle": "Migrar elementos del usuario mediante un código de migración"
@@ -1746,6 +1749,36 @@
           },
           "creatingtemplate": {
             "text": "Creando plantilla"
+          },
+          "downloaded": {
+            "text": "Descargado"
+          },
+          "resetdownloading": {
+            "text": "Reiniciando descarga"
+          },
+          "disknew": {
+            "text": "Creando disco"
+          },
+          "deletingdomaindisk": {
+            "text": "Borrando disco"
+          },
+          "diskdeleted": {
+            "text": "Disco borrado"
+          },
+          "deleted": {
+            "text": "Borrado"
+          },
+          "creatingdisk": {
+            "text": "Creando"
+          },
+          "creatingdomain": {
+            "text": "Creando"
+          },
+          "creatingdomainfromdisk": {
+            "text": "Creando"
+          },
+          "creatingdiskfromscratch": {
+            "text": "Creando"
           }
         },
         "info": {

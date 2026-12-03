@@ -27,6 +27,9 @@
     "forgot-password": {
       "title": "Forgot Password?"
     },
+    "reset-password": {
+      "title": "Reset Password"
+    },
     "export-user": {
       "title": "Export user's items",
       "subtitle": "Migrate user's items via migration token"
@@ -2506,6 +2509,36 @@
           },
           "unknown": {
             "text": "Temporarily unavailable"
+          },
+          "downloaded": {
+            "text": "Downloaded"
+          },
+          "resetdownloading": {
+            "text": "Restarting download"
+          },
+          "disknew": {
+            "text": "Creating disk"
+          },
+          "deletingdomaindisk": {
+            "text": "Deleting disk"
+          },
+          "diskdeleted": {
+            "text": "Disk deleted"
+          },
+          "deleted": {
+            "text": "Deleted"
+          },
+          "creatingdisk": {
+            "text": "Creating"
+          },
+          "creatingdomain": {
+            "text": "Creating"
+          },
+          "creatingdomainfromdisk": {
+            "text": "Creating"
+          },
+          "creatingdiskfromscratch": {
+            "text": "Creating"
           }
         },
         "debug-options": {
