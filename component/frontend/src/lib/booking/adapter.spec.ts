@@ -188,6 +188,13 @@ describe('unavailableEvents with full slots', () => {
     ])
   })
 
+  it('drops events of zero length', () => {
+    const empty = toSchedulerEvents([
+      { start: at(12).toISOString(), end: at(12).toISOString(), event_type: 'available', units: 1 }
+    ] as unknown as ApiBookingInput[])
+    expect(empty).toEqual([])
+  })
+
   it('does not offer a full slot as a bookable window', () => {
     const full = toSchedulerEvents([
       { start: at(8).toISOString(), end: at(12).toISOString(), event_type: 'unavailable', units: 0 }

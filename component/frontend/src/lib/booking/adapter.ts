@@ -116,6 +116,7 @@ export function toSchedulerEvents(items: ApiBookingInput[] | undefined): Booking
   return (items ?? [])
     .map(toSchedulerEvent)
     .filter((event): event is BookingSchedulerEvent => event !== null)
+    .filter((event) => toDate(event.end) > toDate(event.start))
 }
 
 export function availabilityWindows(
