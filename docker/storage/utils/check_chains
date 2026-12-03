@@ -73,8 +73,10 @@ def get_conn():
     try:
         connection = r.connect(
             host=os.environ.get("RETHINKDB_HOST", "isard-db"),
-            port=28015,
-            db="isard",
+            port=int(os.environ.get("RETHINKDB_PORT", "28015")),
+            db=os.environ.get("RETHINKDB_DB", "isard"),
+            user=os.environ.get("RETHINKDB_USER", "admin"),
+            password=os.environ.get("RETHINKDB_PASSWORD", ""),
         )
         yield connection
     except r.errors.ReqlDriverError as e:

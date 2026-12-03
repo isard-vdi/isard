@@ -34,7 +34,7 @@ Run inside the apiv4 container::
 ALWAYS take a rethinkdb backup first::
 
     docker exec -ti isard-db sh -c \\
-        "mkdir -p /data/backups; cd /data/backups; rethinkdb-dump; ls -lh"
+        "mkdir -p /data/backups; cd /data/backups; isard-db-dump; ls -lh"
 """
 
 import argparse
