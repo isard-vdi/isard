@@ -4,6 +4,12 @@
     "no_equivalent": "No legacy equivalent"
   },
   "router": {
+    "bookings": {
+      "item": {
+        "title": "Bookings",
+        "subtitle": "Book time on a desktop or deployment"
+      }
+    },
     "notification-title-template": "({n}) {title}",
     "login": {
       "title": "Login"
@@ -3065,6 +3071,10 @@
           "unavailable": "Unavailable",
           "overridable": "Overridable"
         },
+        "split-labels": {
+          "availability": "Availability",
+          "bookings": "Bookings"
+        },
         "status-bar": {
           "buttons": {
             "add-booking": "Add booking"
@@ -3073,7 +3083,13 @@
           "max-time": "Maximum booking time",
           "max-items": "Maximum bookings",
           "minutes": "{count} min"
-        }
+        },
+        "no-gpu-profile": {
+          "title": "Nothing to book",
+          "desktop": "This desktop has no GPU profile, so it can't be booked.",
+          "deployment": "This deployment has no GPU profile, so it can't be booked."
+        },
+        "nothing-bookable": "Nothing can be booked on these dates."
       }
     },
     "calendar": {
@@ -3085,6 +3101,7 @@
         "week": "Week",
         "day": "Day"
       },
+      "retry": "Retry",
       "more": "+{count} more",
       "label": "Calendar",
       "views-label": "Calendar view"
@@ -3562,7 +3579,8 @@
         "booking_desktop_delete_stop": "The desktop must be stopped to delete this booking",
         "booking_deployment_delete_stop": "The deployment must be stopped to delete this booking",
         "not_found": "Booking not found",
-        "booking_exceeds_max_time": "You can't book the GPU for that long. Pick an earlier end time."
+        "booking_exceeds_max_time": "You can't book the GPU for that long. Pick an earlier end time.",
+        "deployment_reservables_not_equal": "The desktops in this deployment have different GPU profiles, so it can't be booked."
       }
     },
     "edit-deployment": {

@@ -923,7 +923,7 @@ const goToEditDesktop = (desktopId: string) => {
 }
 
 const goToBookingDesktop = (desktopId: string) => {
-  window.location.assign(`/booking/desktop/${desktopId}`)
+  router.push({ name: 'booking', params: { type: 'desktop', id: desktopId } })
 }
 
 const templateCreationCheckIsPending = ref(false)

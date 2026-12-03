@@ -319,6 +319,31 @@ const router = createRouter({
               }
             }
           ]
+        },
+        {
+          path: 'bookings',
+          name: 'bookings-root',
+          redirect: { name: 'desktops' },
+          meta: {
+            allowedTokenTypes: ['login'],
+            allowedRoles: ['admin', 'manager', 'advanced', 'user'] as Role[]
+          },
+          children: [
+            {
+              path: ':type(desktop|deployment)/:id',
+              name: 'booking',
+              component: () => import('../views/booking/BookingView.vue'),
+              beforeEnter: (to) =>
+                to.params.type !== 'deployment' ||
+                (['admin', 'manager', 'advanced'] as Role[]).includes(
+                  useAuthStore().user?.role_id as Role
+                ) || { name: 'error', params: { code: '403' } },
+              meta: {
+                title: 'router.bookings.item.title',
+                subtitle: 'router.bookings.item.subtitle'
+              }
+            }
+          ]
         }
       ]
     },

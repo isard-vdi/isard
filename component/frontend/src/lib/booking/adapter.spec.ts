@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  availabilityWindows,
   toSchedulerEvents,
   unavailableEvents,
   type ApiBookingInput,
@@ -144,5 +145,44 @@ describe('unavailableEvents (gaps no availability window covers)', () => {
       background: true,
       layer: 'availability'
     })
+  })
+})
+
+describe('availabilityWindows (plan windows on the dates shown)', () => {
+  const at = (hours: number, date = 15) => new Date(2026, 5, date, hours)
+  const week = { start: at(0), end: at(0, 22) }
+  const event = (
+    id: string,
+    start: Date,
+    end: Date,
+    layer: BookingSchedulerEvent['layer'] = 'availability'
+  ): BookingSchedulerEvent => ({ id, title: id, start, end, layer, background: true })
+  const hours = (windows: { start: Date; end: Date }[]) =>
+    windows.map((w) => [w.start.getHours(), w.end.getHours()])
+
+  it('lists the availability windows in time order and leaves out the bookings', () => {
+    const windows = availabilityWindows(
+      [
+        event('late', at(16), at(18)),
+        event('mine', at(11), at(12), 'bookings'),
+        event('early', at(10), at(14))
+      ],
+      week
+    )
+    expect(hours(windows)).toEqual([
+      [10, 14],
+      [16, 18]
+    ])
+  })
+
+  it('leaves out the windows outside the dates shown', () => {
+    const windows = availabilityWindows(
+      [
+        event('in', at(10), at(12)),
+        event('far', new Date(2400, 11, 22, 21), new Date(2400, 11, 22, 22))
+      ],
+      week
+    )
+    expect(hours(windows)).toEqual([[10, 12]])
   })
 })

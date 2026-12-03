@@ -1,21 +1,25 @@
 import { QueryClient } from '@tanstack/vue-query'
 
-// Invalidate-only pattern: payload is ignored — we refetch to match Vue 2 behavior.
+const BOOKING_QUERY_IDS = ['getBookingDesktop', 'getBookingDeployment']
+
+// A burst of bookingitem events is coalesced into one refetch; the payload is
+// ignored because availability depends on other items' bookings too.
+let timer: ReturnType<typeof setTimeout> | null = null
 const invalidateBookingQueries = (queryClient: QueryClient) => {
-  queryClient.invalidateQueries({ queryKey: ['getUserBookings'] })
-  queryClient.invalidateQueries({
-    queryKey: ['getBookingDesktop']
-  })
-  queryClient.invalidateQueries({
-    queryKey: ['getBookingDeployment']
-  })
+  if (timer) clearTimeout(timer)
+  timer = setTimeout(() => {
+    timer = null
+    for (const id of BOOKING_QUERY_IDS) {
+      queryClient.invalidateQueries({ queryKey: [{ _id: id }] })
+    }
+  }, 150)
 }
 
 export const bookingEventHandlers = {
-  booking_add: (queryClient: QueryClient, _payload: string) =>
+  bookingitem_add: (queryClient: QueryClient, _payload: string) =>
     invalidateBookingQueries(queryClient),
-  booking_update: (queryClient: QueryClient, _payload: string) =>
+  bookingitem_update: (queryClient: QueryClient, _payload: string) =>
     invalidateBookingQueries(queryClient),
-  booking_delete: (queryClient: QueryClient, _payload: string) =>
+  bookingitem_delete: (queryClient: QueryClient, _payload: string) =>
     invalidateBookingQueries(queryClient)
 }

@@ -415,9 +415,9 @@ export interface WsEventMap {
   creating_desktops: WsBulkSpawnPayload
   end_creating_desktops: WsBulkSpawnPayload
 
-  booking_add: WsBookingPayload
-  booking_update: WsBookingPayload
-  booking_delete: WsDeletePayload
+  bookingitem_add: WsBookingPayload
+  bookingitem_update: WsBookingPayload
+  bookingitem_delete: WsDeletePayload
 
   plan_add: WsPlanPayload
   plan_update: WsPlanPayload

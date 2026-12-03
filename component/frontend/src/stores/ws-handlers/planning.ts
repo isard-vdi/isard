@@ -1,10 +1,16 @@
 import { QueryClient } from '@tanstack/vue-query'
 
-// Invalidate-only pattern: payload is ignored — we refetch to match Vue 2 behavior.
+const PLANNING_QUERY_IDS = ['getBookingDesktop', 'getBookingDeployment']
+
+let timer: ReturnType<typeof setTimeout> | null = null
 const invalidatePlanningQueries = (queryClient: QueryClient) => {
-  queryClient.invalidateQueries({
-    queryKey: ['getItemPlans']
-  })
+  if (timer) clearTimeout(timer)
+  timer = setTimeout(() => {
+    timer = null
+    for (const id of PLANNING_QUERY_IDS) {
+      queryClient.invalidateQueries({ queryKey: [{ _id: id }] })
+    }
+  }, 150)
 }
 
 export const planningEventHandlers = {

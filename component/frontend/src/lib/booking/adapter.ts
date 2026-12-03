@@ -18,7 +18,6 @@ interface ApiBookingShape {
   start: string
   end: string
   event_type?: string
-  units: number | 'Enough' | string
 }
 
 const t = i18n.global.t
@@ -83,6 +82,17 @@ export function toSchedulerEvents(items: ApiBookingInput[] | undefined): Booking
   return (items ?? [])
     .map(toSchedulerEvent)
     .filter((event): event is BookingSchedulerEvent => event !== null)
+}
+
+export function availabilityWindows(
+  events: BookingSchedulerEvent[],
+  range: { start: Date; end: Date }
+): { start: Date; end: Date }[] {
+  return events
+    .filter((event) => event.layer === 'availability')
+    .map((event) => ({ start: toDate(event.start), end: toDate(event.end) }))
+    .filter((window) => window.start < range.end && window.end > range.start)
+    .sort((a, b) => a.start.getTime() - b.start.getTime())
 }
 
 /** Red cards for every part of `range` that no availability window covers. */

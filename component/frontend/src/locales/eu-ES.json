@@ -4,6 +4,12 @@
     "no_equivalent": "Ez dago baliokiderik interfaze zaharrean"
   },
   "router": {
+    "bookings": {
+      "item": {
+        "title": "Erreserbak",
+        "subtitle": "Erreserbatu denbora mahaigain edo hedaketa batean"
+      }
+    },
     "login": {
       "title": "Saioa hasi"
     },
@@ -3080,6 +3086,10 @@
           "unavailable": "Eskuraezin",
           "overridable": "Gaindiezina"
         },
+        "split-labels": {
+          "availability": "Erabilgarritasun",
+          "bookings": "Erreserbak"
+        },
         "status-bar": {
           "buttons": {
             "add-booking": "Gehitu erreserba"
@@ -3088,7 +3098,13 @@
           "max-time": "Erreserbak egiteko gehienezko denbora",
           "max-items": "Erreserbak gehienez",
           "minutes": "{count} min"
-        }
+        },
+        "no-gpu-profile": {
+          "title": "Ez dago ezer erreserbatzeko",
+          "desktop": "Mahaigain honek ez du GPU profilik, eta ezin da erreserbatu.",
+          "deployment": "Hedapen honek ez du GPU profilik, eta ezin da erreserbatu."
+        },
+        "nothing-bookable": "Ezin da ezer erreserbatu data hauetan."
       }
     },
     "calendar": {
@@ -3100,6 +3116,7 @@
         "week": "Astea",
         "day": "Eguna"
       },
+      "retry": "Saiatu berriro",
       "more": "+{count} gehiago",
       "label": "Egutegia",
       "views-label": "Egutegiaren ikuspegia"
@@ -3487,7 +3504,8 @@
         "conflict": "Erreserba ez dator bat eskatutako datarekin",
         "generic": "Errore bat gertatu da",
         "not_found": "Erreserba ez da aurkitu",
-        "booking_exceeds_max_time": "Ezin duzu GPUa hainbeste denboraz erreserbatu. Hautatu lehenagoko amaiera-ordu bat."
+        "booking_exceeds_max_time": "Ezin duzu GPUa hainbeste denboraz erreserbatu. Hautatu lehenagoko amaiera-ordu bat.",
+        "deployment_reservables_not_equal": "Hedapen honetako mahaigainek GPU profil desberdinak dituzte, eta ezin da erreserbatu."
       }
     },
     "new-media": {
