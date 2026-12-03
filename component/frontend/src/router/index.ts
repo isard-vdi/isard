@@ -494,7 +494,7 @@ const router = createRouter({
       name: 'reset-password',
       component: () => import('../views/ResetPasswordView.vue'),
       meta: {
-        title: 'Reset Password',
+        title: 'router.reset-password.title',
         allowedTokenTypes: ['password-reset', 'password-reset-required']
       }
     },

@@ -27,6 +27,9 @@
     "forgot-password": {
       "title": "Has oblidat la contrasenya?"
     },
+    "reset-password": {
+      "title": "Canvia la contrasenya"
+    },
     "export-user": {
       "title": "Exporta els elements del teu usuari",
       "subtitle": "Migra els elements mitjançant un codi de migració"
@@ -1748,6 +1751,36 @@
           },
           "creatingtemplate": {
             "text": "Creant plantilla"
+          },
+          "downloaded": {
+            "text": "Baixat"
+          },
+          "resetdownloading": {
+            "text": "Reiniciant la baixada"
+          },
+          "disknew": {
+            "text": "Creant el disc"
+          },
+          "deletingdomaindisk": {
+            "text": "Esborrant el disc"
+          },
+          "diskdeleted": {
+            "text": "Disc esborrat"
+          },
+          "deleted": {
+            "text": "Esborrat"
+          },
+          "creatingdisk": {
+            "text": "Creant"
+          },
+          "creatingdomain": {
+            "text": "Creant"
+          },
+          "creatingdomainfromdisk": {
+            "text": "Creant"
+          },
+          "creatingdiskfromscratch": {
+            "text": "Creant"
           }
         },
         "info": {
