@@ -3068,7 +3068,8 @@
       "item": {
         "event-titles": {
           "available": "Available",
-          "unavailable": "Unavailable",
+          "full": "Fully booked",
+          "no-plan": "No plan",
           "overridable": "Overridable"
         },
         "split-labels": {
@@ -3089,7 +3090,8 @@
           "desktop": "This desktop has no GPU profile, so it can't be booked.",
           "deployment": "This deployment has no GPU profile, so it can't be booked."
         },
-        "nothing-bookable": "Nothing can be booked on these dates."
+        "nothing-bookable": "Nothing can be booked on these dates.",
+        "all-booked": "Everything is booked on these dates."
       }
     },
     "calendar": {

@@ -54,7 +54,7 @@ export function useItemBookings(
       const ret = toValue(returnType)
       const opts = {
         path: { item_id: id },
-        query: { startDate: r.start, endDate: r.end, returnType: ret }
+        query: { startDate: r.start, endDate: r.end, returnType: ret, returnUnavailable: true }
       }
       const base =
         toValue(itemType) === 'desktop'

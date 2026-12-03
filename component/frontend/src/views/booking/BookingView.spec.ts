@@ -211,6 +211,19 @@ describe('BookingView', () => {
     expect(eventTexts(wrapper, ':not([data-background])')).toHaveLength(1)
   })
 
+  it('says everything is booked when the plan is full on the dates shown', async () => {
+    const full = { ...morning, event_type: 'unavailable', units: 0 }
+    serve({ desktopBookings: [booking, full] })
+    const wrapper = await mountView()
+
+    expect(wrapper.find('[data-slot="booking-nothing-bookable"]').text()).toBe(
+      'Everything is booked on these dates.'
+    )
+    expect(eventTexts(wrapper, '[data-variant="destructive"]')).toContain(
+      `Fully booked ${localRange(full.start, full.end)}`
+    )
+  })
+
   it('says nothing can be booked when the only windows lie outside the dates shown', async () => {
     const farAway = { ...morning, start: '2400-12-22T20:00:00Z', end: '2400-12-22T21:00:00Z' }
     serve({ desktopBookings: [booking, farAway] })

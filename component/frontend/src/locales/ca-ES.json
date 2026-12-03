@@ -3001,7 +3001,8 @@
       "item": {
         "event-titles": {
           "available": "Disponible",
-          "unavailable": "No disponible",
+          "full": "Tot ocupat",
+          "no-plan": "Sense planificació",
           "overridable": "Substituïble"
         },
         "split-labels": {
@@ -3022,7 +3023,8 @@
           "desktop": "Aquest escriptori no té cap perfil de GPU i, per tant, no es pot reservar.",
           "deployment": "Aquest desplegament no té cap perfil de GPU i, per tant, no es pot reservar."
         },
-        "nothing-bookable": "No es pot reservar res en aquestes dates."
+        "nothing-bookable": "No es pot reservar res en aquestes dates.",
+        "all-booked": "Tot està reservat en aquestes dates."
       }
     },
     "calendar": {

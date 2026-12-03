@@ -102,6 +102,7 @@ const windows = computed(() =>
   showsAvailability.value ? availabilityWindows(events.value, visibleRange.value) : []
 )
 const nothingBookable = computed(() => showsAvailability.value && windows.value.length === 0)
+const allBooked = computed(() => nothingBookable.value && events.value.some((event) => event.full))
 
 const unavailable = computed<BookingSchedulerEvent[]>(() =>
   showsAvailability.value ? unavailableEvents(visibleRange.value, events.value) : []
@@ -154,7 +155,13 @@ const visibleEvents = computed<BookingSchedulerEvent[]>(() =>
           data-slot="booking-nothing-bookable"
           class="text-sm text-gray-warm-600"
         >
-          {{ t('components.bookings.item.nothing-bookable') }}
+          {{
+            t(
+              allBooked
+                ? 'components.bookings.item.all-booked'
+                : 'components.bookings.item.nothing-bookable'
+            )
+          }}
         </p>
         <BookingScheduler
           v-model:view="view"

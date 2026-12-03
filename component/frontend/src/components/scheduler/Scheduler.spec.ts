@@ -995,6 +995,51 @@ describe('Background events', () => {
   })
 })
 
+describe('Blocked background events', () => {
+  const day = new Date(2026, 5, 8)
+  const gap: TSchedulerEvent = {
+    id: 'gap',
+    start: new Date(2026, 5, 8, 8, 0),
+    end: new Date(2026, 5, 8, 12, 0),
+    title: 'Unavailable',
+    variant: 'destructive',
+    class: 'pointer-events-auto cursor-not-allowed',
+    background: true
+  }
+  const booking: TSchedulerEvent = {
+    id: 'booking',
+    start: new Date(2026, 5, 8, 9, 0),
+    end: new Date(2026, 5, 8, 10, 0),
+    title: 'Booking'
+  }
+  const mountWeek = () =>
+    mount(Scheduler, {
+      props: { events: [gap, booking], defaultView: 'week', defaultAnchor: day },
+      slots: { default: () => h(SchedulerWeekView) }
+    })
+
+  it('starts no drag on the gap, so nothing can be created over it', async () => {
+    const w = mountWeek()
+    const el = w.find('[data-slot="scheduler-event"][data-background]')
+    await el.trigger('pointerdown', { clientY: 100, pointerId: 1 })
+    await el.trigger('pointerup', { clientY: 200, pointerId: 1 })
+    expect(w.emitted('dragCreate')).toBeFalsy()
+    expect(w.emitted('cellClick')).toBeFalsy()
+  })
+
+  it('leaves a booking over the gap on top, clickable and without the blocked cursor', async () => {
+    const w = mountWeek()
+    const gapEl = w.find('[data-slot="scheduler-event"][data-background]')
+    const bookingEl = w.find('[data-slot="scheduler-event"]:not([data-background])')
+    expect(Number((bookingEl.element as HTMLElement).style.zIndex)).toBeGreaterThan(
+      Number((gapEl.element as HTMLElement).style.zIndex)
+    )
+    expect(bookingEl.classes()).not.toContain('cursor-not-allowed')
+    await bookingEl.trigger('click')
+    expect(w.emitted('eventClick')).toHaveLength(1)
+  })
+})
+
 describe('Overlapping events', () => {
   it('sets overlapping events side by side, the later one on top', () => {
     const w = mount(Scheduler, {
@@ -1082,6 +1127,16 @@ describe('Current-time line', () => {
     const line = w.find('[data-slot="scheduler-now-indicator"]')
     expect(line.exists()).toBe(true)
     expect((line.element as HTMLElement).style.top).toBe('25%')
+  })
+
+  it('draws the line in red with a white halo, so that it shows over the grey, the light and the dark events', () => {
+    const week = mountAt(new Date(2026, 5, 10, 12, 0), 'week', new Date(2026, 5, 10))
+    const day = mountAt(new Date(2026, 5, 10, 6, 0), 'day', new Date(2026, 5, 10))
+    for (const w of [week, day]) {
+      const line = w.find('[data-slot="scheduler-now-indicator"]')
+      expect(line.classes()).toContain('bg-error-600')
+      expect(line.classes()).not.toContain('bg-brand-900')
+    }
   })
 
   it('draws no line on a week or a day that is not today', () => {

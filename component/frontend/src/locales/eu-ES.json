@@ -3083,7 +3083,8 @@
       "item": {
         "event-titles": {
           "available": "Eskuragarri",
-          "unavailable": "Eskuraezin",
+          "full": "Dena okupatuta",
+          "no-plan": "Plangintzarik gabe",
           "overridable": "Gaindiezina"
         },
         "split-labels": {
@@ -3104,7 +3105,8 @@
           "desktop": "Mahaigain honek ez du GPU profilik, eta ezin da erreserbatu.",
           "deployment": "Hedapen honek ez du GPU profilik, eta ezin da erreserbatu."
         },
-        "nothing-bookable": "Ezin da ezer erreserbatu data hauetan."
+        "nothing-bookable": "Ezin da ezer erreserbatu data hauetan.",
+        "all-booked": "Data hauetan dena erreserbatuta dago."
       }
     },
     "calendar": {

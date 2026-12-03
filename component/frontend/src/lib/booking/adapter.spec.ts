@@ -50,6 +50,13 @@ describe('toSchedulerEvents (API -> SchedulerEvent)', () => {
     expect(over.variant).toBe('warning')
   })
 
+  it('washes availability lightly so that the bookings stand out', () => {
+    const [, avail, over] = toSchedulerEvents(items)
+    expect(avail.class).toContain('bg-success-50')
+    expect(over.class).toContain('bg-warning-50')
+    expect(String(avail.class)).not.toContain('bg-success-800')
+  })
+
   it('tags each event with its layer and draws only availability behind', () => {
     const [bk, avail, over] = toSchedulerEvents(items)
     expect(bk).toMatchObject({ layer: 'bookings', background: false })
@@ -69,8 +76,18 @@ describe('toSchedulerEvents (API -> SchedulerEvent)', () => {
     expect(over.title).toBe('Overridable')
   })
 
-  it('drops unavailable intervals', () => {
-    expect(toSchedulerEvents(items)).toHaveLength(3)
+  it('keeps unavailable intervals as full cards that are not bookable windows', () => {
+    const events = toSchedulerEvents(items)
+    expect(events).toHaveLength(4)
+    expect(events[3]).toMatchObject({
+      title: 'Fully booked',
+      variant: 'destructive',
+      background: true,
+      layer: 'availability',
+      full: true
+    })
+    expect(String(events[3].class)).toContain('cursor-not-allowed')
+    expect(String(events[3].class)).not.toContain('sr-only')
   })
 
   it('returns an empty array for no input', () => {
@@ -136,15 +153,46 @@ describe('unavailableEvents (gaps no availability window covers)', () => {
     expect(gaps([windowOf('booking', at(8), at(12), 'bookings')])).toEqual([[at(0), at(0, 16)]])
   })
 
-  it('draws each gap as a red background card on the availability layer', () => {
+  it('hatches each gap, hides its text from sight and blocks the cursor', () => {
+    const [gap] = unavailableEvents(range, [windowOf('morning', at(8), at(12))])
+    const classes = String(gap.class)
+    expect(classes).toContain('cursor-not-allowed')
+    expect(classes).toContain('pointer-events-auto')
+    expect(classes).toContain('repeating-linear-gradient')
+    expect(classes).toContain('[&>*]:sr-only')
+  })
+
+  it('draws each gap as a background card on the availability layer', () => {
     const [gap] = unavailableEvents(range, [windowOf('morning', at(8), at(12))])
     expect(gap).toMatchObject({
       id: `unavailable-${at(0).toISOString()}`,
-      title: 'Unavailable',
+      title: 'No plan',
       variant: 'destructive',
       background: true,
       layer: 'availability'
     })
+  })
+})
+
+describe('unavailableEvents with full slots', () => {
+  const at = (hours: number) => new Date(2026, 5, 15, hours)
+  const range = { start: at(0), end: at(24) }
+
+  it('does not draw a no-plan gap over a full slot', () => {
+    const full = toSchedulerEvents([
+      { start: at(8).toISOString(), end: at(12).toISOString(), event_type: 'unavailable', units: 0 }
+    ] as unknown as ApiBookingInput[])
+    expect(unavailableEvents(range, full).map((gap) => [gap.start, gap.end])).toEqual([
+      [at(0), at(8)],
+      [at(12), at(24)]
+    ])
+  })
+
+  it('does not offer a full slot as a bookable window', () => {
+    const full = toSchedulerEvents([
+      { start: at(8).toISOString(), end: at(12).toISOString(), event_type: 'unavailable', units: 0 }
+    ] as unknown as ApiBookingInput[])
+    expect(availabilityWindows(full, range)).toEqual([])
   })
 })
 

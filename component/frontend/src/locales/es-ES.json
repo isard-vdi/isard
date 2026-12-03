@@ -2235,7 +2235,8 @@
       "item": {
         "event-titles": {
           "available": "Disponible",
-          "unavailable": "No disponible",
+          "full": "Todo ocupado",
+          "no-plan": "Sin planificación",
           "overridable": "Sustituible"
         },
         "split-labels": {
@@ -2256,7 +2257,8 @@
           "desktop": "Este escritorio no tiene ningún perfil de GPU, así que no se puede reservar.",
           "deployment": "Este despliegue no tiene ningún perfil de GPU, así que no se puede reservar."
         },
-        "nothing-bookable": "No se puede reservar nada en estas fechas."
+        "nothing-bookable": "No se puede reservar nada en estas fechas.",
+        "all-booked": "Todo está reservado en estas fechas."
       }
     },
     "calendar": {
