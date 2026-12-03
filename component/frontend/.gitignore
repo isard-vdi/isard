@@ -29,6 +29,8 @@ coverage
 
 test-results/
 playwright-report/
+blob-report/
+playwright/.auth/
 
 # Generated code
 src/gen

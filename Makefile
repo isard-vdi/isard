@@ -310,6 +310,8 @@ ci-test-integration-rethinkdb:
 # End to end
 # ---------------------------------------------------------------------------
 
+_playwright_image := mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+
 .PHONY: test-e2e
 test-e2e: seed-test-db
 	cd ${ISARDVDI_SRC}/testing/e2e && bun ci
@@ -330,7 +332,22 @@ test-e2e: seed-test-db
 	-e E2E_BROWSER \
 	-v "${ISARDVDI_SRC}/testing/e2e:/e2e" \
 	-w "/e2e" \
-	mcr.microsoft.com/playwright:v1.57.0-jammy@sha256:6aca677c27a967caf7673d108ac67ffaf8fed134f27e17b27a05464ca0ace831 yarn playwright test $(E2E_ARGS)
+	$(_playwright_image) yarn playwright test $(E2E_ARGS)
+
+.PHONY: test-e2e-frontend
+test-e2e-frontend: seed-test-db
+	cd ${ISARDVDI_SRC}/component/frontend && bun install --frozen-lockfile
+	docker run $(_docker_tty) \
+	--rm --ipc=host \
+	--network=isard-network \
+	-e TZ=$(TZ) \
+	-e CI \
+	-e E2E_WORKERS \
+	-e E2E_USER_PASSWORD \
+	-e E2E_BASE_URL=$${E2E_BASE_URL:-https://isard-portal} \
+	-v "${ISARDVDI_SRC}/component/frontend:/frontend" \
+	-w "/frontend" \
+	$(_playwright_image) sh -c 'yarn run type-check:e2e && yarn playwright test "$$@"' sh $(E2E_ARGS)
 
 .PHONY: ci-e2e
 ci-e2e: seed-test-db test-e2e
