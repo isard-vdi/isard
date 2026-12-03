@@ -12,6 +12,12 @@ import {
 
 import { formatHoursToHumanReadable, formatBytes, formatRelativeTime } from '@/lib/utils'
 import { describeErrorCode } from '@/lib/api-errors'
+import {
+  BULK_NAME_VISIBLE,
+  getRecycleBinBulkDesktopNames,
+  getRecycleBinItemIcon,
+  getRecycleBinItemName
+} from '@/lib/recycle-bin'
 import { computed, ref, watch } from 'vue'
 
 import { DataTable } from '@/components/data-table'
@@ -164,6 +170,7 @@ const enrichedItems = computed(() => {
   const rawEntries = items.value?.entries
   const baseItems = (Array.isArray(rawEntries) ? rawEntries : []).map((item: any) => ({
     ...item,
+    item_name: getRecycleBinItemName(item, t),
     last_time_sort: getRowTimestamp(item)
   }))
 
@@ -173,6 +180,7 @@ const enrichedItems = computed(() => {
   return baseItems.filter(
     (item: any) =>
       item.item_name?.toLowerCase().includes(query) ||
+      item.desktop_names?.some((name: string) => name.toLowerCase().includes(query)) ||
       item.agent_name?.toLowerCase().includes(query) ||
       item.item_type?.toLowerCase().includes(query)
   )
@@ -187,17 +195,6 @@ const isSearching = computed(() => searchQuery.value.trim().length > 0)
 watch(hasItems, (value) => {
   if (!value) searchQuery.value = ''
 })
-
-const getItemTypeIcon = (itemType: string): string => {
-  switch (itemType) {
-    case 'desktop':
-      return 'monitor-02'
-    case 'deployment':
-      return 'layout-alt-04'
-    default:
-      return 'colors'
-  }
-}
 
 const goToEntry = (row: any) => {
   if (!row?.id) return
@@ -298,8 +295,21 @@ const RECYCLE_BIN_SEARCH_INPUT_ID = 'recycle-bin-search'
     >
       <template #cell-item_name="{ row }">
         <div class="flex items-center gap-2 my-4">
-          <Icon :name="getItemTypeIcon(row.item_type)" size="md" />
-          <span class="font-semibold">{{ row.item_name }}</span>
+          <Icon :name="getRecycleBinItemIcon(row)" size="md" />
+          <Tooltip v-if="getRecycleBinBulkDesktopNames(row).length > BULK_NAME_VISIBLE">
+            <TooltipTrigger as-child>
+              <span class="font-semibold">{{ row.item_name }}</span>
+            </TooltipTrigger>
+            <TooltipContent
+              :title="
+                t('views.recycle-bin.bulk-tooltip-title', {
+                  count: getRecycleBinBulkDesktopNames(row).length
+                })
+              "
+              :subtitle="getRecycleBinBulkDesktopNames(row).join(', ')"
+            />
+          </Tooltip>
+          <span v-else class="font-semibold">{{ row.item_name }}</span>
         </div>
       </template>
       <template #cell-size="{ row }">
@@ -320,17 +330,17 @@ const RECYCLE_BIN_SEARCH_INPUT_ID = 'recycle-bin-search'
         <div class="flex gap-2">
           <BadgeInfo
             v-if="row.desktops"
-            :icon="getItemTypeIcon('desktop')"
+            :icon="getRecycleBinItemIcon('desktop')"
             :content="row.desktops"
           />
           <BadgeInfo
             v-if="row.templates"
-            :icon="getItemTypeIcon('template')"
+            :icon="getRecycleBinItemIcon('template')"
             :content="row.templates"
           />
           <BadgeInfo
             v-if="row.deployments"
-            :icon="getItemTypeIcon('deployment')"
+            :icon="getRecycleBinItemIcon('deployment')"
             :content="row.deployments"
           />
         </div>
@@ -368,6 +378,7 @@ const RECYCLE_BIN_SEARCH_INPUT_ID = 'recycle-bin-search'
       v-model:open="showDeleteModal"
       :recycle-bin-id="selectedEntry?.id || ''"
       :item-name="selectedEntry?.item_name"
+      :desktop-names="getRecycleBinBulkDesktopNames(selectedEntry)"
       :on-success="handleDeleteSuccess"
     />
   </PageContainer>
@@ -377,6 +388,7 @@ const RECYCLE_BIN_SEARCH_INPUT_ID = 'recycle-bin-search'
     v-model:open="showRestoreModal"
     :recycle-bin-id="selectedEntry?.id || ''"
     :item-name="selectedEntry?.item_name"
+    :desktop-names="getRecycleBinBulkDesktopNames(selectedEntry)"
     :on-success="handleRestoreSuccess"
   />
   <AlertModal
