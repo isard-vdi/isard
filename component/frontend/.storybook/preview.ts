@@ -1,6 +1,8 @@
 import type { Preview } from '@storybook/vue3'
 import { setup } from "@storybook/vue3";
 
+import '@fontsource-variable/montserrat'
+import '@fontsource/fira-mono'
 import '../src/assets/index.css';
 
 const preview: Preview = {
@@ -9,6 +11,17 @@ const preview: Preview = {
       matchers: {
         color: /(background|color)$/i,
         date: /Date$/i
+      }
+    },
+    a11y: {
+      // Scope axe-core to the story root and skip document-level best-practice
+      // rules that don't apply to isolated component previews.
+      context: '#storybook-root',
+      config: {
+        rules: [
+          { id: 'landmark-one-main', enabled: false },
+          { id: 'page-has-heading-one', enabled: false }
+        ]
       }
     }
   }

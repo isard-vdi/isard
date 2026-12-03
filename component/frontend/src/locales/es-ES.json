@@ -2225,6 +2225,15 @@
         "next": "Siguiente"
       }
     },
+    "bookings": {
+      "item": {
+        "event-titles": {
+          "available": "Disponible",
+          "unavailable": "No disponible",
+          "overridable": "Sustituible"
+        }
+      }
+    },
     "notification-modal": {
       "title": "Notificaciones"
     },

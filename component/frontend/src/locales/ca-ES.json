@@ -2991,6 +2991,15 @@
         "too_large": "El fitxer és massa gran. La mida màxima és 5 MB."
       }
     },
+    "bookings": {
+      "item": {
+        "event-titles": {
+          "available": "Disponible",
+          "unavailable": "No disponible",
+          "overridable": "Substituïble"
+        }
+      }
+    },
     "notification-modal": {
       "title": "Notificacions"
     },

@@ -3058,6 +3058,15 @@
         "manage": "Go to deployment management"
       }
     },
+    "bookings": {
+      "item": {
+        "event-titles": {
+          "available": "Available",
+          "unavailable": "Unavailable",
+          "overridable": "Overridable"
+        }
+      }
+    },
     "notification-modal": {
       "title": "Notifications"
     },
