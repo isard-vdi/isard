@@ -3079,8 +3079,30 @@
           "available": "Eskuragarri",
           "unavailable": "Eskuraezin",
           "overridable": "Gaindiezina"
+        },
+        "status-bar": {
+          "buttons": {
+            "add-booking": "Gehitu erreserba"
+          },
+          "forbid-time": "Aurreratzeko denbora behar da",
+          "max-time": "Erreserbak egiteko gehienezko denbora",
+          "max-items": "Erreserbak gehienez",
+          "minutes": "{count} min"
         }
       }
+    },
+    "calendar": {
+      "previous": "Aurrekoa",
+      "today": "Gaur",
+      "next": "Hurrengoa",
+      "views": {
+        "month": "Hilabetea",
+        "week": "Astea",
+        "day": "Eguna"
+      },
+      "more": "+{count} gehiago",
+      "label": "Egutegia",
+      "views-label": "Egutegiaren ikuspegia"
     },
     "scheduler": {
       "month": "Hilabetea",

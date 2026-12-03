@@ -2231,8 +2231,30 @@
           "available": "Disponible",
           "unavailable": "No disponible",
           "overridable": "Sustituible"
+        },
+        "status-bar": {
+          "buttons": {
+            "add-booking": "Añadir reserva"
+          },
+          "forbid-time": "Tiempo de antelación necesario",
+          "max-time": "Tiempo máximo de reserva",
+          "max-items": "Máximo de reservas",
+          "minutes": "{count} min"
         }
       }
+    },
+    "calendar": {
+      "previous": "Anterior",
+      "today": "Hoy",
+      "next": "Siguiente",
+      "views": {
+        "month": "Mes",
+        "week": "Semana",
+        "day": "Día"
+      },
+      "more": "+{count} más",
+      "label": "Calendario",
+      "views-label": "Vista del calendario"
     },
     "scheduler": {
       "month": "Mes",

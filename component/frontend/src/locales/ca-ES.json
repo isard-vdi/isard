@@ -2997,8 +2997,30 @@
           "available": "Disponible",
           "unavailable": "No disponible",
           "overridable": "Substituïble"
+        },
+        "status-bar": {
+          "buttons": {
+            "add-booking": "Afegeix una reserva"
+          },
+          "forbid-time": "Temps d'antelació necessari",
+          "max-time": "Temps màxim de reserva",
+          "max-items": "Màxim de reserves",
+          "minutes": "{count} min"
         }
       }
+    },
+    "calendar": {
+      "previous": "Anterior",
+      "today": "Avui",
+      "next": "Següent",
+      "views": {
+        "month": "Mes",
+        "week": "Setmana",
+        "day": "Dia"
+      },
+      "more": "+{count} més",
+      "label": "Calendari",
+      "views-label": "Vista del calendari"
     },
     "scheduler": {
       "month": "Mes",

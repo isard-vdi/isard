@@ -114,3 +114,21 @@ export function unavailableEvents(
     layer: 'availability'
   }))
 }
+
+export interface BookingPriority {
+  forbidTime: number
+  maxTime: number
+  maxItems: number
+}
+
+export function parsePriority(raw: {
+  forbid_time?: number
+  max_time?: number | null
+  max_items?: number | null
+}): BookingPriority {
+  return {
+    forbidTime: raw.forbid_time ?? 0,
+    maxTime: raw.max_time ?? 0,
+    maxItems: raw.max_items ?? 0
+  }
+}

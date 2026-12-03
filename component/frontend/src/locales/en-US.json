@@ -3064,8 +3064,30 @@
           "available": "Available",
           "unavailable": "Unavailable",
           "overridable": "Overridable"
+        },
+        "status-bar": {
+          "buttons": {
+            "add-booking": "Add booking"
+          },
+          "forbid-time": "Advance time needed",
+          "max-time": "Maximum booking time",
+          "max-items": "Maximum bookings",
+          "minutes": "{count} min"
         }
       }
+    },
+    "calendar": {
+      "previous": "Previous",
+      "today": "Today",
+      "next": "Next",
+      "views": {
+        "month": "Month",
+        "week": "Week",
+        "day": "Day"
+      },
+      "more": "+{count} more",
+      "label": "Calendar",
+      "views-label": "Calendar view"
     },
     "scheduler": {
       "month": "Month",
