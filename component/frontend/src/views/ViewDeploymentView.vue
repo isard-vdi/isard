@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, Teleport } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
+import { RouterLink, useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
@@ -527,21 +527,14 @@ const openDeploymentInfoModal = () => {
             />
           </Tooltip>
 
-          <Tooltip
-            v-if="
-              // TODO: return whether the deployment needs booking from api
-              true
-            "
-          >
+          <Tooltip v-if="desktops?.info.needs_booking">
             <TooltipTrigger as-child>
               <Button
                 hierarchy="secondary-gray"
                 class="p-[10px]"
                 icon="calendar-plus-02"
-                as="a"
-                :href="// TODO: update to real booking link
-                `/booking/deployment/${deploymentId}`"
-                target="_blank"
+                :as="RouterLink"
+                :to="{ name: 'booking', params: { type: 'deployment', id: deploymentId } }"
               />
             </TooltipTrigger>
             <TooltipContent
