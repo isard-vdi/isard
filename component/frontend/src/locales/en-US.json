@@ -447,6 +447,8 @@
           "duplicate": "Duplicate Template",
           "info": "Information"
         },
+        "creating-badge": "Creating template",
+        "creating-message": "This template is still being created. It can't be used until it finishes.",
         "failed-badge": "Failed template",
         "failed-message": "This template failed and can't be used to create desktops or deployments",
         "not-ready-message": "This template isn't ready yet and can't be used to create desktops or deployments",

@@ -62,6 +62,12 @@
       "buttons": {
         "refresh": "Actualiser"
       }
+    },
+    "templates": {
+      "table": {
+        "creating-badge": "Création du modèle",
+        "creating-message": "Ce modèle est encore en cours de création. Il ne peut pas être utilisé avant la fin."
+      }
     }
   },
   "layouts": {

@@ -407,6 +407,8 @@
           "duplicate": "Bikoiztu txantiloia",
           "info": "Informazioa"
         },
+        "creating-badge": "Txantiloia sortzen",
+        "creating-message": "Txantiloi hau oraindik sortzen ari da. Ezin da erabili amaitu arte.",
         "failed-badge": "Huts egindako txantiloia",
         "failed-message": "Txantiloi honek huts egin du eta ezin da erabili mahaigainak edo hedapenak sortzeko",
         "not-ready-message": "Txantiloi hau oraindik ez dago prest eta ezin da erabili mahaigainak edo hedapenak sortzeko",
