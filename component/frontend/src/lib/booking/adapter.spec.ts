@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   availabilityWindows,
+  overridableWindows,
   toSchedulerEvents,
   unavailableEvents,
   type ApiBookingInput,
@@ -48,6 +49,13 @@ describe('toSchedulerEvents (API -> SchedulerEvent)', () => {
     const [, avail, over] = toSchedulerEvents(items)
     expect(avail.variant).toBe('success')
     expect(over.variant).toBe('warning')
+  })
+
+  it('lists only the overridable windows', () => {
+    const windows = overridableWindows(toSchedulerEvents(items))
+    expect(windows).toEqual([
+      { start: new Date('2025-06-15T12:00:00Z'), end: new Date('2025-06-15T13:00:00Z') }
+    ])
   })
 
   it('washes availability lightly so that the bookings stand out', () => {

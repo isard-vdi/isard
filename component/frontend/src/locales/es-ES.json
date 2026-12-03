@@ -2258,7 +2258,30 @@
           "deployment": "Este despliegue no tiene ningún perfil de GPU, así que no se puede reservar."
         },
         "nothing-bookable": "No se puede reservar nada en estas fechas.",
-        "all-booked": "Todo está reservado en estas fechas."
+        "all-booked": "Todo está reservado en estas fechas.",
+        "modal": {
+          "title": "Título",
+          "title-placeholder": "Introduce un título",
+          "start-date": "Fecha de inicio",
+          "start-time": "Hora de inicio",
+          "end-date": "Fecha de fin",
+          "end-time": "Hora de fin",
+          "create": {
+            "button": "Añadir reserva",
+            "modal-title": "Añadir reserva",
+            "success": "Se ha creado la reserva",
+            "description": "Elige cuándo empieza y cuándo termina la reserva.",
+            "overridable-warning": "Este horario incluye reservas con menos prioridad. Si continúas, podrían verse afectadas.",
+            "start-adjusted": "El inicio se ha movido a las {time} porque la reserva requiere {minutes} minutos de antelación.",
+            "overlap": "Ya hay una reserva en este horario."
+          },
+          "cancel": "Cancelar"
+        }
+      },
+      "errors": {
+        "past-booking": "No puedes crear una reserva en el pasado",
+        "end-before-start": "La hora de fin de la reserva no puede ser anterior a la hora de inicio",
+        "minimum-time": "La reserva debe durar al menos 5 minutos"
       }
     },
     "calendar": {
@@ -3274,6 +3297,9 @@
     },
     "locale-switch": {
       "save-error": "No se ha podido guardar el idioma. Se mantiene el anterior."
+    },
+    "modal": {
+      "close": "Cerrar"
     }
   },
   "authentication": {
@@ -3580,7 +3606,14 @@
         "generic": "Se ha producido un error",
         "not_found": "Reserva no encontrada",
         "booking_exceeds_max_time": "No puedes reservar la GPU durante tanto tiempo. Elige una hora de fin anterior.",
-        "deployment_reservables_not_equal": "Los escritorios de este despliegue tienen perfiles de GPU distintos, así que no se puede reservar."
+        "deployment_reservables_not_equal": "Los escritorios de este despliegue tienen perfiles de GPU distintos, así que no se puede reservar.",
+        "booking_overlaps": "Tu reserva se solapa con otra reserva de esta GPU",
+        "booking_too_short": "La reserva debe durar al menos 5 minutos",
+        "booking_in_the_past": "No puedes crear una reserva en el pasado",
+        "booking_within_forbid_time": "Necesitas más tiempo de antelación para crear la reserva",
+        "booking_end_before_start": "La hora de fin de la reserva no puede ser anterior a la hora de inicio",
+        "booking_now_deployment": "Un miembro de un despliegue no puede reservar este escritorio para arrancarlo ahora",
+        "no_reservables": "Este escritorio no tiene ningún perfil de GPU para reservar."
       }
     },
     "loading": "Cargando...",
