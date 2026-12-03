@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, nextTick } from 'vue'
 import SchedulerWeekView from './SchedulerWeekView.vue'
 import Scheduler from './Scheduler.vue'
 import { injectSchedulerContext } from './context'
 import type { SchedulerEvent as TSchedulerEvent } from './types'
+import { i18n } from '@/lib/i18n'
 
 const sampleEvents: TSchedulerEvent[] = [
   {
@@ -227,17 +228,75 @@ describe('SchedulerTodayButton', () => {
 import SchedulerHeading from './SchedulerHeading.vue'
 
 describe('SchedulerHeading', () => {
-  it('renders ctx.headingValue for the current view+anchor', () => {
-    const w = mount(Scheduler, {
-      props: {
-        events: [],
-        defaultView: 'month',
-        defaultAnchor: new Date(2026, 5, 15)
-      },
-      slots: { default: () => h(SchedulerHeading) }
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  const mountHeading = (view: 'day' | 'week' | 'month', anchor: Date) =>
+    mount(Scheduler, {
+      props: { events: [], defaultView: view, defaultAnchor: anchor, locale: 'en-US' },
+      slots: { default: () => h(SchedulerHeading) },
+      global: { plugins: [i18n] },
+      attachTo: document.body
     })
+
+  const combobox = (w: ReturnType<typeof mountHeading>, name: string) =>
+    w.find(`[data-slot="scheduler-heading"] [role="combobox"][aria-label="${name}"]`)
+
+  async function pick(w: ReturnType<typeof mountHeading>, name: string, option: string) {
+    await combobox(w, name).trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    const item = Array.from(document.body.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (el) => el.textContent?.trim() === option
+    )
+    if (!item) throw new Error(`no "${option}" option in the ${name} list`)
+    item.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+  }
+
+  const anchorOf = (w: ReturnType<typeof mountHeading>) => {
+    const updates = w.emitted('update:anchor') ?? []
+    return updates[updates.length - 1]?.[0] as Date | undefined
+  }
+
+  it('renders ctx.headingValue for the current view+anchor', () => {
+    const w = mountHeading('month', new Date(2026, 5, 15))
     const text = w.find('[data-slot="scheduler-heading"]').text()
     expect(text.toLowerCase()).toMatch(/2026/)
+  })
+
+  it('offers the month and the year as dropdowns in the month view', () => {
+    const w = mountHeading('month', new Date(2026, 5, 15))
+    expect(combobox(w, 'Month').text()).toBe('June')
+    expect(combobox(w, 'Year').text()).toBe('2026')
+    expect(w.find('[data-slot="scheduler-heading"] h2').text()).toBe('June 2026')
+  })
+
+  it.each(['week', 'day'] as const)('keeps a plain heading in the %s view', (view) => {
+    const w = mountHeading(view, new Date(2026, 5, 10))
+    expect(w.find('[role="combobox"]').exists()).toBe(false)
+    expect(w.find('[data-slot="scheduler-heading"]').text()).toContain('2026')
+  })
+
+  it('moves to the month picked, staying in the month view', async () => {
+    const w = mountHeading('month', new Date(2026, 5, 15))
+    await pick(w, 'Month', 'March')
+    expect(anchorOf(w)).toEqual(new Date(2026, 2, 15))
+    expect(combobox(w, 'Month').text()).toBe('March')
+    expect(w.emitted('update:view')).toBeUndefined()
+  })
+
+  it('moves to the year picked, on the last day of a shorter month', async () => {
+    const w = mountHeading('month', new Date(2028, 1, 29))
+    await pick(w, 'Year', '2027')
+    expect(anchorOf(w)).toEqual(new Date(2027, 1, 28))
+    expect(combobox(w, 'Year').text()).toBe('2027')
+  })
+
+  it("lists the anchor's year even far from today", async () => {
+    const w = mountHeading('month', new Date(1990, 0, 1))
+    await pick(w, 'Year', '1990')
+    expect(combobox(w, 'Year').text()).toBe('1990')
   })
 })
 

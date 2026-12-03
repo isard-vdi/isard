@@ -3082,6 +3082,10 @@
         }
       }
     },
+    "scheduler": {
+      "month": "Hilabetea",
+      "year": "Urtea"
+    },
     "notification-modal": {
       "title": "Jakinarazpenak"
     },

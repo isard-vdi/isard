@@ -3067,6 +3067,10 @@
         }
       }
     },
+    "scheduler": {
+      "month": "Month",
+      "year": "Year"
+    },
     "notification-modal": {
       "title": "Notifications"
     },

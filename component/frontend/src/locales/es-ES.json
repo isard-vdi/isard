@@ -2234,6 +2234,10 @@
         }
       }
     },
+    "scheduler": {
+      "month": "Mes",
+      "year": "Año"
+    },
     "notification-modal": {
       "title": "Notificaciones"
     },

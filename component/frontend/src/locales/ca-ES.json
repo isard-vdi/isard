@@ -3000,6 +3000,10 @@
         }
       }
     },
+    "scheduler": {
+      "month": "Mes",
+      "year": "Any"
+    },
     "notification-modal": {
       "title": "Notificacions"
     },
