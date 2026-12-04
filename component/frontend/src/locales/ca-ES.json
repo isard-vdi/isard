@@ -27,6 +27,9 @@
     "forgot-password": {
       "title": "Has oblidat la contrasenya?"
     },
+    "reset-password": {
+      "title": "Canvia la contrasenya"
+    },
     "export-user": {
       "title": "Exporta els elements del teu usuari",
       "subtitle": "Migra els elements mitjançant un codi de migració"
@@ -439,6 +442,8 @@
           "duplicate": "Duplica la plantilla",
           "info": "Informació"
         },
+        "creating-badge": "Creant plantilla",
+        "creating-message": "Aquesta plantilla encara s'està creant. No es pot fer servir fins que acabi.",
         "failed-badge": "Plantilla amb errors",
         "failed-message": "Aquesta plantilla ha fallat i no es pot fer servir per crear escriptoris ni desplegaments",
         "not-ready-message": "Aquesta plantilla encara no està llesta i no es pot fer servir per crear escriptoris ni desplegaments",
@@ -1746,6 +1751,36 @@
           },
           "creatingtemplate": {
             "text": "Creant plantilla"
+          },
+          "downloaded": {
+            "text": "Baixat"
+          },
+          "resetdownloading": {
+            "text": "Reiniciant la baixada"
+          },
+          "disknew": {
+            "text": "Creant el disc"
+          },
+          "deletingdomaindisk": {
+            "text": "Esborrant el disc"
+          },
+          "diskdeleted": {
+            "text": "Disc esborrat"
+          },
+          "deleted": {
+            "text": "Esborrat"
+          },
+          "creatingdisk": {
+            "text": "Creant"
+          },
+          "creatingdomain": {
+            "text": "Creant"
+          },
+          "creatingdomainfromdisk": {
+            "text": "Creant"
+          },
+          "creatingdiskfromscratch": {
+            "text": "Creant"
           }
         },
         "info": {
@@ -2021,10 +2056,7 @@
         "description": "Hi ha {n} escriptori apagant-se. Només l'afecta una aturada forçada. | Hi ha {n} escriptoris apagant-se. Només els afecta una aturada forçada."
       },
       "cancel": "Cancel·la",
-      "confirm": {
-        "graceful": "Apaga els escriptoris",
-        "force": "Força l'aturada"
-      }
+      "confirm": "D'acord"
     },
     "desktop-networks-modal": {
       "title": "Xarxes",

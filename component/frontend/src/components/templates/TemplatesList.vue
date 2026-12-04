@@ -23,8 +23,10 @@ import {
   TemplateStatusImage,
   isTemplateFailed,
   isTemplateNotReady,
+  templateProgressPercent,
   templateRowCellClass,
-  templateStatus
+  templateStatus,
+  withoutTemplatesBeingCreated
 } from '@/components/template-status'
 
 const { t, d } = useI18n()
@@ -122,7 +124,7 @@ const withOwnerName = (template: UserSharedTemplate) => ({
 })
 
 const userSharedTemplates = computed(() => {
-  return (sharedTemplates?.value?.templates || []).map(withOwnerName)
+  return withoutTemplatesBeingCreated(sharedTemplates?.value?.templates ?? []).map(withOwnerName)
 })
 
 const userSharedTemplatesHeader = computed(() => [
@@ -195,10 +197,6 @@ const isNotReady = isTemplateNotReady
 const rowStatus = (row: Record<string, unknown>) =>
   templateStatus(row, localActiveTab.value === 'user')
 const rowCellClass = (row: Record<string, unknown>) => templateRowCellClass(rowStatus(row))
-
-function templateProgressPercent(progress: unknown): number {
-  return (progress as { total_percent?: number } | undefined)?.total_percent ?? 0
-}
 
 // `accessed` is only written on template create/duplicate, so it reads as the creation date
 const TEMPLATE_DEFAULT_SORT = { key: 'accessed', desc: true }

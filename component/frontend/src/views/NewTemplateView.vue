@@ -8,7 +8,8 @@ import { useQuery, useQueryClient, useMutation } from '@tanstack/vue-query'
 import { getUserDesktopsOptions } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
 import {
   checkQuotaNewTemplateOptions,
-  getDesktopDetailsOptions
+  getDesktopDetailsOptions,
+  getUserTemplatesQueryKey
 } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
 import { QuotaExceededModal } from '@/components/modal'
 import { QUOTA_STALE_TIME } from '@/lib/constants'
@@ -197,9 +198,10 @@ const handleRowClick = (row: any) => {
 const formHeaderRef = ref<InstanceType<typeof FormHeader> | null>(null)
 const newTemplateFormRef = ref<InstanceType<typeof NewTemplateForm> | null>(null)
 
-const handleTemplateCreated = (templateId: string) => {
+const handleTemplateCreated = () => {
   formHeaderRef.value?.allowLeave()
-  router.push({ name: 'templates', params: { templateId } })
+  queryClient.invalidateQueries({ queryKey: getUserTemplatesQueryKey() })
+  router.push({ name: 'templates' })
 }
 
 const pageSize = computed(() => 10)

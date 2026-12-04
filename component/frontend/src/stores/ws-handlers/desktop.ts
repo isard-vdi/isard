@@ -36,9 +36,7 @@ export const desktopEventHandlers = {
   desktop_add: (queryClient: QueryClient, payload: string) => {
     const data: WsDesktopPayload = JSON.parse(payload)
     queryClient.setQueryData(key, (old) => {
-      if (!old) {
-        queryClient.setQueryDefaults(key, { staleTime: 0 })
-      }
+      if (!old) return old
       return {
         ...old,
         desktops: patchEntityList(old?.desktops || [], 'add', data)
@@ -51,9 +49,7 @@ export const desktopEventHandlers = {
     dropObsoleteTimeouts(data)
     const previous = queryClient.getQueryData(key)?.desktops?.find((d) => d.id === data.id)
     queryClient.setQueryData(key, (old) => {
-      if (!old) {
-        queryClient.setQueryDefaults(key, { staleTime: 0 })
-      }
+      if (!old) return old
       return {
         ...old,
         desktops: patchEntityList(old?.desktops || [], 'update', data)
@@ -73,9 +69,7 @@ export const desktopEventHandlers = {
     const data: WsDeletePayload = JSON.parse(payload)
     removeDesktopTimeoutsOf(data.id)
     queryClient.setQueryData(key, (old) => {
-      if (!old) {
-        queryClient.setQueryDefaults(key, { staleTime: 0 })
-      }
+      if (!old) return old
       return {
         ...old,
         desktops: patchEntityList(old?.desktops || [], 'delete', data)

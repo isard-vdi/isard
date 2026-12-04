@@ -89,6 +89,9 @@
     "forgot-password": {
       "title": "Pasahitza ahaztu duzu?"
     },
+    "reset-password": {
+      "title": "Pasahitza aldatu"
+    },
     "export-user": {
       "title": "Esportatu zure erabiltzailearen elementuak",
       "subtitle": "Migratu elementuak migrazio-kode baten bidez"
@@ -407,6 +410,8 @@
           "duplicate": "Bikoiztu txantiloia",
           "info": "Informazioa"
         },
+        "creating-badge": "Txantiloia sortzen",
+        "creating-message": "Txantiloi hau oraindik sortzen ari da. Ezin da erabili amaitu arte.",
         "failed-badge": "Huts egindako txantiloia",
         "failed-message": "Txantiloi honek huts egin du eta ezin da erabili mahaigainak edo hedapenak sortzeko",
         "not-ready-message": "Txantiloi hau oraindik ez dago prest eta ezin da erabili mahaigainak edo hedapenak sortzeko",
@@ -2370,6 +2375,36 @@
           },
           "downloadstarting": {
             "text": "Deskargatzen"
+          },
+          "downloaded": {
+            "text": "Deskargatuta"
+          },
+          "resetdownloading": {
+            "text": "Deskarga berrabiarazten"
+          },
+          "disknew": {
+            "text": "Diskoa sortzen"
+          },
+          "deletingdomaindisk": {
+            "text": "Diskoa ezabatzen"
+          },
+          "diskdeleted": {
+            "text": "Diskoa ezabatuta"
+          },
+          "deleted": {
+            "text": "Ezabatuta"
+          },
+          "creatingdisk": {
+            "text": "Sortzen"
+          },
+          "creatingdomain": {
+            "text": "Sortzen"
+          },
+          "creatingdomainfromdisk": {
+            "text": "Sortzen"
+          },
+          "creatingdiskfromscratch": {
+            "text": "Sortzen"
           }
         },
         "debug-options": {

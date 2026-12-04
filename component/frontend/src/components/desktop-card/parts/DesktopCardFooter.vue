@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 
 import type { DesktopStatusEnum } from '@/gen/oas/apiv4/'
 
-import type { DesktopActionsData } from '@/lib/desktops'
+import { desktopStatusLabel, type DesktopActionsData } from '@/lib/desktops'
 
 import { Button, type ButtonVariants } from '@/components/ui/button'
 import { Icon } from '@/components/icon'
@@ -14,7 +14,8 @@ import { useAuthStore } from '@/stores/auth'
 
 import { CARD_SIZE_INJECTION_KEY } from '..'
 
-const { t } = useI18n()
+const i18n = useI18n()
+const { t } = i18n
 
 const size = inject(CARD_SIZE_INJECTION_KEY, 'lg')
 
@@ -40,6 +41,10 @@ const props = withDefaults(defineProps<Props>(), {
   desktopRdp: null,
   rdpBypass: false
 })
+
+// Falls back to a generic text when the status has no translation, instead
+// of showing the raw translation key.
+const statusLabel = computed(() => desktopStatusLabel(props.desktopStatus, i18n))
 
 // The RDP step rides on the RDP viewer buttons (icon + tooltip, toast on tap)
 // instead of a line of text, so the card keeps the same height in every state.
@@ -96,7 +101,7 @@ const emit = defineEmits<{
       :stroke-color="props.mainButtonData.text.iconColor"
     />
     <template v-if="size !== '2xs'">
-      {{ t(`components.desktops.desktop-card.status.${props.desktopStatus.toLowerCase()}.text`) }}
+      {{ statusLabel }}
     </template>
   </div>
 

@@ -702,3 +702,29 @@ class TestDirectViewerViewersChanged:
         assert self._viewer_updates(fake_socketio) == [
             {"id": "d1", "status": "Stopped", "viewers_changed": False}
         ]
+
+
+@pytest.mark.asyncio
+async def test_template_insert_while_creating_emits_template_add(fake_socketio):
+    """A CreatingTemplate template insert emits template_add to the owner's userspace room."""
+    from isardvdi_change_handler.handlers.domains import DomainsHandler
+
+    handler = DomainsHandler(fake_socketio, "domains")
+    row = FakeRow(
+        id="t-1",
+        name="new-template",
+        kind="template",
+        status="CreatingTemplate",
+        user="owner-1",
+        category="cat-1",
+    )
+
+    await handler.on_insert(row)
+
+    userspace_adds = [
+        e
+        for e in fake_socketio.emitted
+        if e[0] == "template_add" and e[2] == "/userspace"
+    ]
+    assert len(userspace_adds) == 1
+    assert userspace_adds[0][3] == "owner-1"

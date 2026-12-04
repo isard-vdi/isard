@@ -27,6 +27,9 @@
     "forgot-password": {
       "title": "¿Has olvidado tu contraseña?"
     },
+    "reset-password": {
+      "title": "Cambiar contraseña"
+    },
     "export-user": {
       "title": "Exportar elementos del usuario",
       "subtitle": "Migrar elementos del usuario mediante un código de migración"
@@ -439,6 +442,8 @@
           "duplicate": "Duplicar plantilla",
           "info": "Información"
         },
+        "creating-badge": "Creando plantilla",
+        "creating-message": "Esta plantilla todavía se está creando. No se puede usar hasta que termine.",
         "failed-badge": "Plantilla con errores",
         "failed-message": "Esta plantilla ha fallado y no se puede usar para crear escritorios ni despliegues",
         "not-ready-message": "Esta plantilla todavía no está lista y no se puede usar para crear escritorios ni despliegues",
@@ -1746,6 +1751,36 @@
           },
           "creatingtemplate": {
             "text": "Creando plantilla"
+          },
+          "downloaded": {
+            "text": "Descargado"
+          },
+          "resetdownloading": {
+            "text": "Reiniciando descarga"
+          },
+          "disknew": {
+            "text": "Creando disco"
+          },
+          "deletingdomaindisk": {
+            "text": "Borrando disco"
+          },
+          "diskdeleted": {
+            "text": "Disco borrado"
+          },
+          "deleted": {
+            "text": "Borrado"
+          },
+          "creatingdisk": {
+            "text": "Creando"
+          },
+          "creatingdomain": {
+            "text": "Creando"
+          },
+          "creatingdomainfromdisk": {
+            "text": "Creando"
+          },
+          "creatingdiskfromscratch": {
+            "text": "Creando"
           }
         },
         "info": {
@@ -2021,10 +2056,7 @@
         "description": "Hay {n} escritorio apagándose. Solo le afecta una parada forzada. | Hay {n} escritorios apagándose. Solo les afecta una parada forzada."
       },
       "cancel": "Cancelar",
-      "confirm": {
-        "graceful": "Apagar escritorios",
-        "force": "Forzar la parada"
-      }
+      "confirm": "De acuerdo"
     },
     "desktop-networks-modal": {
       "title": "Redes",

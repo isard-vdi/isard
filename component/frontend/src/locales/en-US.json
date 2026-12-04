@@ -27,6 +27,9 @@
     "forgot-password": {
       "title": "Forgot Password?"
     },
+    "reset-password": {
+      "title": "Reset Password"
+    },
     "export-user": {
       "title": "Export user's items",
       "subtitle": "Migrate user's items via migration token"
@@ -447,6 +450,8 @@
           "duplicate": "Duplicate Template",
           "info": "Information"
         },
+        "creating-badge": "Creating template",
+        "creating-message": "This template is still being created. It can't be used until it finishes.",
         "failed-badge": "Failed template",
         "failed-message": "This template failed and can't be used to create desktops or deployments",
         "not-ready-message": "This template isn't ready yet and can't be used to create desktops or deployments",
@@ -2141,10 +2146,7 @@
         "description": "{n} desktop is already shutting down. Only a forced stop affects it. | {n} desktops are already shutting down. Only a forced stop affects them."
       },
       "cancel": "Cancel",
-      "confirm": {
-        "graceful": "Shut down desktops",
-        "force": "Force stop desktops"
-      }
+      "confirm": "Confirm"
     },
     "deployment-bastion-modal": {
       "title": "Bastion settings for {name}",
@@ -2506,6 +2508,36 @@
           },
           "unknown": {
             "text": "Temporarily unavailable"
+          },
+          "downloaded": {
+            "text": "Downloaded"
+          },
+          "resetdownloading": {
+            "text": "Restarting download"
+          },
+          "disknew": {
+            "text": "Creating disk"
+          },
+          "deletingdomaindisk": {
+            "text": "Deleting disk"
+          },
+          "diskdeleted": {
+            "text": "Disk deleted"
+          },
+          "deleted": {
+            "text": "Deleted"
+          },
+          "creatingdisk": {
+            "text": "Creating"
+          },
+          "creatingdomain": {
+            "text": "Creating"
+          },
+          "creatingdomainfromdisk": {
+            "text": "Creating"
+          },
+          "creatingdiskfromscratch": {
+            "text": "Creating"
           }
         },
         "debug-options": {

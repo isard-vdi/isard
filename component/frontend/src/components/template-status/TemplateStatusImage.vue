@@ -20,13 +20,22 @@ const props = withDefaults(
 )
 
 const OVERLAY = {
+  creating: {
+    icon: 'loading-02',
+    iconClass: 'motion-safe:animate-[spin_2s_linear_infinite]',
+    iconColor: 'info-700',
+    class: 'bg-info-200/60 ring-info-600/20 shadow-info-700',
+    message: 'views.templates.table.creating-message'
+  },
   failed: {
+    iconClass: '',
     icon: 'alert-triangle',
     iconColor: 'error-700',
     class: 'bg-error-200/60 ring-error-600/20 shadow-error-700',
     message: 'views.templates.table.failed-message'
   },
   hidden: {
+    iconClass: '',
     icon: 'eye-off',
     iconColor: 'gray-warm-700',
     class: 'bg-gray-warm-200/60 ring-gray-warm-600/20 shadow-gray-warm-700',
@@ -44,7 +53,7 @@ const OVERLAY = {
         'w-48 h-16 shrink-0 rounded-l-2xl',
         {
           'grayscale opacity-40': props.status === 'failed',
-          'opacity-60': props.status === 'hidden'
+          'opacity-60': props.status === 'hidden' || props.status === 'creating'
         }
       ]"
     >
@@ -62,6 +71,7 @@ const OVERLAY = {
         >
           <Icon
             :name="OVERLAY[props.status].icon"
+            :class="OVERLAY[props.status].iconClass"
             size="xl"
             :stroke-color="OVERLAY[props.status].iconColor"
           />
