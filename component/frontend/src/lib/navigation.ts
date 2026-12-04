@@ -97,7 +97,7 @@ const sidebarItems: ComputedRef<Record<string, Record<string, SidebarItem>>> = c
             key: 'planning',
             label: i18n.global.t('components.sidebar.bookings.planning'),
             icon: 'calendar-plus-02',
-            href: '/planning',
+            route: 'planning',
             selected: false
           }
         ]

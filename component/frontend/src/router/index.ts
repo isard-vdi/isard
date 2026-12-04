@@ -344,6 +344,17 @@ const router = createRouter({
               }
             }
           ]
+        },
+        {
+          path: 'planning',
+          name: 'planning',
+          component: () => import('../views/planning/PlanningView.vue'),
+          meta: {
+            title: 'router.planning.title',
+            subtitle: 'router.planning.subtitle',
+            allowedTokenTypes: ['login'],
+            allowedRoles: ['admin', 'manager'] as Role[]
+          }
         }
       ]
     },
