@@ -1036,3 +1036,59 @@ def test_create_booking_event_guard_reads_the_legacy_wire_names(
     )
 
     assert response.status_code == 403
+
+
+def test_reservables_available_keeps_hypervisor_groups_and_numa(
+    monkeypatch, test_client
+):
+    """B11: the service attaches hypervisor_groups / numa_by_group per profile
+    (the Vue 2 StartNowModal recovery view groups by server and NUMA with
+    them); the AvailableReservable response model must not strip them."""
+    jwt = MockJWT()
+    stub = [
+        {
+            "id": "gpu-1",
+            "name": "NVIDIA vGPU 2Q",
+            "description": "2 GB vGPU",
+            "max_booking_date": "2026-12-31T23:59:59+00:00",
+            "hypervisor_groups": [1, 2],
+            "numa_by_group": {"1": [0, 1]},
+        }
+    ]
+    monkeypatch.setattr(
+        "api.services.bookings.BookingsService.get_available_reservables",
+        staticmethod(lambda payload: stub),
+    )
+
+    response = test_client(url="/item/booking/reservables-available", jwt=jwt)
+
+    assert response.status_code == 200
+    item = response.json()["reservables_available"][0]
+    assert item["hypervisor_groups"] == [1, 2]
+    assert item["numa_by_group"] == {"1": [0, 1]}
+
+
+def test_create_plan_returns_the_plan_id(monkeypatch, test_client):
+    """B12: add_plan returns the new plan id as a string; the route must hand
+    it back as {"id": ...}, not {} (the twin POST /item/planning does)."""
+    jwt = MockJWT()
+    monkeypatch.setattr(
+        "api.services.reservables.ReservableService.add_plan",
+        staticmethod(lambda payload, data: "plan-xyz"),
+    )
+
+    response = test_client(
+        url="/item/reservables-planner",
+        method="POST",
+        body={
+            "item_type": "gpus",
+            "item_id": "card-1",
+            "subitem_id": "NVIDIA-T4-2Q",
+            "start": "2026-05-01T10:00:00Z",
+            "end": "2026-05-01T11:00:00Z",
+        },
+        jwt=jwt,
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"id": "plan-xyz"}
