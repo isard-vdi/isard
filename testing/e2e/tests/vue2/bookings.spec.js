@@ -559,7 +559,10 @@ test.describe('Vue 2 — Bookings (user — serial)', () => {
       reservables: { vgpus: [VGPU_SHARED_USER] },
     })
 
-    // Non-overlapping windows, all outside the 15-min forbid_time.
+    // 30-min windows, 30-min gaps apart (so the Vue 2 client's canCreate does
+    // not read adjacent windows as overlapping), all outside forbid_time, and
+    // all above the +240 min ceiling of S4's saturation band (workerBookingWindow
+    // offset 60, E2E_WORKERS=4) so S4's full-plan saturation cannot starve them.
     const shift = dstShiftMs()
     const win = (offsetMin) => {
       const startMs = Date.now() + shift + offsetMin * 60 * 1000
@@ -568,21 +571,21 @@ test.describe('Vue 2 — Bookings (user — serial)', () => {
     await createBookingAndTrack(apiv4, testInfo, {
       item_id: desktop.id,
       item_type: 'desktop',
-      start: new Date(win(60).startMs).toISOString(),
-      end: new Date(win(60).endMs).toISOString(),
+      start: new Date(win(270).startMs).toISOString(),
+      end: new Date(win(270).endMs).toISOString(),
       title: `e2e-vue2-s6-1-${Date.now()}`,
     })
     const b = await createBookingAndTrack(apiv4, testInfo, {
       item_id: desktop.id,
       item_type: 'desktop',
-      start: new Date(win(120).startMs).toISOString(),
-      end: new Date(win(120).endMs).toISOString(),
+      start: new Date(win(330).startMs).toISOString(),
+      end: new Date(win(330).endMs).toISOString(),
       title: `e2e-vue2-s6-2-${Date.now()}`,
     })
 
     // 3rd booking, driven through the modal — backend rejects it.
     await gotoBooking(page, desktop.id)
-    const third = win(180)
+    const third = win(390)
     await showWeekOf(page, third.startMs, ITEM_BOOKINGS_URL_RE)
     await setCreateModal(page, third.startMs, third.endMs)
     const title = `e2e-vue2-s6-3-${Date.now()}`

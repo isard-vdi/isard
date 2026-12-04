@@ -194,6 +194,46 @@ class TestUserMatchesPriorityRule:
         )
         assert compute_stub["Cls"].user_matches_priority_rule(payload, [rule]) is False
 
+    def test_role_rule_beats_a_pure_catch_all_for_the_named_role(self, compute_stub):
+        """B1: a catch-all ``default`` (every dimension an empty list) must not
+        preempt the higher-priority rule that names the admin's role. 0e78d38f02
+        covered a rule that restricts ANOTHER dimension; this is the four-empty
+        catch-all it does not reach.
+        """
+        payload = _make_payload(role_id="admin")
+        default_admins = _make_rule(
+            rule_id="default admins",
+            priority=999,
+            allowed={"users": [], "groups": [], "categories": [], "roles": ["admin"]},
+        )
+        default = _make_rule(
+            rule_id="default",
+            priority=1,
+            allowed={"users": [], "groups": [], "categories": [], "roles": []},
+        )
+        result = compute_stub["Cls"].user_matches_priority_rule(
+            payload, [default_admins, default]
+        )
+        assert result == default_admins
+
+    def test_pure_catch_all_still_applies_to_everyone_else(self, compute_stub):
+        """The deferred catch-all must still win for a user no other rule names."""
+        payload = _make_payload(role_id="user")
+        default_admins = _make_rule(
+            rule_id="default admins",
+            priority=999,
+            allowed={"users": [], "groups": [], "categories": [], "roles": ["admin"]},
+        )
+        default = _make_rule(
+            rule_id="default",
+            priority=1,
+            allowed={"users": [], "groups": [], "categories": [], "roles": []},
+        )
+        result = compute_stub["Cls"].user_matches_priority_rule(
+            payload, [default_admins, default]
+        )
+        assert result == default
+
 
 class TestMostRestrictiveRule:
     """When a booking spans multiple subitems, priorities are
