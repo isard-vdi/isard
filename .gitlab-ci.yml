@@ -387,6 +387,13 @@ unit-test-frontend:
     reports:
       junit: component/frontend/report.xml
 
+gitlab-advanced-sast:
+  needs: []
+  variables:
+    SAST_EXCLUDED_PATHS: "spec, test, tests, tmp, **/gl-code-quality-report.json, **/CACHEDIR.TAG, pkg/gen, pkg/oas, component/frontend/src/gen, testing/e2e/src/gen, component/apiv4-client/src, component/authentication-client/src, component/notifier-client/src, component/scheduler-client/src"
+    ADVANCED_SAST_PARTIAL_SCAN: differential
+    GITLAB_ADV_SAST_INCR_SCAN: "true"
+
 unit-test-webapp-js:
   stage: unit-test
   image: oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a
