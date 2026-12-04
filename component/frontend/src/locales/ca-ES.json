@@ -3096,6 +3096,22 @@
       }
     },
     "planning": {
+      "modal": {
+        "create-title": "Pla nou",
+        "create-description": "Fes que una targeta GPU estigui disponible per a un perfil durant un període.",
+        "card": "Targeta GPU",
+        "select-card": "Tria una targeta GPU",
+        "profile": "Perfil",
+        "select-profile": "Tria un perfil",
+        "start-date": "Data d'inici",
+        "start-time": "Hora d'inici",
+        "end-date": "Data de fi",
+        "end-time": "Hora de fi",
+        "moved-to-now": "L'hora que has triat ja ha passat, així que el pla comença a la pròxima hora disponible. Revisa les dates abans de crear-lo.",
+        "cancel": "Cancel·la",
+        "create": "Crea el pla"
+      },
+      "new": "Pla nou",
       "units": "{n} unitat | {n} unitats",
       "timeline": {
         "label": "Planificació de GPU",
@@ -3104,6 +3120,15 @@
       "forbidden": {
         "title": "No pots gestionar plans",
         "description": "Demana a un administrador permís per gestionar els plans de GPU de la teva categoria."
+      },
+      "errors": {
+        "past-start": "Un pla no pot començar en el passat.",
+        "end-before-start": "El final ha de ser posterior a l'inici.",
+        "too-short": "Un pla ha de durar com a mínim 5 minuts.",
+        "overlap": "Un altre pla ja fa servir aquesta targeta GPU en aquest moment."
+      },
+      "toasts": {
+        "created": "S'ha creat el pla"
       }
     },
     "notification-modal": {
@@ -3690,6 +3715,23 @@
         "storage_fix_not_needed": "El disc ja no necessita aquest arranjament.",
         "storage_fix_in_progress": "Ja s'està treballant en el disc. Espera que acabi.",
         "generic": "No s'ha pogut arreglar el disc. Torna-ho a provar."
+      }
+    },
+    "planning": {
+      "errors": {
+        "generic": "S'ha produït un error",
+        "conflict": "Un altre pla ja fa servir aquesta targeta GPU en aquest moment.",
+        "not_found": "No s'ha trobat el pla",
+        "forbidden": "No tens permís per gestionar plans en aquesta targeta GPU.",
+        "insufficient_permissions": "No tens permís per gestionar plans en aquesta targeta GPU.",
+        "invalid_date_range": "El final ha de ser posterior a l'inici.",
+        "invalid_start_date": "La data d'inici no és vàlida.",
+        "invalid_end_date": "La data de fi no és vàlida.",
+        "plan_in_the_past": "Un pla no pot acabar en el passat.",
+        "subitem_not_enabled_on_item": "Aquesta targeta GPU no ofereix aquest perfil.",
+        "reservable_item_not_found": "No s'ha trobat la targeta GPU",
+        "incorrect_new_plan_body_data": "Les dades del pla no són vàlides.",
+        "unable_to_insert": "No s'ha pogut desar el pla."
       }
     }
   },

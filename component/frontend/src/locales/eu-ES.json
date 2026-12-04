@@ -3178,6 +3178,22 @@
       }
     },
     "planning": {
+      "modal": {
+        "create-title": "Plan berria",
+        "create-description": "Egin GPU txartel bat profil baterako erabilgarri denbora-tarte batean.",
+        "card": "GPU txartela",
+        "select-card": "Aukeratu GPU txartel bat",
+        "profile": "Profila",
+        "select-profile": "Aukeratu profil bat",
+        "start-date": "Hasiera-data",
+        "start-time": "Hasteko ordua",
+        "end-date": "Amaiera-data",
+        "end-time": "Amaitzeko ordua",
+        "moved-to-now": "Aukeratutako ordua igaro da dagoeneko; beraz, plana hurrengo ordu erabilgarrian hasiko da. Egiaztatu datak sortu aurretik.",
+        "cancel": "Utzi",
+        "create": "Sortu plana"
+      },
+      "new": "Plan berria",
       "units": "{n} unitate | {n} unitate",
       "timeline": {
         "label": "GPU plangintza",
@@ -3186,6 +3202,15 @@
       "forbidden": {
         "title": "Ezin dituzu planak kudeatu",
         "description": "Eskatu administratzaile bati zure kategoriako GPU planak kudeatzeko baimena."
+      },
+      "errors": {
+        "past-start": "Plan bat ezin da iraganean hasi.",
+        "end-before-start": "Amaierak hasieraren ondoren izan behar du.",
+        "too-short": "Plan batek gutxienez 5 minutu iraun behar du.",
+        "overlap": "Beste plan batek erabiltzen du dagoeneko GPU txartel hau une horretan."
+      },
+      "toasts": {
+        "created": "Plana sortu da"
       }
     },
     "notification-modal": {
@@ -3690,6 +3715,23 @@
         "storage_fix_not_needed": "Biltegiak ez du zuzenketa hau behar orain.",
         "storage_fix_in_progress": "Diskoa jada lanpetuta dago. Itxaron amaitu arte.",
         "generic": "Ezin izan da diskoa konpondu. Saiatu berriro."
+      }
+    },
+    "planning": {
+      "errors": {
+        "generic": "Errore bat gertatu da",
+        "conflict": "Beste plan batek erabiltzen du dagoeneko GPU txartel hau une horretan.",
+        "not_found": "Ez da plana aurkitu",
+        "forbidden": "Ez duzu GPU txartel honetako planak kudeatzeko baimenik.",
+        "insufficient_permissions": "Ez duzu GPU txartel honetako planak kudeatzeko baimenik.",
+        "invalid_date_range": "Amaierak hasieraren ondoren izan behar du.",
+        "invalid_start_date": "Hasiera-data ez da baliozkoa.",
+        "invalid_end_date": "Amaiera-data ez da baliozkoa.",
+        "plan_in_the_past": "Plan bat ezin da iraganean amaitu.",
+        "subitem_not_enabled_on_item": "GPU txartel honek ez du profil hori eskaintzen.",
+        "reservable_item_not_found": "Ez da GPU txartela aurkitu",
+        "incorrect_new_plan_body_data": "Planaren datuak ez dira baliozkoak.",
+        "unable_to_insert": "Ezin izan da plana gorde."
       }
     }
   },
