@@ -3,13 +3,16 @@
 """Viewers driven against a real guest downloaded from the registry: SPICE
 (channel + first image), RDP over the VPN (a FreeRDP login verified in the
 guest's xrdp log) and RDP through rdpgw, each with its negative control.
+The v3 image adds input per viewer, audio, fsfreeze, a frozen copy, iperf3/echo and ssh.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
+import threading
 import time
 
 import pytest
@@ -35,7 +38,7 @@ from isardvdi_apiv4_client.models.desktop_edit_request import DesktopEditRequest
 from isardvdi_apiv4_client.models.download_item import DownloadItem
 from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
-from .helpers import freerdp, guest_agent
+from .helpers import freerdp, guest_agent, nettools
 from .helpers.client import IsardClient
 from .helpers.rdp import (
     CLIENT_OFFER,
@@ -45,7 +48,8 @@ from .helpers.rdp import (
     x224_request,
 )
 from .helpers.responses import expect
-from .helpers.spice import SpiceError, first_display_image
+from .helpers.spice import SpiceError, SpiceInputs, first_display_image, playback_peak
+from .helpers.vnc import VncError, WebsockifyVnc
 
 rethinkdb = pytest.importorskip("rethinkdb")
 from rethinkdb import r  # noqa: E402
@@ -53,10 +57,15 @@ from rethinkdb import r  # noqa: E402
 pytestmark = pytest.mark.real
 
 IMAGE_NAME = os.environ.get("E2E_TEST_IMAGE_NAME", "IsardVDI test desktop")
-EXPECTED_DISK_BYTES = int(os.environ.get("E2E_TEST_IMAGE_BYTES", "29697024"))
+EXPECTED_DISK_BYTES = {
+    int(size)
+    for size in os.environ.get("E2E_TEST_IMAGE_BYTES", "30798848,29697024").split(",")
+}
 STORAGE_CONTAINER = os.environ.get("E2E_STORAGE_CONTAINER", "isard-storage")
 RDPGW_HOST = os.environ.get("E2E_RDPGW_HOST", "isard-vpn")
 RDPGW_PORT = int(os.environ.get("E2E_RDPGW_PORT", "1313"))
+WEBSOCKIFY_HOST = os.environ.get("E2E_WEBSOCKIFY_HOST", "isard-websockify")
+WEBSOCKIFY_PORT = int(os.environ.get("E2E_WEBSOCKIFY_PORT", "8080"))
 # Public test credentials baked into the image (configure.sh); not secrets.
 RDP_USER = os.environ.get("E2E_GUEST_USER", "isard")
 RDP_PASSWORD = os.environ.get("E2E_GUEST_PASSWORD", "pirineus")
@@ -146,7 +155,7 @@ def test_image(admin_client: IsardClient, test_namespace: str):
         desktop_id=desktop_id,
         client=admin_client.apiv4(),
         body=DesktopEditRequest(
-            name=f"{test_namespace}isard_test_v2", description="viewers real-guest"
+            name=f"{test_namespace}isard_test", description="viewers real-guest"
         ),
     )
     admin_client.poll_desktop_status(
@@ -311,7 +320,7 @@ def test_downloaded_disk_has_the_expected_size(test_image: str):
         timeout=30,
     )
     assert out.returncode == 0, f"stat {path} -> {out.stderr.strip()}"
-    assert int(out.stdout.strip()) == EXPECTED_DISK_BYTES
+    assert int(out.stdout.strip()) in EXPECTED_DISK_BYTES
 
 
 @pytest.mark.slow
@@ -367,3 +376,359 @@ def test_rdp_over_the_vpn_rejects_a_wrong_password(started, freerdp_image):
     )
     assert "AUTHFAIL" in new_lines, new_lines
     assert f"Access permitted for user: {RDP_USER}" not in new_lines, new_lines
+
+
+# ----------------------------------------------------------------- v3 guest --
+INPUT_LOG = "/run/isard/input.log"
+NOTIFY_LOG = "/run/isard/notify.log"
+INPUT_SETTLE = 4
+KEYCODE_A = 38  # X keycode of the 'a' key (evdev 30 + 8)
+COPY_PATH = "/tmp/isard-it-consistent-copy.qcow2"
+
+
+@pytest.fixture(scope="module")
+def guest_v3(started):
+    """The started guest, or a skip when it is not the v3 test image."""
+    code, out, _ = guest_agent.run(started["id"], "cat /etc/isard/version")
+    version = out.strip()
+    if code != 0 or not version.startswith("v") or int(version[1:] or 0) < 3:
+        pytest.skip(f"guest is not the v3 test image (version {version!r})")
+    return started
+
+
+def _input_log_lines(desktop_id: str) -> int:
+    _, out, _ = guest_agent.run(desktop_id, f"wc -l < {INPUT_LOG}")
+    return int(out.strip() or 0)
+
+
+def _input_events_since(desktop_id: str, line: int) -> list[str]:
+    time.sleep(INPUT_SETTLE)
+    _, out, _ = guest_agent.run(desktop_id, f"tail -n +{line + 1} {INPUT_LOG}")
+    return [entry for entry in out.splitlines() if " Raw" in entry]
+
+
+def _has(events: list[str], kind: str, detail: int, console: bool = True) -> bool:
+    for entry in events:
+        on_console = " disp=:0 " in entry
+        if f" {kind} detail={detail} " in entry and on_console == console:
+            return True
+    return False
+
+
+def _virsh(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["docker", "exec", guest_agent.HYPER_CONTAINER, "virsh", *args],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+
+def _agent(desktop_id: str, command: str) -> dict:
+    out = _virsh("qemu-agent-command", desktop_id, command)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)["return"]
+
+
+@pytest.mark.slow
+def test_send_key_control_reaches_the_console_session(guest_v3):
+    """The viewer-free control: a hypervisor key reaches the kernel (evtest) and Xorg."""
+    desktop = guest_v3["id"]
+    before = _input_log_lines(desktop)
+    code, _, err = guest_agent.run(
+        desktop,
+        "dev=/dev/input/$(awk '/^N: Name=\"AT Translated/ { k = 1 } k && /^H: / "
+        "{ for (i = 2; i <= NF; i++) if ($i ~ /^event/) { print $i; exit } }' "
+        "/proc/bus/input/devices); "
+        "(timeout 6 evtest $dev > /tmp/evtest.out 2>&1 &); sleep 1",
+    )
+    assert code == 0, err
+    assert _virsh("send-key", desktop, "KEY_A").returncode == 0
+    events = _input_events_since(desktop, before)
+    time.sleep(2)
+    _, kernel, _ = guest_agent.run(desktop, "cat /tmp/evtest.out")
+    assert "code 30 (KEY_A), value 1" in kernel, kernel
+    assert _has(events, "RawKeyPress", KEYCODE_A), events
+
+
+@pytest.mark.slow
+def test_spice_input_reaches_the_console_session(guest_v3):
+    desktop = guest_v3["id"]
+    before = _input_log_lines(desktop)
+    host, port = _spice_target(guest_v3)
+    session = SpiceInputs(host, port, _current_ticket(desktop))
+    try:
+        session.click(100, 100)
+        session.type_text("a")
+    finally:
+        session.close()
+    events = _input_events_since(desktop, before)
+    assert _has(events, "RawKeyPress", KEYCODE_A), events
+    assert _has(events, "RawButtonPress", 1), events
+
+
+def _novnc(admin_client, started, session_token=None) -> WebsockifyVnc:
+    values = admin_client.raw(
+        "GET", f"/api/v4/item/desktop/{started['id']}/get-viewer/browser-vnc"
+    ).json()["values"]
+    return WebsockifyVnc(
+        WEBSOCKIFY_HOST,
+        WEBSOCKIFY_PORT,
+        values["vmHost"],
+        int(values["vmPort"]),
+        session_token or admin_client.token,
+        values["token"],
+        video_host=started["viewer"]["proxy_video"],
+    )
+
+
+@pytest.mark.slow
+def test_novnc_input_reaches_the_console_session(admin_client, guest_v3):
+    desktop = guest_v3["id"]
+    before = _input_log_lines(desktop)
+    session = _novnc(admin_client, guest_v3)
+    try:
+        session.click(100, 100)
+        session.type_text("a")
+    finally:
+        session.close()
+    events = _input_events_since(desktop, before)
+    assert _has(events, "RawKeyPress", KEYCODE_A), events
+    assert _has(events, "RawButtonPress", 1), events
+
+
+@pytest.mark.slow
+def test_novnc_rejects_a_foreign_session_token(admin_client, guest_v3):
+    with pytest.raises(VncError):
+        _novnc(admin_client, guest_v3, session_token="not-a-session").close()
+
+
+@pytest.mark.slow
+def test_rdp_input_reaches_the_rdp_session(guest_v3, freerdp_image):
+    desktop = guest_v3["id"]
+    before = _input_log_lines(desktop)
+    try:
+        freerdp.type_in_session(guest_v3["guest_ip"], RDP_USER, RDP_PASSWORD, "a")
+        events = _input_events_since(desktop, before)
+    finally:
+        guest_agent.run(desktop, f"pkill -u {RDP_USER} 2>/dev/null || true")
+    assert _has(events, "RawKeyPress", KEYCODE_A, console=False), events
+    assert _has(events, "RawButtonPress", 1, console=False), events
+
+
+@pytest.mark.slow
+def test_fsfreeze_freezes_and_thaws_the_data_partition(guest_v3):
+    desktop = guest_v3["id"]
+    code, mounts, _ = guest_agent.run(desktop, "grep ' /data ext4 ' /proc/mounts")
+    assert code == 0, "the v3 guest has no ext4 /data"
+    try:
+        frozen = _agent(desktop, '{"execute":"guest-fsfreeze-freeze"}')
+        assert frozen >= 1
+        status = _agent(desktop, '{"execute":"guest-fsfreeze-status"}')
+        assert status == "frozen"
+    finally:
+        _agent(desktop, '{"execute":"guest-fsfreeze-thaw"}')
+    assert _agent(desktop, '{"execute":"guest-fsfreeze-status"}') == "thawed"
+
+
+def _backup_xml(target: str, path: str) -> str:
+    return (
+        f"<domainbackup><disks><disk name='{target}' backup='yes' type='file'>"
+        f"<driver type='qcow2'/><target file='{path}'/></disk></disks></domainbackup>"
+    )
+
+
+def _wait_backup(desktop_id: str, timeout: float = 120) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if re.search(r"Job type:\s+None", _virsh("domjobinfo", desktop_id).stdout):
+            return
+        time.sleep(1)
+    raise TimeoutError("backup job did not finish")
+
+
+@pytest.mark.slow
+def test_frozen_point_in_time_copy_keeps_every_written_file(guest_v3):
+    """Files written in the guest all verify on a frozen backup-begin copy attached back to it."""
+    desktop = guest_v3["id"]
+    code, out, _ = guest_agent.run(
+        desktop, "isard-writer clean >/dev/null; isard-writer write 20 64", wait=60
+    )
+    assert code == 0 and "written=20" in out, out
+    target = _virsh("domblklist", desktop).stdout.split("\n")[2].split()[0]
+    _virsh("qemu-agent-command", desktop, '{"execute":"guest-ping"}')
+    subprocess.run(
+        ["docker", "exec", guest_agent.HYPER_CONTAINER, "rm", "-f", COPY_PATH],
+        timeout=30,
+    )
+    xml = "/tmp/isard-it-backup.xml"
+    subprocess.run(
+        [
+            "docker",
+            "exec",
+            "-i",
+            guest_agent.HYPER_CONTAINER,
+            "sh",
+            "-c",
+            f"cat > {xml}",
+        ],
+        input=_backup_xml(target, COPY_PATH),
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert _virsh("domfsfreeze", desktop).returncode == 0
+    try:
+        begun = _virsh("backup-begin", desktop, xml)
+    finally:
+        _virsh("domfsthaw", desktop)
+    assert begun.returncode == 0, begun.stderr
+    try:
+        _wait_backup(desktop)
+    except TimeoutError:
+        _virsh("domjobabort", desktop)
+        raise
+    attached = _virsh(
+        "attach-disk", desktop, COPY_PATH, "vdz", "--driver", "qemu",
+        "--subdriver", "qcow2", "--targetbus", "virtio", "--live",
+    )  # fmt: skip
+    assert attached.returncode == 0, attached.stderr
+    try:
+        code, out, _ = guest_agent.run(
+            desktop,
+            "for i in $(seq 20); do [ -b /dev/vdb4 ] && break; sleep 1; done; "
+            "mkdir -p /tmp/copy && mount -t ext4 /dev/vdb4 /tmp/copy && "
+            "isard-writer verify /tmp/copy/writer; echo tampered >> /tmp/copy/writer/f000001; "
+            "isard-writer verify /tmp/copy/writer; umount /tmp/copy",
+            wait=60,
+        )
+        good, tampered = (out.splitlines() + ["", ""])[:2]
+        assert good.startswith("total=20 good=20 "), out
+        # control: the checker does see a damaged file
+        assert tampered.startswith("total=20 good=19 bad=1 "), out
+    finally:
+        _virsh("detach-disk", desktop, "vdz", "--live")
+        subprocess.run(
+            ["docker", "exec", guest_agent.HYPER_CONTAINER, "rm", "-f", COPY_PATH, xml],
+            timeout=30,
+        )
+
+
+@pytest.fixture(scope="module")
+def tools():
+    box = nettools.NetTools()
+    yield box
+    box.close()
+
+
+@pytest.mark.slow
+def test_guest_listens_only_on_rdp_at_boot(guest_v3):
+    _, out, _ = guest_agent.run(guest_v3["id"], "netstat -lntu | tail -n +3")
+    ports = {line.split()[3].rsplit(":", 1)[1] for line in out.splitlines()}
+    assert ports <= {"3389", "3350"}, out
+
+
+@pytest.mark.slow
+def test_iperf3_and_echo_answer_from_the_vpn_on_demand(guest_v3, tools):
+    desktop, ip = guest_v3["id"], guest_v3["guest_ip"]
+    refused = tools.sh(f"iperf3 -c {ip} -t 1 -J", timeout=30)
+    assert refused.returncode != 0, "iperf3 answered before isard-netsvc started"
+    code, out, _ = guest_agent.run(desktop, "isard-netsvc start 120")
+    assert code == 0 and ":5201" in out, out
+    try:
+        run = tools.sh(f"iperf3 -c {ip} -t 3 -J", timeout=60)
+        assert run.returncode == 0, run.stderr
+        bps = json.loads(run.stdout)["end"]["sum_received"]["bits_per_second"]
+        assert bps > 1_000_000, bps
+        tcp = tools.sh(f"echo isard-echo | nc -w 3 {ip} 7", timeout=30)
+        assert "isard-echo" in tcp.stdout, tcp
+        udp = tools.sh(f"echo isard-echo | nc -u -w 3 {ip} 7", timeout=30)
+        assert "isard-echo" in udp.stdout, udp
+    finally:
+        guest_agent.run(desktop, "isard-netsvc stop")
+
+
+@pytest.mark.slow
+def test_dropbear_takes_a_temporary_key_and_refuses_others(guest_v3, tools):
+    desktop, ip = guest_v3["id"], guest_v3["guest_ip"]
+    keygen = tools.sh(
+        "for k in good bad; do ssh-keygen -q -t ed25519 -N '' -f /tmp/$k; done; "
+        "cat /tmp/good.pub"
+    )
+    assert keygen.returncode == 0, keygen.stderr
+    pubkey = keygen.stdout.strip()
+    code, _, err = guest_agent.run(
+        desktop,
+        f"install -d -m 700 -o isard -g isard /home/isard/.ssh && "
+        f"echo '{pubkey}' > /home/isard/.ssh/authorized_keys && "
+        "chown isard:isard /home/isard/.ssh/authorized_keys && "
+        "chmod 600 /home/isard/.ssh/authorized_keys && rc-service dropbear start",
+        wait=40,
+    )
+    assert code == 0, err
+    opts = (
+        "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes"
+    )
+    try:
+        good = tools.sh(f"ssh {opts} -i /tmp/good isard@{ip} cat /etc/isard/version")
+        assert good.returncode == 0 and good.stdout.strip().startswith("v"), good
+        bad = tools.sh(f"ssh {opts} -i /tmp/bad isard@{ip} true")
+        assert bad.returncode != 0, "dropbear accepted a key it was never given"
+        root = tools.sh(f"ssh {opts} -i /tmp/good root@{ip} true")
+        assert root.returncode != 0, "dropbear let root in"
+    finally:
+        guest_agent.run(
+            desktop, "rc-service dropbear stop; rm -rf /home/isard/.ssh", wait=40
+        )
+        tools.sh("rm -f /tmp/good /tmp/good.pub /tmp/bad /tmp/bad.pub")
+
+
+@pytest.mark.slow
+def test_isard_diag_reports_input_network_and_agent(guest_v3):
+    code, out, _ = guest_agent.run(guest_v3["id"], "isard-diag")
+    assert code == 0, out
+    assert "udev: running" in out, out
+    assert "QEMU QEMU USB Tablet" in out.split("== input devices (X :0)")[1], out
+    assert "agent: running" in out, out
+    assert guest_v3["guest_ip"] in out, out
+
+
+@pytest.mark.slow
+def test_notify_send_runs_as_the_session_user_through_runuser(guest_v3):
+    desktop = guest_v3["id"]
+    _, before, _ = guest_agent.run(desktop, f"wc -l < {NOTIFY_LOG}")
+    code, _, err = guest_agent.run(
+        desktop,
+        "runuser -l isard -c 'notify-send -a IsardVDI -u CRITICAL title message'",
+    )
+    assert code == 0, err
+    _, new, _ = guest_agent.run(desktop, f"tail -n +{int(before) + 1} {NOTIFY_LOG}")
+    assert "user=isard" in new and "-a IsardVDI -u CRITICAL title message" in new, new
+
+
+SILENCE_PEAK = 64  # |S16| below this is silence
+TONE_PEAK = 4000  # isard-tone plays a +-8192 square wave
+
+
+@pytest.mark.slow
+def test_spice_playback_carries_the_guest_tone_and_silence_without_it(guest_v3):
+    desktop = guest_v3["id"]
+    host, port = _spice_target(guest_v3)
+    ticket = _current_ticket(desktop)
+    _, quiet_peak = playback_peak(host, port, ticket, 4)
+    assert quiet_peak < SILENCE_PEAK, f"audio without isard-tone (peak {quiet_peak})"
+
+    def tone():
+        time.sleep(1)
+        guest_agent.run(desktop, "isard-tone 3", wait=40)
+
+    player = threading.Thread(target=tone)
+    player.start()
+    try:
+        total, peak = playback_peak(host, port, ticket, 8)
+    finally:
+        player.join()
+    assert total > 48000 * 4, f"only {total} PCM bytes reached the SPICE client"
+    assert peak > TONE_PEAK, f"tone too quiet at the client (peak {peak})"
+    _, log, _ = guest_agent.run(desktop, "tail -n 2 /run/isard/audio.log")
+    assert "end rc=0" in log, log

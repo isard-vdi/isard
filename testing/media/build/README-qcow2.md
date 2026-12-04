@@ -6,11 +6,21 @@ and **every viewer** end-to-end. It is the operating-system companion of the
 iPXE `testing/media/isard-test.iso`: that ISO proves network boot but cannot do
 RDP because it is not an operating system.
 
-**Version:** this is **v2**. v2 makes the guest request DHCP option 121, so it
-installs the overlay's return route to user-VPN clients (`10.0.0.0/14` via
-`10.2.0.1`); v1 (`isard-test-v1.qcow2`) lacked it, and replies to a 10.0.0.x
-client left by the NAT default and were lost. The builder prints the version;
-the repository filename stays `isard-test.qcow2` (unversioned).
+**Version:** this is **v3**. v3 makes keyboard and mouse reach the console
+session (SPICE, noVNC): Alpine's Xorg discovers input devices only through
+udev, and v1/v2 ran `mdev`, so the console X server had no keyboard or pointer
+at all (RDP worked, xorgxrdp has its own input drivers). v3 runs `eudev`, adds
+a writable ext4 `/data` partition and the probes below (input log, writer,
+iperf3/echo, dropbear, diagnosis, audio). v2 requested DHCP option 121 for the
+overlay's return route to user-VPN clients; v1 lacked it.
+
+The build writes `testing/media/isard-test.qcow2`; **on the downloads registry
+the file name is versioned** (`isard-test-v1.qcow2`, `isard-test-v2.qcow2`, now
+`isard-test-v3.qcow2`) **and a name is never reused**: installations identify a
+registry entry by its file name (`url-isard`), so an install that already
+downloaded `isard-test-v2.qcow2` would never fetch a new image published under
+the same name. The catalogue name stays «IsardVDI test desktop», which is what
+the tests look up.
 
 Built by [`build-qcow2.sh`](./build-qcow2.sh) (+ [`qcow2-files/configure.sh`](./qcow2-files/configure.sh)
 and [`qcow2-files/kernel.config`](./qcow2-files/kernel.config)):
@@ -46,8 +56,46 @@ instead of the own kernel (larger, but no kernel compile); the default
    framebuffer + an `xterm`) so the **SPICE viewer** shows an image.
 5. Runs **`xrdp` + `xorgxrdp`**, authenticating the default IsardVDI guest
    account, so the **RDP viewers** (file-rdpgw, file-rdpvpn, browser-rdp) work.
+6. Runs **`eudev`** (no hardware database), so the console Xorg gets the PS/2
+   keyboard and mouse and the USB tablet; the kernel also has UHCI/EHCI, so the
+   tablet works whatever USB controller libvirt puts.
+7. Mounts an empty **ext4 `/data`** partition (32 MiB) and logs every key and
+   button that reaches either X server to `/run/isard/input.log`.
+8. Opens **no port but xrdp's 3389**: iperf3, the echo service and dropbear are
+   started on demand through `guest-exec`, with a time limit.
 
-## Validation
+## Test probes (v3)
+
+Everything is reachable through the guest agent (`guest-exec`), which is how
+the tests drive it; each probe answers one test and says in which hop it fails.
+
+| Piece | What it does | Test that uses it |
+|---|---|---|
+| `eudev` + UHCI/EHCI | Xorg sees keyboard, mouse and tablet | input through SPICE and noVNC |
+| `isard-inputlog` | one line per key/button that reaches an X server (XI2 raw events): X server time (ms, monotonic), uptime, wall clock, display (`:0` console, `:10` RDP), keycode; to `/run/isard/input.log` and `ttyS0` | input per viewer against the `virsh send-key` control; key-to-guest latency |
+| `evtest` | reads `/dev/input/event*`: did the event reach the **kernel** | hypervisor-to-kernel hop |
+| ext4 `/data` + `isard-writer` | `write N [KiB]` writes fsync'd files and their sha256 to `/data/writer/SUMS`; `verify [DIR]` counts good/bad/missing; `bench [N]` fsync'd 4 KiB write latency (with a tmpfs baseline) and sequential throughput | fsfreeze, the consistent copy of a running desktop, guest write latency |
+| `isard-netsvc` | `start [SECONDS]` starts an iperf3 server (5201) and a TCP/UDP echo (7, busybox `nc`), killed after the time limit; `stop`, `status` | throughput/MTU and network QoS, the per-port guest firewall |
+| `dropbear` | key-only, root refused, stopped at boot; host keys are made when it starts (tmpfs `/etc`), none in the image | the bastion's inner SSH hop |
+| `isard-diag` | input devices (kernel and X), udev, NICs, routes, mounts, `/data`, agent, services, listening sockets, last input events; `--serial` also to `ttyS0` | "where does it break" in one call |
+| `notify-send` (stand-in) + `runuser` + `wall` | records uid, user, `DISPLAY`, `DBUS_SESSION_BUS_ADDRESS` and arguments to `/run/isard/notify.log`; `/run/user/1000` exists | the engine's notifier path `guest-exec` → `runuser` → `notify-send` (desktop notifications) |
+| HDA audio + `isard-tone [SECONDS]` | plays a generated 500 Hz square tone (S16LE stereo 48 kHz WAV) with `tinyplay`, logged to `/run/isard/audio.log` | SPICE playback channel (tone vs. silence) |
+
+## Validation (v3)
+
+Run on a real IsardVDI (desktop started by the engine, q35 + QXL + virtio,
+`qemu-xhci` + USB tablet, HDA `ich9`), with the integration suite
+(`testing/integration/test_viewers_real_guest.py`): input through `virsh
+send-key` (the viewer-free control), SPICE (inputs channel), noVNC (through
+isard-websockify) and RDP (FreeRDP) all reach `isard-inputlog`; on v2 the same
+SPICE and noVNC keys reach the kernel but never Xorg. fsfreeze freezes and
+thaws `/data`; files written with `isard-writer` all verify on a frozen
+`backup-begin` copy attached back to the guest; iperf3 and TCP/UDP echo answer
+from the VPN only after `isard-netsvc start`; dropbear accepts a temporary key
+and refuses another key and root; the SPICE playback channel carries the tone
+and is silent without it; nothing but 3389 listens at boot.
+
+### v2 validation
 
 Besides booting on every BIOS/UEFI × virtio/SATA combination, the image is
 exercised end to end by the project's own viewer tooling — the I+D RDP probe
@@ -82,9 +130,32 @@ kernel.org tarball (verified by sha256) with `make tinyconfig` + a small
 [`kernel.config`](./qcow2-files/kernel.config) fragment, so every driver the
 guest needs is built in (`=y`): virtio blk/net/pci/console/scsi/rng/balloon/input,
 AHCI/SATA + `sd_mod`, e1000/e1000e/8139, `af_packet`, QXL/bochs/virtio-gpu + a
-minimal DRM, `erofs`, EFI stub + GPT, evdev/hid, vfat for the ESP. No loadable
-modules, no initramfs. The result is **~2.8 MiB** versus Alpine's ~12 MiB
-`linux-virt`.
+minimal DRM, `erofs`, EFI stub + GPT, evdev/hid, vfat for the ESP; v3 adds
+USB UHCI/EHCI (the tablet behind any controller), ext4 (`/data`), KVM guest +
+`PTP_1588_CLOCK_KVM` (guest clock aligned with the host's, for timestamps),
+ACPI PCI hotplug (a disk attached live, used by the consistent-copy test) and
+HDA audio with the generic codec (QEMU's `ich9` sound). No loadable modules, no
+initramfs. The result is **~3.1 MiB** versus Alpine's ~12 MiB `linux-virt`.
+
+**udev, not mdev.** `udev`, `udev-trigger` and `udev-settle` run in sysinit;
+`eudev-hwids` (the hardware database) is not installed: keyboard, mouse and
+tablet need only the `input_id` builtin. The xrdp session's Xorg keeps
+`AutoAddDevices off`, so it never grabs the console's devices.
+
+**First RDP login after boot.** Two fixes, both found by the input tests:
+the hostname resolves from `/etc/hosts` (an unanswered DHCP DNS cost 10 s per
+lookup, and xauth and xrdp-sesman look the name up when a session starts), and
+`xrdp-waitforx` is wrapped: its first `XOpenDisplay` can hang for its whole
+fixed 30 s when it races the Xorg that sesman has just started (reproduced
+outside xrdp, about one start in ten), while a new attempt on the same server
+gets in at once, so a hung attempt is retried (6 s each, up to 5) and every
+other exit code passes through. v1/v2 have the same race.
+
+**`/data`.** A fourth GPT partition, ext4, made at build time with a fixed UUID
+and hash seed and `E2FSPROGS_FAKE_TIME`, so it is byte-identical per build; it
+is mounted by UUID (virtio or SATA alike) by the `isard-data` service. It is
+the only part of the disk the guest writes to, so the desktop's qcow2 grows
+once it is used: the size test runs on the freshly downloaded disk.
 
 **No llvm/gallium GL stack (the single biggest size win).** Alpine's
 `xorg-server` hard-links `libGL.so.1 → mesa`, and `mesa`'s gallium DRI driver
@@ -105,30 +176,42 @@ cache are stripped too.
 
 Absolute priority is size. The image is **Alpine Linux** (musl + busybox +
 OpenRC, no systemd, no dbus), the own kernel, `linux-firmware-none`, and only
-the packages the five jobs above need.
+the packages the jobs above need. Each layer is measured by the build into
+`isard-test.qcow2.sizes.txt` (installed KiB):
 
 ```
 <!-- SIZES: regenerated by the build into isard-test.qcow2.sizes.txt -->
-base       +  11 MiB   (alpine-base, busybox/OpenRC, linux-firmware-none)
-xorg       + 262 MiB   (xorg-server pulls mesa -> llvm; stripped below)
-term       +   2 MiB   (xterm + font-misc-misc)
-rdp        +   9 MiB   (xrdp + xorgxrdp + openssl)
-agent      +   8 MiB   (qemu-guest-agent)
-trim       - 229 MiB   (delete llvm/gallium GL, extra DDX, docs/locales/fontcache)
-                        final installed rootfs ~63 MiB
-erofs        ~30 MiB   (lz4hc-compressed read-only root)
-own kernel  2.8 MiB    (vmlinuz on the ESP; no modules, no initramfs)
-final qcow2  28.3 MiB   (29,697,024 bytes; zstd-compressed, the ESP free space is zero)
+kernel        3161 KiB  (own 6.18.64 bzImage, no modules; v2: 2849 KiB)
+base       +  11280 KiB  (alpine-base, busybox/OpenRC, linux-firmware-none)
+xorg       + 268412 KiB  (xorg-server pulls mesa -> llvm; stripped below)
+term       +   1960 KiB  (xterm + font-misc-misc)
+rdp        +   9232 KiB  (xrdp + xorgxrdp + openssl)
+agent      +   7844 KiB  (qemu-guest-agent)
+udev       +    952 KiB  (eudev + init scripts, no hwids)
+probe      +    168 KiB  (evtest + xinput)
+net        +    212 KiB  (iperf3)
+ssh        +    488 KiB  (dropbear)
+user       +     48 KiB  (runuser)
+audio      +    120 KiB  (tinyalsa: tinyplay, no alsa-lib)
+wall       +     24 KiB  (util-linux's wall binary alone: the engine's notifier calls it)
+trim       - 234028 KiB  (delete llvm/gallium GL, extra DDX, docs/locales/fontcache)
+                          final installed rootfs ~65 MiB
+erofs        30860 KiB  (lz4hc-compressed read-only root)
+data         32768 KiB  (ext4 /data, empty: a few KiB in the qcow2)
+qcow2        30077 KiB  (30,798,848 bytes; zstd-compressed, free space zero)
 ```
 
-The dominant installed layer is Xorg's `mesa→llvm`; removing the GL stack
-(unused by a 2D session) is what makes the image small. The own kernel replaces
-the ~12 MiB `linux-virt` + ~6 MiB initramfs with a single ~2.8 MiB `vmlinuz`.
+The v3 additions cost about 2 MiB installed and **under 1 MiB** in the final
+qcow2 (v2: 29,697,024 bytes). The dominant installed layer is Xorg's
+`mesa→llvm`; removing the GL stack (unused by a 2D session) is what makes the
+image small. The own kernel replaces the ~12 MiB `linux-virt` + ~6 MiB
+initramfs with a single ~3.1 MiB `vmlinuz`.
 
 ## Reproducibility — bit-for-bit
 
 **Two consecutive builds produce an identical sha256**
-(`12af9c1abbbb8de55b3eed28522b93e047e83314788a9a1bda0f39459a2aa5bb`). How:
+(v3: `652a8063cb2f2c963f8aa436647469dedf7aed04aaa59b67549caeb38f47fd76`, 30,798,848 bytes;
+v2 was `12af9c1abbbb8de55b3eed28522b93e047e83314788a9a1bda0f39459a2aa5bb`). How:
 
 - The Alpine release branch (`v3.24`) **and every top-level package version**
   are pinned; the kernel is pinned by tarball **sha256**.
@@ -145,7 +228,10 @@ the ~12 MiB `linux-virt` + ~6 MiB initramfs with a single ~2.8 MiB `vmlinuz`.
   post-install bakes a random RSA key (`rsakeys.ini`) and a random self-signed
   TLS cert; both are deleted from the image and recreated by the
   `isard-xrdp-cert` service at boot (via `openssl` + `xrdp-keygen`). The
-  fontconfig cache and logs are dropped too.
+  fontconfig cache and logs are dropped too. dropbear's host keys are never
+  in the image (its init script makes them when it is started).
+- The ext4 `/data` partition is made with a fixed UUID, a fixed directory hash
+  seed and `E2FSPROGS_FAKE_TIME=$SOURCE_DATE_EPOCH`.
 
 Caveat (cross-time): Alpine has no `snapshot.debian.org`-style time-pinned
 mirror, so cross-time reproducibility is bounded by the `v3.24` branch receiving
@@ -174,5 +260,8 @@ Alpine mirror (or the kernel tarball is removed from kernel.org) the build
    both NICs incl. the overlay MTU and the option-121 return route; SPICE
    channel + first image; RDP over the
    VPN and through the gateway (with a bad-password negative control); browser
-   RDP; browser noVNC with a real user session; and two consecutive builds give
-   the same sha256.
+   RDP; browser noVNC with a real user session; input through `virsh send-key`,
+   SPICE, noVNC and RDP seen by `isard-inputlog`; fsfreeze and the frozen copy;
+   iperf3/echo and dropbear on demand; SPICE audio; and two consecutive builds
+   give the same sha256. Most of it is `testing/integration/test_viewers_real_guest.py`
+   (`E2E_TEST_DESKTOP_ID=<desktop>` drives a pool-imported build as-is).

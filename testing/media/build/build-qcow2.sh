@@ -23,13 +23,24 @@ PV_XTERM="xterm=410-r0"
 PV_FONT_MISC="font-misc-misc=1.1.3-r1"
 PV_XRDP="xrdp=0.10.6-r0"
 PV_XORGXRDP="xorgxrdp=0.10.5-r0"
-PV_OPENSSL="openssl=3.5.9-r1"                   # drifts (-r0->-r1 rebuilds); pin so the rootfs is reproducible
-PV_QEMU_GA="qemu-guest-agent=11.0.3-r0"
-PV_LINUX_VIRT="linux-virt=6.18.64-r0"          # KERNEL_MODE=virt only
+PV_OPENSSL="openssl=3.5.10-r0"                  # drifts (-r0->-r1 rebuilds); pin so the rootfs is reproducible
+PV_QEMU_GA="qemu-guest-agent=11.0.5-r0"
+PV_LINUX_VIRT="linux-virt=6.18.66-r0"          # KERNEL_MODE=virt only
 PV_MKINITFS="mkinitfs=3.14.1-r0"               # KERNEL_MODE=virt only
+PV_EUDEV="eudev=3.2.14-r6"                     # no eudev-hwids: input/tablet need no hwdb
+PV_UDEV_INIT="udev-init-scripts=35-r1"
+PV_UDEV_INIT_RC="udev-init-scripts-openrc=35-r1"
+PV_EVTEST="evtest=1.36-r0"
+PV_XINPUT="xinput=1.6.4-r2"
+PV_IPERF3="iperf3=3.20-r0"
+PV_DROPBEAR="dropbear=2026.91-r0"
+PV_DROPBEAR_RC="dropbear-openrc=2026.91-r0"
+PV_RUNUSER="runuser=2.42.3-r1"
+PV_TINYALSA="tinyalsa=2.0.0-r4"               # tinyplay, no alsa-lib
+PV_WALL="util-linux-misc=2.42.3-r1"           # only its 22 KiB wall binary is taken
 EROFS_COMP="${EROFS_COMP:-auto}"               # auto | lzma | lz4hc
 QCOW2_COMP="${QCOW2_COMP:-zstd}"               # zstd | zlib
-IMAGE_VERSION="${IMAGE_VERSION:-v2}"           # printed in the banner; the output filename stays unversioned
+IMAGE_VERSION="${IMAGE_VERSION:-v3}"           # banner + /etc/isard/version; published as isard-test-<version>.qcow2
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1793491200}"
 export TZ=UTC LC_ALL=C MTOOLS_SKIP_CHECK=1
 
@@ -39,6 +50,10 @@ DISK_GUID="150a5d00-0000-4000-8000-000000000000"
 P1_GUID="150a5d00-0000-4000-8000-000000000001"
 P2_GUID="150a5d00-0000-4000-8000-000000000002"
 P3_GUID="150a5d00-0000-4000-8000-000000000003"      # the kernel finds root by this PARTUUID
+P4_GUID="150a5d00-0000-4000-8000-000000000004"
+DATA_UUID="150a5d00-0000-4000-8000-0000000000da"    # ext4 /data, mounted by this UUID
+DATA_HASH_SEED="150a5d00-0000-4000-8000-0000000000db"
+DATA_MIB=32
 PW_SALT="isardtestsalt"
 
 OUT=/w/isard-test.qcow2; PKGLIST=/w/isard-test.qcow2.packages.txt; SIZES=/w/isard-test.qcow2.sizes.txt
@@ -48,7 +63,7 @@ rm -rf "$ROOTDIR" "$WORK"; mkdir -p "$WORK"; : > "$SIZES"
 # ----------------------------------------------- builder from the branch ------
 printf '%s/%s/main\n%s/%s/community\n' "$MIRROR" "$ALPINE_BRANCH" "$MIRROR" "$ALPINE_BRANCH" > /etc/apk/repositories
 apk update -q
-apk add -q qemu-img grub grub-bios grub-efi dosfstools mtools sfdisk openssl kmod erofs-utils losetup e2fsprogs >/dev/null
+apk add -q qemu-img grub grub-bios grub-efi dosfstools mtools sfdisk openssl kmod erofs-utils losetup e2fsprogs tar >/dev/null
 GRUB_BIOS_SETUP="$(command -v grub-bios-setup || echo /usr/lib/grub/i386-pc/grub-bios-setup)"
 echo "ALPINE $ALPINE_VER  KERNEL_MODE=$KERNEL_MODE  KVER=$KVER  SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH"
 
@@ -74,7 +89,8 @@ build_own_kernel() {
     make tinyconfig >/dev/null 2>&1
     ./scripts/kconfig/merge_config.sh -m -O . .config "$FILES/kernel.config" >/dev/null 2>&1
     make olddefconfig >/dev/null 2>&1
-    for o in EROFS_FS VIRTIO_BLK SATA_AHCI BLK_DEV_SD VIRTIO_NET PACKET DRM_QXL INPUT_EVDEV EFI_PARTITION FILE_LOCKING; do
+    for o in EROFS_FS VIRTIO_BLK SATA_AHCI BLK_DEV_SD VIRTIO_NET PACKET DRM_QXL INPUT_EVDEV EFI_PARTITION FILE_LOCKING \
+             USB_XHCI_HCD USB_EHCI_HCD USB_UHCI_HCD EXT4_FS HOTPLUG_PCI_ACPI SND_HDA_INTEL SND_HDA_GENERIC; do
         grep -q "^CONFIG_$o=y" .config || { echo "FATAL: kernel CONFIG_$o not enabled"; exit 1; }
     done
     make -j"$(nproc)" bzImage >/tmp/kbuild.out 2>&1 || { tail -20 /tmp/kbuild.out; echo "FATAL: kernel build failed"; exit 1; }
@@ -82,7 +98,10 @@ build_own_kernel() {
     [ -n "$cached" ] && cp "$WORK/vmlinuz" "$cached"
     cd /; rm -rf "/tmp/linux-$KVER"
 }
-if [ "$KERNEL_MODE" = own ]; then build_own_kernel; echo "kernel: own $KVER ($(stat -c %s "$WORK/vmlinuz") bytes)"; fi
+if [ "$KERNEL_MODE" = own ]; then
+    build_own_kernel; echo "kernel: own $KVER ($(stat -c %s "$WORK/vmlinuz") bytes)"
+    printf '%-10s %7d KiB  (own %s bzImage, no modules)\n' kernel "$(( $(stat -c %s "$WORK/vmlinuz")/1024 ))" "$KVER" >> "$SIZES"
+fi
 
 # --------------------------------------------- bootstrap the root filesystem --
 mkdir -p "$ROOTDIR/etc/apk"; mkdir -p /tmp/apkcache
@@ -99,19 +118,32 @@ apk_pinned() {
     exit 1
 }
 prev=0
-layer() { _l="$1"; shift; apk_pinned "$@"; now=$(du -sk "$ROOTDIR"|cut -f1); printf '%-10s +%4d MiB  (total %4d MiB)\n' "$_l" "$(((now-prev+512)/1024))" "$(((now+512)/1024))" | tee -a "$SIZES"; prev=$now; }
+layer() { _l="$1"; shift; apk_pinned "$@"; now=$(du -sk "$ROOTDIR"|cut -f1); printf '%-10s +%6d KiB  (total %4d MiB)\n' "$_l" "$((now-prev))" "$(((now+512)/1024))" | tee -a "$SIZES"; prev=$now; }
 apk_pinned --initdb $PV_ALPINE_BASE $PV_FIRMWARE
-now=$(du -sk "$ROOTDIR"|cut -f1); printf '%-10s +%4d MiB  (total %4d MiB)\n' base "$(((now+512)/1024))" "$(((now+512)/1024))" | tee -a "$SIZES"; prev=$now
+now=$(du -sk "$ROOTDIR"|cut -f1); printf '%-10s +%6d KiB  (total %4d MiB)\n' base "$now" "$(((now+512)/1024))" | tee -a "$SIZES"; prev=$now
 [ "$KERNEL_MODE" = virt ] && layer kernel $PV_LINUX_VIRT $PV_MKINITFS kmod
 layer xorg $PV_XORG_SERVER $PV_XF86_LIBINPUT $PV_XINIT $PV_SETXKBMAP $PV_XSETROOT
 layer term $PV_XTERM $PV_FONT_MISC
 layer rdp  $PV_XRDP $PV_XORGXRDP $PV_OPENSSL
 layer agent $PV_QEMU_GA
+layer udev  $PV_EUDEV $PV_UDEV_INIT $PV_UDEV_INIT_RC
+layer probe $PV_EVTEST $PV_XINPUT
+layer net   $PV_IPERF3
+layer ssh   $PV_DROPBEAR $PV_DROPBEAR_RC
+layer user  $PV_RUNUSER
+layer audio $PV_TINYALSA
+# wall (the engine's notifier calls it) without util-linux-misc; its libraries are already in.
+mkdir -p /tmp/wallpkg
+WALL_APK="/tmp/wallpkg/${PV_WALL%%=*}-${PV_WALL#*=}.apk"
+apk fetch -q -o /tmp/wallpkg "${PV_WALL%%=*}" 2>/dev/null || true
+[ -f "$WALL_APK" ] || { echo "FATAL: $PV_WALL is no longer in the Alpine mirror (README: updating)." >&2; exit 1; }
+tar -xzf "$WALL_APK" --ignore-zeros -C "$ROOTDIR" usr/bin/wall; chmod 755 "$ROOTDIR/usr/bin/wall"
+now=$(du -sk "$ROOTDIR"|cut -f1); printf '%-10s +%6d KiB  (total %4d MiB)\n' wall "$((now-prev))" "$(((now+512)/1024))" | tee -a "$SIZES"; prev=$now
 
 # ------------------------------------------------ configure (in the chroot) ---
 HASH="$(openssl passwd -6 -salt "$PW_SALT" pirineus)"
 cp "$FILES/configure.sh" "$ROOTDIR/configure.sh"
-chroot "$ROOTDIR" /bin/sh /configure.sh "$HASH"
+chroot "$ROOTDIR" /bin/sh /configure.sh "$HASH" "$IMAGE_VERSION" "$DATA_UUID"
 rm -f "$ROOTDIR/configure.sh"
 
 # ------------------------------------------------------------ trim size -------
@@ -131,7 +163,7 @@ rm -f  "$ROOTDIR"/usr/lib/xorg/modules/extensions/libglx.so 2>/dev/null || true
 rm -rf "$ROOTDIR"/usr/share/fonts/X11/100dpi "$ROOTDIR"/usr/share/fonts/X11/75dpi \
        "$ROOTDIR"/usr/share/fonts/X11/Type1 "$ROOTDIR"/usr/share/fonts/X11/cyrillic 2>/dev/null || true
 glafter=$(du -sk "$ROOTDIR"|cut -f1)
-printf '%-10s -%4d MiB  (total %4d MiB)\n' trim "$(((glbefore-glafter+512)/1024))" "$(((glafter+512)/1024))" | tee -a "$SIZES"
+printf '%-10s -%6d KiB  (total %4d MiB)\n' trim "$((glbefore-glafter))" "$(((glafter+512)/1024))" | tee -a "$SIZES"
 
 if [ "$KERNEL_MODE" = own ]; then
     rm -rf "$ROOTDIR"/lib/modules "$ROOTDIR"/boot 2>/dev/null || true
@@ -156,13 +188,21 @@ if [ "$EROFS_COMP" = auto ]; then
     else EROFS_COMP=lz4hc; mv "$WORK/root.lz4.erofs" "$WORK/root.erofs"; rm -f "$WORK/root.lzma.erofs"; fi
 else mkerofs "$EROFS_COMP" "$WORK/root.erofs"; fi
 EROFS_SZ=$(stat -c %s "$WORK/root.erofs")
-printf '%-10s %4d MiB  (erofs root, %s)\n' erofs "$(((EROFS_SZ+1048575)/1048576))" "$EROFS_COMP" | tee -a "$SIZES"
+printf '%-10s %7d KiB  (erofs root, %s)\n' erofs "$((EROFS_SZ/1024))" "$EROFS_COMP" | tee -a "$SIZES"
 
 # --------------------------------------------------------- sizes & layout -----
 SEC=512; P1_START=2048; P1_SIZE=2048
 P2_START=4096; P2_SIZE=$(( 48*1024*1024/SEC )); P3_START=$(( P2_START + P2_SIZE ))
 P3_SIZE=$(( (EROFS_SZ + SEC - 1)/SEC )); P3_SIZE=$(( (P3_SIZE + 2047)/2048*2048 ))   # round to 1 MiB
-TOTAL_SEC=$(( P3_START + P3_SIZE + 34 ))
+P4_START=$(( P3_START + P3_SIZE )); P4_SIZE=$(( DATA_MIB*1024*1024/SEC ))
+TOTAL_SEC=$(( P4_START + P4_SIZE + 34 ))
+
+# ------------------------------------------- data partition (ext4, /data) ----
+# Fixed UUID, hash seed and E2FSPROGS_FAKE_TIME keep it byte-identical per build.
+truncate -s "$(( DATA_MIB*1024*1024 ))" "$WORK/data.ext4"
+E2FSPROGS_FAKE_TIME="$SOURCE_DATE_EPOCH" mkfs.ext4 -q -F -L isard-data -U "$DATA_UUID" -m 0 \
+    -E "hash_seed=$DATA_HASH_SEED,lazy_itable_init=0,lazy_journal_init=0,root_owner=0:0" "$WORK/data.ext4"
+printf '%-10s %7d KiB  (ext4 /data partition, empty)\n' data "$((DATA_MIB*1024))" | tee -a "$SIZES"
 
 # ------------------------------------------------- GRUB images (read the ESP) -
 printf 'search --no-floppy --label ISARDEFI --set=root\nset prefix=($root)/grub\n' > "$WORK/early.cfg"
@@ -199,9 +239,11 @@ unit: sectors
 start=$P1_START, size=$P1_SIZE, type=21686148-6449-6E6F-744E-656564454649, uuid=$P1_GUID, name="BIOS boot"
 start=$P2_START, size=$P2_SIZE, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, uuid=$P2_GUID, name="EFI system"
 start=$P3_START, size=$P3_SIZE, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, uuid=$P3_GUID, name="root"
+start=$P4_START, size=$P4_SIZE, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, uuid=$P4_GUID, name="data"
 EOF
 dd if="$WORK/esp.img"   of="$RAW" bs=$SEC seek=$P2_START conv=notrunc status=none
 dd if="$WORK/root.erofs" of="$RAW" bs=$SEC seek=$P3_START conv=notrunc status=none
+dd if="$WORK/data.ext4"  of="$RAW" bs=$SEC seek=$P4_START conv=notrunc status=none
 # grub-bios-setup refuses a tmpfs/overlay target (and a loop of one); an ext4 loop stage gives the same bytes.
 if ! "$GRUB_BIOS_SETUP" -d "$WORK" -b boot.img -c core.img "$RAW" 2>"$WORK/biossetup.log"; then
     EXTIMG="$WORK/grubstage.img"; EXTMNT="$WORK/grubstage"
@@ -219,6 +261,7 @@ fi
 # ------------------------------------------------------------- to qcow2 -------
 rm -f "$OUT"
 qemu-img convert -f raw -O qcow2 -c -o "compat=1.1,compression_type=$QCOW2_COMP" "$RAW" "$OUT"
+printf '%-10s %7d KiB  (%s bytes, %s-compressed qcow2)\n' qcow2 "$(( $(stat -c %s "$OUT")/1024 ))" "$(stat -c %s "$OUT")" "$QCOW2_COMP" >> "$SIZES"
 
 # ----------------------------------------------- provenance (GPL) & report ----
 {
@@ -228,6 +271,7 @@ qemu-img convert -f raw -O qcow2 -c -o "compat=1.1,compression_type=$QCOW2_COMP"
     echo "# Source of any (L)GPL binary: git.alpinelinux.org/aports + each APKBUILD upstream, or apk fetch --source."
     echo "# SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH  KERNEL_MODE=$KERNEL_MODE  erofs=$EROFS_COMP"
     echo "#"
+    echo "# /usr/bin/wall alone, from ${PV_WALL%%=*}-${PV_WALL#*=}"
     apk --root "$ROOTDIR" info -v 2>/dev/null | LC_ALL=C sort
 } > "$PKGLIST"
 rm -rf "$WORK"
