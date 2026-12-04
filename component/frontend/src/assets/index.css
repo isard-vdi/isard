@@ -241,6 +241,35 @@
     --labs-100: hsl(265, 100%, 90%, 1);
     --labs-200: hsl(271, 76%, 77%, 1);
     --labs-300: hsl(250, 53%, 34%, 1);
+    /* Booking item colours, never the secondary tokens, which tell the kinds of desktop apart: text 6:1 and edge 3.7:1 or more, hover text 5:1 or more */
+    --booking-1-bg: hsl(340, 80%, 90%, 1); /* rose */
+    --booking-1-hover: hsl(340, 80%, 84%, 1);
+    --booking-1-border: hsl(340, 70%, 40%, 1);
+    --booking-1-text: hsl(340, 75%, 22%, 1);
+    --booking-2-bg: hsl(45, 95%, 84%, 1); /* amber */
+    --booking-2-hover: hsl(45, 95%, 76%, 1);
+    --booking-2-border: hsl(34, 92%, 31%, 1);
+    --booking-2-text: hsl(32, 90%, 17%, 1);
+    --booking-3-bg: hsl(204, 90%, 88%, 1); /* sky */
+    --booking-3-hover: hsl(204, 90%, 80%, 1);
+    --booking-3-border: hsl(204, 85%, 36%, 1);
+    --booking-3-text: hsl(206, 85%, 16%, 1);
+    --booking-4-bg: var(--brand-200); /* brand */
+    --booking-4-hover: var(--brand-300);
+    --booking-4-border: var(--brand-600);
+    --booking-4-text: var(--brand-900);
+    --booking-5-bg: var(--labs-100); /* violet */
+    --booking-5-hover: var(--labs-200);
+    --booking-5-border: var(--labs-300);
+    --booking-5-text: var(--labs-300);
+    --booking-6-bg: var(--badges-indigo-200); /* indigo */
+    --booking-6-hover: hsl(222, 98%, 83%, 1);
+    --booking-6-border: var(--badges-indigo-700);
+    --booking-6-text: var(--badges-violet-900);
+    --booking-7-bg: var(--gray-warm-200); /* warm gray */
+    --booking-7-hover: var(--gray-warm-300);
+    --booking-7-border: var(--gray-warm-600);
+    --booking-7-text: var(--gray-warm-600);
 
     /* Fonts */
     --font-weight-regular: 400;

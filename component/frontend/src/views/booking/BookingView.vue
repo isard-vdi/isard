@@ -32,6 +32,7 @@ import {
 import { describeApiError } from '@/lib/api-errors'
 import type { BookingItemType, BookingReturnType } from '@/lib/booking/constants'
 import { formatAsDate, formatAsTime } from '@/lib/booking/date-utils'
+import { bookingItemColor } from '@/lib/booking/item-color'
 import { bookingLoadError } from '@/lib/booking/load-error'
 import { toLocalDate, type BookingEventDraft } from '@/lib/booking/schema'
 import { useItemBookings } from '@/composables/useBookingCalendar'
@@ -292,7 +293,15 @@ const submitBooking = (value: BookingEventDraft) => {
 
 <template>
   <PageContainer>
-    <h2 v-if="itemName" class="text-lg font-semibold text-gray-warm-900">{{ itemName }}</h2>
+    <h2 v-if="itemName" class="flex items-center gap-2 text-lg font-semibold text-gray-warm-900">
+      <span
+        aria-hidden="true"
+        data-slot="booking-item-swatch"
+        class="inline-block size-3 rounded-full"
+        :class="bookingItemColor(itemId).swatch"
+      />
+      {{ itemName }}
+    </h2>
     <EmptyState
       v-if="noGpuProfile"
       data-slot="booking-no-gpu-profile"
