@@ -3041,6 +3041,14 @@
             "start-adjusted": "L'inici s'ha mogut a les {time} perquè la reserva requereix {minutes} minuts d'antel·lació.",
             "overlap": "Ja hi ha una reserva en aquest horari."
           },
+          "details": {
+            "modal-title": "Reserva",
+            "description": "Consulta aquesta reserva."
+          },
+          "delete": {
+            "button": "Esborra",
+            "success": "S'ha esborrat la reserva"
+          },
           "cancel": "Cancel·la"
         }
       },

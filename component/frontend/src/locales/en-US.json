@@ -3108,6 +3108,14 @@
             "start-adjusted": "The start was moved to {time} because the booking requires {minutes} minutes' notice.",
             "overlap": "There is already a booking at this time."
           },
+          "details": {
+            "modal-title": "Booking",
+            "description": "Review this booking."
+          },
+          "delete": {
+            "button": "Delete",
+            "success": "Booking deleted"
+          },
           "cancel": "Cancel"
         }
       },

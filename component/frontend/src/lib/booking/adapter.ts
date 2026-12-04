@@ -19,6 +19,7 @@ interface ApiBookingShape {
   start: string
   end: string
   event_type?: string
+  user_id?: string
 }
 
 const t = i18n.global.t
@@ -70,6 +71,7 @@ export type BookingSchedulerEvent = SchedulerEvent & {
   overridable?: boolean
   itemId?: string
   itemType?: string
+  userId?: string
 }
 
 export function toSchedulerEvent(input: ApiBookingInput): BookingSchedulerEvent | null {
@@ -110,7 +112,8 @@ export function toSchedulerEvent(input: ApiBookingInput): BookingSchedulerEvent 
     title: item.title ?? '',
     variant: 'default',
     background: false,
-    layer: 'bookings'
+    layer: 'bookings',
+    userId: item.user_id
   }
 }
 

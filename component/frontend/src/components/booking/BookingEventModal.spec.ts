@@ -203,4 +203,87 @@ describe('BookingEventModal', () => {
 
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
+
+  describe('details mode', () => {
+    const booking = { ...draft, title: 'Render' }
+    const button = (text: string) =>
+      present(
+        Array.from(dialog().querySelectorAll('button')).find(
+          (candidate) => candidate.textContent?.trim() === text
+        ),
+        `button ${text}`
+      )
+
+    it('shows the same fields as the create modal, read only', async () => {
+      await mountModal({ mode: 'details', draft: booking })
+
+      expect(inputLabelled('Title').value).toBe('Render')
+      expect(inputLabelled('Start date').value).toBe('2099-01-01')
+      expect(inputLabelled('Start time').value).toBe('10:00')
+      expect(inputLabelled('End date').value).toBe('2099-01-01')
+      expect(inputLabelled('End time').value).toBe('11:00')
+      for (const label of ['Title', 'Start date', 'Start time', 'End date', 'End time']) {
+        expect(inputLabelled(label).readOnly).toBe(true)
+      }
+    })
+
+    it('is named Booking and offers cancel and delete instead of add', async () => {
+      await mountModal({ mode: 'details', draft: booking })
+
+      const titleId = dialog().getAttribute('aria-labelledby')
+      expect(document.getElementById(present(titleId, 'title id'))?.textContent?.trim()).toBe(
+        'Booking'
+      )
+      const labels = Array.from(dialog().querySelectorAll('button')).map((b) =>
+        b.textContent?.trim()
+      )
+      expect(labels).toContain('Cancel')
+      expect(labels).toContain('Delete')
+      expect(labels).not.toContain('Add booking')
+    })
+
+    it('emits delete from the delete button', async () => {
+      const wrapper = await mountModal({ mode: 'details', draft: booking })
+
+      button('Delete').click()
+      await flushPromises()
+
+      expect(wrapper.emitted('delete')).toHaveLength(1)
+      expect(wrapper.emitted('submit')).toBeUndefined()
+    })
+
+    it('emits close from cancel without deleting', async () => {
+      const wrapper = await mountModal({ mode: 'details', draft: booking })
+
+      button('Cancel').click()
+      await flushPromises()
+
+      expect(wrapper.emitted('close')).toHaveLength(1)
+      expect(wrapper.emitted('delete')).toBeUndefined()
+    })
+
+    it('disables delete while deleting', async () => {
+      await mountModal({ mode: 'details', draft: booking, deleting: true })
+
+      expect(button('Delete').disabled).toBe(true)
+    })
+
+    it('shows no validation error for a booking already in the past', async () => {
+      await mountModal({
+        mode: 'details',
+        draft: { ...booking, startDate: '2000-01-01', endDate: '2000-01-01' }
+      })
+
+      inputLabelled('Start date').dispatchEvent(new Event('blur'))
+      await flushPromises()
+
+      expect(dialog().querySelector('[aria-invalid="true"]')).toBeNull()
+    })
+
+    it('announces the API error', async () => {
+      await mountModal({ mode: 'details', draft: booking, apiError: 'Not allowed' })
+
+      expect(dialog().querySelector('[role="alert"]')?.textContent?.trim()).toBe('Not allowed')
+    })
+  })
 })

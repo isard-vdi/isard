@@ -12,6 +12,7 @@ import {
   computeRange,
   toDate,
   type SchedulerCreatePayload,
+  type SchedulerEvent,
   type SchedulerView
 } from '@/components/scheduler'
 import { Button } from '@/components/ui/button'
@@ -36,8 +37,10 @@ import { toLocalDate, type BookingEventDraft } from '@/lib/booking/schema'
 import { useItemBookings } from '@/composables/useBookingCalendar'
 import { useBookingMutations } from '@/composables/useBookingMutations'
 import { useBookingPriority } from '@/composables/useBookingPriority'
+import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
+const authStore = useAuthStore()
 const i18n = useI18n()
 const { t } = i18n
 
@@ -131,7 +134,7 @@ const LEAD_MINUTES = 5
 const SNAP_MINUTES = 15
 const DEFAULT_MINUTES = 60
 
-const { createEvent } = useBookingMutations()
+const { createEvent, deleteEvent } = useBookingMutations()
 
 const modalOpen = ref(false)
 const apiError = ref('')
@@ -206,6 +209,60 @@ const onDragCreate = ({ start, end }: SchedulerCreatePayload) => {
 const closeModal = () => {
   modalOpen.value = false
   apiError.value = ''
+}
+
+const selected = ref<{ id: string; draft: BookingEventDraft } | null>(null)
+const detailError = ref('')
+
+// Whoever sees a deployment's bookings owns or co-owns it, and may delete any of them.
+const canDelete = (booking: BookingSchedulerEvent) => {
+  const role = authStore.user?.role_id
+  return (
+    itemType.value === 'deployment' ||
+    role === 'admin' ||
+    role === 'manager' ||
+    booking.userId === authStore.user?.user_id
+  )
+}
+
+const onEventClick = ({ event }: { event: SchedulerEvent }) => {
+  const booking = visibleEvents.value.find((candidate) => candidate.id === event.id)
+  if (!booking || booking.layer !== 'bookings' || !canDelete(booking)) return
+  detailError.value = ''
+  const start = toDate(booking.start)
+  const end = toDate(booking.end)
+  selected.value = {
+    id: booking.id,
+    draft: {
+      title: booking.title,
+      startDate: formatAsDate(start),
+      startTime: formatAsTime(start),
+      endDate: formatAsDate(end),
+      endTime: formatAsTime(end)
+    }
+  }
+}
+
+const closeDetail = () => {
+  selected.value = null
+  detailError.value = ''
+}
+
+const confirmDelete = () => {
+  if (!selected.value) return
+  detailError.value = ''
+  deleteEvent.mutate(
+    { path: { booking_id: selected.value.id } },
+    {
+      onSuccess: () => {
+        closeDetail()
+        toast.success(t('components.bookings.item.modal.delete.success'))
+      },
+      onError: (error: unknown) => {
+        detailError.value = describeApiError(error, i18n, 'booking')
+      }
+    }
+  )
 }
 
 const submitBooking = (value: BookingEventDraft) => {
@@ -288,6 +345,7 @@ const submitBooking = (value: BookingEventDraft) => {
           v-model:anchor="anchor"
           :events="visibleEvents"
           @drag-create="onDragCreate"
+          @event-click="onEventClick"
         >
           <template #toolbar>
             <div class="flex flex-wrap items-center gap-2">
@@ -329,6 +387,15 @@ const submitBooking = (value: BookingEventDraft) => {
       :overridable-windows="overridable"
       @close="closeModal"
       @submit="submitBooking"
+    />
+    <BookingEventModal
+      :open="selected !== null"
+      mode="details"
+      :draft="selected?.draft ?? draft"
+      :deleting="deleteEvent.isPending.value"
+      :api-error="detailError"
+      @close="closeDetail"
+      @delete="confirmDelete"
     />
   </PageContainer>
 </template>

@@ -16,7 +16,7 @@ describe('toSchedulerEvents (API -> SchedulerEvent)', () => {
       end: '2025-06-15T11:00:00+0000',
       event_type: 'event',
       title: 'mine',
-      editable: true,
+      user_id: 'u1',
       units: 1
     },
     {
@@ -43,6 +43,12 @@ describe('toSchedulerEvents (API -> SchedulerEvent)', () => {
     const [bk] = toSchedulerEvents(items)
     expect(bk).toMatchObject({ id: 'bk1', title: 'mine', variant: 'default' })
     expect(bk.start).toBeInstanceOf(Date)
+  })
+
+  it("keeps the booking's owner and never gives one to a window", () => {
+    const [bk, avail] = toSchedulerEvents(items)
+    expect(bk.userId).toBe('u1')
+    expect(avail.userId).toBeUndefined()
   })
 
   it('gives availability and overridable windows distinct variants', () => {
