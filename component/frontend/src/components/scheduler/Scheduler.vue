@@ -224,6 +224,7 @@ provideSchedulerContext({
   cellId,
   ariaLabel
 })
+import { TooltipProvider } from '@/components/ui/tooltip'
 </script>
 
 <template>
@@ -233,7 +234,9 @@ provideSchedulerContext({
     role="region"
     :aria-label="ariaLabel"
   >
-    <slot />
+    <TooltipProvider>
+      <slot />
+    </TooltipProvider>
     <template v-if="!hasEvents && slots.empty">
       <slot name="empty" />
     </template>

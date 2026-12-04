@@ -17,6 +17,7 @@ interface Props {
   open: boolean
   draft: BookingEventDraft
   mode?: 'create' | 'details'
+  deletable?: boolean
   deleting?: boolean
   submitting?: boolean
   apiError?: string
@@ -28,6 +29,7 @@ const {
   open,
   draft,
   mode = 'create',
+  deletable = true,
   deleting = false,
   submitting = false,
   apiError = '',
@@ -143,6 +145,7 @@ const fields: { name: FieldName; type: 'text' | 'date' | 'time'; required: boole
     "
     @close="emit('close')"
   >
+    <slot name="details" />
     <form
       :id="formId"
       ref="formElement"
@@ -249,7 +252,7 @@ const fields: { name: FieldName; type: 'text' | 'date' | 'time'; required: boole
           {{ t('components.bookings.item.modal.cancel') }}
         </Button>
         <Button
-          v-if="readonly"
+          v-if="readonly && deletable"
           hierarchy="destructive"
           :disabled="deleting"
           :aria-busy="deleting"
@@ -258,7 +261,7 @@ const fields: { name: FieldName; type: 'text' | 'date' | 'time'; required: boole
           {{ t('components.bookings.item.modal.delete.button') }}
         </Button>
         <Button
-          v-else
+          v-else-if="!readonly"
           hierarchy="primary"
           type="submit"
           :form="formId"
