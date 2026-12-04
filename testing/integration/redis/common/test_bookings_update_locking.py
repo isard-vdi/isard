@@ -74,6 +74,34 @@ def update_stub(monkeypatch):
         "_assert_no_item_overlap",
         classmethod(lambda cls, *a, **kw: None),
     )
+    # update() rebuilds the plans and reschedules jobs for the new window: stub the
+    # planner read and the scheduler calls, which otherwise reach db/scheduler.
+    monkeypatch.setattr(
+        mod.ReservablesPlannerProccess,
+        "new_booking_plans",
+        staticmethod(
+            lambda payload, booking, skip_booking_id=None: {
+                "NVIDIA-A40-1Q": [
+                    {
+                        "id": "plan-1",
+                        "item_id": "card-1",
+                        "subitem_id": "NVIDIA-A40-1Q",
+                        "units_booked": 1,
+                    }
+                ]
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        mod.SchedulerHelper,
+        "remove_scheduler_startswith_id",
+        staticmethod(lambda *a, **kw: None),
+    )
+    monkeypatch.setattr(
+        mod.SchedulerHelper,
+        "bookings_schedule",
+        staticmethod(lambda *a, **kw: None),
+    )
     return {"mod": mod, "mock_table": mock_table}
 
 

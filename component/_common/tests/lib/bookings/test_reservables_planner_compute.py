@@ -608,6 +608,22 @@ class TestBookingWindowBounds:
         assert parsed is not None
         assert parsed.year == 2026 and parsed.hour == 3 and parsed.minute == 4
 
+    def test_parse_bound_accepts_already_parsed_datetime(self, compute_stub):
+        """B2: the move/resize path (``BookingsProcessed.update`` ->
+        ``existing_booking_update_fits`` -> ``booking_provisioning``) forwards
+        the window bounds as already-parsed datetimes, not wire strings. The
+        parser must accept a datetime and normalise it to UTC; running
+        ``strptime`` on it raised ``TypeError: strptime() argument 1 must be
+        str, not datetime.datetime`` and PUT /item/booking/event/{id}/edit
+        answered 500.
+        """
+        from datetime import datetime, timedelta, timezone
+
+        aware = datetime(2026, 1, 2, 5, 4, tzinfo=timezone(timedelta(hours=2)))
+        parsed = compute_stub["Cls"]._parse_booking_window_bound(aware)
+        assert parsed.hour == 3 and parsed.minute == 4  # normalised to UTC
+        assert parsed.utcoffset() == timedelta(0)
+
     # --- overridable ------------------------------------------------------
 
     def test_overridable_none_dates_does_not_raise(self, bookings_stub):

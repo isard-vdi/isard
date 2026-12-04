@@ -11,6 +11,7 @@ from rethinkdb import r
 
 from .client import IsardClient
 
+DISKLESS_TEMPLATE_ID = "template-s9-seed"
 PASSWORD = "IsardTest1!"
 
 
@@ -28,6 +29,41 @@ def login(username: str, category: str = "default") -> IsardClient:
     client = IsardClient()
     client.login(username, PASSWORD, category_id=category)
     return client
+
+
+def allowed_template(client: IsardClient) -> str:
+    templates = client.get("/api/v4/items/templates/allowed/all")
+    usable = [t for t in templates if t["id"] != DISKLESS_TEMPLATE_ID]
+    assert usable, "no usable template for this account — is the stack seeded?"
+    return usable[0]["id"]
+
+
+def make_desktop(client: IsardClient, name: str, vgpu: str) -> str:
+    desktop = client.post(
+        "/api/v4/item/desktop",
+        json_body={
+            "template_id": allowed_template(client),
+            "name": name,
+            "description": "",
+            "persistent": True,
+            "reservables": {"vgpus": [vgpu]},
+        },
+        expected=(200, 201),
+    )
+    client.poll_desktop_status(desktop["id"], want={"Stopped", "Failed"}, max_wait=120)
+    return desktop["id"]
+
+
+def book(client: IsardClient, item_id: str, item_type: str, start, end, **extra):
+    body = {
+        "item_id": item_id,
+        "item_type": item_type,
+        "start": iso(start),
+        "end": iso(end),
+        "title": "integration",
+    }
+    body.update(extra)
+    return client.raw("POST", "/api/v4/item/booking/event", json=body)
 
 
 def db_connect():
