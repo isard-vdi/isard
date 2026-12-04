@@ -379,7 +379,7 @@ class BookingsProcessed(RethinkSharedConnection):
                     pytz.UTC
                 )
                 end_dt = datetime.strptime(end, "%Y-%m-%dT%H:%M%z").astimezone(pytz.UTC)
-            except (ValueError, TypeError):
+            except ValueError, TypeError:
                 raise Error(
                     "bad_request",
                     "Invalid booking start/end date format.",
@@ -732,7 +732,17 @@ class BookingsProcessed(RethinkSharedConnection):
             )
 
         with cls._rdb_context():
-            deployment_desktops_tags = list(
+            deployment_ids = {
+                deployment_id
+                for index in ("user", "co_owners")
+                for deployment_id in r.table("deployments")
+                .get_all(user_id, index=index)["id"]
+                .run(cls._rdb_connection)
+            }
+        # Deployments the user is a member of: one of their desktops carries the
+        # deployment id as its tag.
+        with cls._rdb_context():
+            deployment_ids.update(
                 r.table("domains")
                 .get_all(["desktop", user_id], index="kind_user")
                 .filter(lambda desktop: r.not_(desktop["tag"] == False))["tag"]
@@ -742,7 +752,7 @@ class BookingsProcessed(RethinkSharedConnection):
             bookings.extend(
                 r.table("bookings")
                 .get_all(
-                    ["deployment", r.args(deployment_desktops_tags)],
+                    *[["deployment", id] for id in deployment_ids],
                     index="item_type-id",
                 )
                 .filter(
@@ -759,8 +769,7 @@ class BookingsProcessed(RethinkSharedConnection):
                 )
                 .run(cls._rdb_connection)
             )
-        # Deployment bookings this user created, even with no desktop in the
-        # deployment (an owner with create_owner_desktop=false).
+        # Bookings the user created, in case they no longer own the deployment.
         with cls._rdb_context():
             bookings.extend(
                 r.table("bookings")
@@ -779,7 +788,7 @@ class BookingsProcessed(RethinkSharedConnection):
                 )
                 .run(cls._rdb_connection)
             )
-        # A user who both owns and is a member of a deployment matches twice.
+        # A booking the user created in a deployment they own matches twice.
         bookings = list({booking["id"]: booking for booking in bookings}.values())
         return [
             {
