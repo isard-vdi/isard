@@ -1,0 +1,43 @@
+import { expect, type Locator, type Page } from '@playwright/test'
+import { anchor } from '../../fixtures/time'
+
+export const USE = { timezoneId: 'UTC', locale: 'en-US' } as const
+
+/** Pins the browser clock to the anchor, then opens a booking page. */
+export async function openBooking(
+  page: Page,
+  type: 'desktop' | 'deployment',
+  id: string,
+  base = anchor()
+): Promise<void> {
+  await page.clock.install({ time: base })
+  await page.goto(`/frontend/bookings/${type}/${id}`)
+  // The page is settled once it shows a calendar, or says why it cannot.
+  await expect(
+    page
+      .locator('[data-slot="scheduler-heading"]')
+      .or(page.locator('[data-slot="booking-no-gpu-profile"]'))
+      .or(page.locator('[data-slot="booking-load-error"]'))
+      .or(page.getByRole('heading', { name: 'Access Denied' }))
+  ).toBeVisible({ timeout: 20_000 })
+}
+
+/** Background cards (availability windows) of one kind, whose time range reads `text`. */
+export const windowCards = (page: Page, title: string, text?: string): Locator => {
+  // A card's title and range are separate elements with no space between their texts.
+  const cards = backgroundCards(page).filter({ hasText: title })
+  return text === undefined ? cards : cards.filter({ hasText: text })
+}
+
+export const bookingCards = (page: Page): Locator =>
+  page.locator('[data-slot="scheduler-event"]:not([data-background])')
+export const backgroundCards = (page: Page): Locator =>
+  page.locator('[data-slot="scheduler-event"][data-background]')
+export const noPlanCards = (page: Page): Locator =>
+  backgroundCards(page).filter({ hasText: 'No plan' })
+export const fullCards = (page: Page): Locator =>
+  backgroundCards(page).filter({ hasText: 'Fully booked' })
+
+/** A card is read as its parts joined by spaces: `Title 09:00 AM – 11:00 AM`. */
+export const cardText = async (card: Locator): Promise<string> =>
+  (await card.locator(':scope > *').allTextContents()).map((part) => part.trim()).join(' ')
