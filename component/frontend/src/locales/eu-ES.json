@@ -3180,6 +3180,7 @@
     "planning": {
       "modal": {
         "create-title": "Plan berria",
+        "edit-title": "Plana",
         "create-description": "Egin GPU txartel bat profil baterako erabilgarri denbora-tarte batean.",
         "card": "GPU txartela",
         "select-card": "Aukeratu GPU txartel bat",
@@ -3190,8 +3191,11 @@
         "end-date": "Amaiera-data",
         "end-time": "Amaitzeko ordua",
         "moved-to-now": "Aukeratutako ordua igaro da dagoeneko; beraz, plana hurrengo ordu erabilgarrian hasiko da. Egiaztatu datak sortu aurretik.",
+        "bookings": "Plan honetako erreserbak: {count}",
         "cancel": "Utzi",
-        "create": "Sortu plana"
+        "create": "Sortu plana",
+        "delete": "Ezabatu",
+        "back": "Atzera"
       },
       "new": "Plan berria",
       "units": "{n} unitate | {n} unitate",
@@ -3209,8 +3213,26 @@
         "too-short": "Plan batek gutxienez 5 minutu iraun behar du.",
         "overlap": "Beste plan batek erabiltzen du dagoeneko GPU txartel hau une horretan."
       },
+      "confirm": {
+        "delete-title": "Plan hau ezabatu nahi duzu?",
+        "delete-count": "Bere erreserba bertan behera utziko da. | Bere {n} erreserbak bertan behera utziko dira.",
+        "delete-none": "Ez du erreserbarik.",
+        "delete-unknown": "Bere erreserba guztiak bertan behera utziko dira.",
+        "delete": "Ezabatu plana"
+      },
       "toasts": {
-        "created": "Plana sortu da"
+        "created": "Plana sortu da",
+        "deleted": "Plana ezabatu da"
+      },
+      "bookings-table": {
+        "search": "Bilatu erreserbak",
+        "user": "Erabiltzailea",
+        "category": "Kategoria",
+        "title": "Izenburua",
+        "units": "Unitateak",
+        "start": "Hasiera",
+        "end": "Amaiera",
+        "no-results": "Ez dago bilaketarekin bat datorren erreserbarik."
       }
     },
     "notification-modal": {

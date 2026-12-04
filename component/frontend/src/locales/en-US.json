@@ -3165,6 +3165,7 @@
     "planning": {
       "modal": {
         "create-title": "New plan",
+        "edit-title": "Plan",
         "create-description": "Make a GPU card available for one profile during a time window.",
         "card": "GPU card",
         "select-card": "Select a GPU card",
@@ -3175,8 +3176,11 @@
         "end-date": "End date",
         "end-time": "End time",
         "moved-to-now": "The time you picked has already passed, so the plan now starts at the next available time. Check the dates before creating it.",
+        "bookings": "Bookings in this plan: {count}",
         "cancel": "Cancel",
-        "create": "Create plan"
+        "create": "Create plan",
+        "delete": "Delete",
+        "back": "Back"
       },
       "new": "New plan",
       "units": "{n} unit | {n} units",
@@ -3194,8 +3198,26 @@
         "too-short": "A plan must last at least 5 minutes.",
         "overlap": "Another plan already uses this GPU card at that time."
       },
+      "confirm": {
+        "delete-title": "Delete this plan?",
+        "delete-count": "Its booking will be cancelled. | Its {n} bookings will be cancelled.",
+        "delete-none": "It has no bookings.",
+        "delete-unknown": "All its bookings will be cancelled.",
+        "delete": "Delete plan"
+      },
       "toasts": {
-        "created": "Plan created"
+        "created": "Plan created",
+        "deleted": "Plan deleted"
+      },
+      "bookings-table": {
+        "search": "Search bookings",
+        "user": "User",
+        "category": "Category",
+        "title": "Title",
+        "units": "Units",
+        "start": "Start",
+        "end": "End",
+        "no-results": "No bookings match the search."
       }
     },
     "notification-modal": {

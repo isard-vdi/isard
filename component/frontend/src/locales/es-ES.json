@@ -2332,6 +2332,7 @@
     "planning": {
       "modal": {
         "create-title": "Nuevo plan",
+        "edit-title": "Plan",
         "create-description": "Haz que una tarjeta GPU esté disponible para un perfil durante un periodo.",
         "card": "Tarjeta GPU",
         "select-card": "Elige una tarjeta GPU",
@@ -2342,8 +2343,11 @@
         "end-date": "Fecha de fin",
         "end-time": "Hora de fin",
         "moved-to-now": "La hora que has elegido ya ha pasado, así que el plan empieza a la próxima hora disponible. Revisa las fechas antes de crearlo.",
+        "bookings": "Reservas de este plan: {count}",
         "cancel": "Cancelar",
-        "create": "Crear plan"
+        "create": "Crear plan",
+        "delete": "Eliminar",
+        "back": "Atrás"
       },
       "new": "Nuevo plan",
       "units": "{n} unidad | {n} unidades",
@@ -2361,8 +2365,26 @@
         "too-short": "Un plan debe durar al menos 5 minutos.",
         "overlap": "Otro plan ya usa esta tarjeta GPU en ese momento."
       },
+      "confirm": {
+        "delete-title": "¿Quieres eliminar este plan?",
+        "delete-count": "Su reserva se cancelará. | Sus {n} reservas se cancelarán.",
+        "delete-none": "No tiene ninguna reserva.",
+        "delete-unknown": "Todas sus reservas se cancelarán.",
+        "delete": "Eliminar plan"
+      },
       "toasts": {
-        "created": "Se ha creado el plan"
+        "created": "Se ha creado el plan",
+        "deleted": "Se ha eliminado el plan"
+      },
+      "bookings-table": {
+        "search": "Buscar reservas",
+        "user": "Usuario",
+        "category": "Categoría",
+        "title": "Título",
+        "units": "Unidades",
+        "start": "Inicio",
+        "end": "Fin",
+        "no-results": "Ninguna reserva coincide con la búsqueda."
       }
     },
     "notification-modal": {

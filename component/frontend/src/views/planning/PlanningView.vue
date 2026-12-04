@@ -1,20 +1,41 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useNow } from '@vueuse/core'
+import { useQueryClient } from '@tanstack/vue-query'
 
 import { EmptyState, PageContainer } from '@/components/page'
 import PlanningEventModal from '@/components/planning/PlanningEventModal.vue'
 import PlanningTimeline from '@/components/planning/PlanningTimeline.vue'
 import { addDays } from '@/components/scheduler/helpers'
-import type { TimelineCreatePayload, TimelineRange, TimelineZoom } from '@/components/timeline'
+import type {
+  TimelineCreatePayload,
+  TimelineItem,
+  TimelineRange,
+  TimelineZoom
+} from '@/components/timeline'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/toast'
+import { getPlanBookingsOptions } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
 import { describeApiError } from '@/lib/api-errors'
-import { toCardOptions, toDraft, toTimelineItems, toTimelineRows } from '@/lib/planning/adapter'
+import {
+  toCardOptions,
+  toDraft,
+  toPlanBooking,
+  toTimelineItems,
+  toTimelineRows,
+  type PlanBooking,
+  type RawPlanBooking
+} from '@/lib/planning/adapter'
 import { validatePlanChange, type PlanRuleError } from '@/lib/planning/rules'
-import { emptyPlanningDraft, toLocalDate, type PlanningDraft } from '@/lib/planning/schema'
+import {
+  emptyPlanningDraft,
+  toLocalDate,
+  type PlanningConfirmStep,
+  type PlanningDraft,
+  type PlanningModalMode
+} from '@/lib/planning/schema'
 import { useCardPlans, useReservableGpus } from '@/composables/usePlanningData'
 import { usePlanningMutations } from '@/composables/usePlanningMutations'
 import { useAuthStore } from '@/stores/auth'
@@ -26,6 +47,7 @@ const i18n = useI18n()
 const { t } = i18n
 const authStore = useAuthStore()
 const isAdmin = computed(() => authStore.user?.role_id === 'admin')
+const queryClient = useQueryClient()
 
 const zoom = ref<TimelineZoom>('day')
 const range = ref<TimelineRange | null>(null)
@@ -39,7 +61,7 @@ const {
   refetch: refetchCards
 } = useReservableGpus()
 const { plans, isError: plansError, refetch: refetchPlans } = useCardPlans(cards, range)
-const { createPlan } = usePlanningMutations()
+const { createPlan, deletePlan } = usePlanningMutations()
 
 const forbidden = computed(
   () => (cardsFailure.value as { error?: string } | null)?.error === 'forbidden'
@@ -51,16 +73,48 @@ const items = computed(() =>
 )
 const cardOptions = computed(() => toCardOptions(cards.value))
 
+const planById = (id: string) => plans.value.find((plan) => plan.id === id)
 const plansOn = (cardId: string) => plans.value.filter((plan) => plan.cardId === cardId)
 const ruleError = (code: PlanRuleError) => t(`components.planning.errors.${code}`)
 const apiError = (err: unknown) => describeApiError(err, i18n, 'planning')
 
+async function planBookings(planId: string): Promise<PlanBooking[] | null> {
+  if (!isAdmin.value) return null
+  try {
+    const bookings = await queryClient.fetchQuery({
+      ...getPlanBookingsOptions({ path: { plan_id: planId } }),
+      staleTime: 0
+    })
+    return (bookings as unknown as RawPlanBooking[]).map(toPlanBooking)
+  } catch {
+    return null
+  }
+}
+
 const modal = reactive({
   open: false,
+  mode: 'create' as PlanningModalMode,
+  planId: '',
   draft: emptyPlanningDraft(),
   movedToNow: false,
+  bookings: null as PlanBooking[] | null,
+  step: null as PlanningConfirmStep | null,
   error: ''
 })
+
+const stepAction = shallowRef<(() => void) | null>(null)
+
+function showStep(step: PlanningConfirmStep, action: () => void) {
+  modal.error = ''
+  modal.step = step
+  stepAction.value = action
+}
+
+function onBack() {
+  modal.step = null
+  modal.error = ''
+  stepAction.value = null
+}
 
 const onlyProfile = (cardId: string) => {
   const profiles = cards.value.find((card) => card.id === cardId)?.profiles_enabled ?? []
@@ -81,8 +135,12 @@ function openCreate(cardId: string, start: Date, end: Date) {
   }
   Object.assign(modal, {
     open: true,
+    mode: 'create',
+    planId: '',
     draft: toDraft(cardId, onlyProfile(cardId), start, end),
     movedToNow,
+    bookings: null,
+    step: null,
     error: ''
   })
 }
@@ -99,6 +157,23 @@ function onDragCreate({ rowId, start, end }: TimelineCreatePayload) {
 function onNewPlan() {
   const start = nextSlot()
   openCreate('', start, new Date(start.getTime() + HOUR))
+}
+
+async function onItemClick({ item }: { item: TimelineItem }) {
+  const plan = planById(item.id)
+  if (!plan) return
+  Object.assign(modal, {
+    open: true,
+    mode: 'edit',
+    planId: plan.id,
+    draft: toDraft(plan.cardId, plan.profile, plan.start, plan.end),
+    movedToNow: false,
+    bookings: null,
+    step: null,
+    error: ''
+  })
+  const bookings = await planBookings(plan.id)
+  if (modal.planId === plan.id) modal.bookings = bookings
 }
 
 function onSubmit(draft: PlanningDraft) {
@@ -129,6 +204,37 @@ function onSubmit(draft: PlanningDraft) {
         modal.error = apiError(err)
       }
     }
+  )
+}
+
+function onDelete() {
+  const plan = planById(modal.planId)
+  if (!plan) return
+  const bookings = modal.bookings
+  let text = t('components.planning.confirm.delete-unknown')
+  if (bookings?.length === 0) text = t('components.planning.confirm.delete-none')
+  else if (bookings) text = t('components.planning.confirm.delete-count', bookings.length)
+  showStep(
+    {
+      title: t('components.planning.confirm.delete-title'),
+      alert: { variant: bookings?.length === 0 ? 'warning' : 'destructive', text },
+      bookings: bookings ?? [],
+      action: t('components.planning.confirm.delete'),
+      danger: true
+    },
+    () =>
+      deletePlan.mutate(
+        { path: { plan_id: plan.id } },
+        {
+          onSuccess: () => {
+            modal.open = false
+            toast.success(t('components.planning.toasts.deleted'))
+          },
+          onError: (err) => {
+            modal.error = apiError(err)
+          }
+        }
+      )
   )
 }
 </script>
@@ -179,6 +285,7 @@ function onSubmit(draft: PlanningDraft) {
         :rows="rows"
         :items="items"
         @range-change="(value) => (range = value)"
+        @item-click="onItemClick"
         @cell-click="onCellClick"
         @drag-create="onDragCreate"
       >
@@ -191,13 +298,20 @@ function onSubmit(draft: PlanningDraft) {
     </div>
     <PlanningEventModal
       :open="modal.open"
+      :mode="modal.mode"
       :draft="modal.draft"
       :cards="cardOptions"
       :moved-to-now="modal.movedToNow"
+      :bookings-count="modal.bookings?.length ?? null"
+      :step="modal.step"
       :submitting="createPlan.isPending.value"
+      :deleting="deletePlan.isPending.value"
       :api-error="modal.error"
       @close="modal.open = false"
       @submit="onSubmit"
+      @delete="onDelete"
+      @confirm="stepAction?.()"
+      @back="onBack"
     />
   </PageContainer>
 </template>
