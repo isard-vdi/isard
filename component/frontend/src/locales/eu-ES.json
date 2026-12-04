@@ -3150,6 +3150,17 @@
       "month": "Hilabetea",
       "year": "Urtea"
     },
+    "timeline": {
+      "day": "Eguna",
+      "week-short": "A{number}",
+      "zoom-label": "Denbora-eskala",
+      "zooms": {
+        "hour": "Ordua",
+        "day": "Eguna",
+        "week": "Astea",
+        "month": "Hilabetea"
+      }
+    },
     "notification-modal": {
       "title": "Jakinarazpenak"
     },

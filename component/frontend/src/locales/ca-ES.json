@@ -3068,6 +3068,17 @@
       "month": "Mes",
       "year": "Any"
     },
+    "timeline": {
+      "day": "Dia",
+      "week-short": "S{number}",
+      "zoom-label": "Escala de temps",
+      "zooms": {
+        "hour": "Hora",
+        "day": "Dia",
+        "week": "Setmana",
+        "month": "Mes"
+      }
+    },
     "notification-modal": {
       "title": "Notificacions"
     },
