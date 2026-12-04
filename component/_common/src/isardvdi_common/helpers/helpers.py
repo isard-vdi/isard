@@ -1471,7 +1471,7 @@ class Helpers(RethinkSharedConnection):
             "Not enough access rights to access this deployment_id "
             + str(deployment_id),
             traceback.format_exc(),
-            description_code="not_enough_rights_deployment" + str(deployment_id),
+            description_code="not_enough_rights_deployment",
         )
 
     @classmethod
@@ -1532,7 +1532,7 @@ class Helpers(RethinkSharedConnection):
             "forbidden",
             "Not enough access rights to access this media_id " + str(media_id),
             traceback.format_exc(),
-            description_code="not_enough_rights_media" + str(media_id),
+            description_code="not_enough_rights_media",
         )
 
     @classmethod

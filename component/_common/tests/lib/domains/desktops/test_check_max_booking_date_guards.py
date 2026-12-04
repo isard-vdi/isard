@@ -113,3 +113,7 @@ class TestCheckMaxBookingDateGuards:
         with pytest.raises(Error) as exc:
             DP.check_max_booking_date(_payload("advanced"), "d-1")
         assert exc.value.error["description_code"] == "not_enough_time_to_start"
+
+    def test_sufficient_window_deployment_desktop_gets_a_date(self, env):
+        env["desktop"] = {"tag": "dep-1"}
+        assert isinstance(DP.check_max_booking_date(_payload("advanced"), "d-1"), str)
