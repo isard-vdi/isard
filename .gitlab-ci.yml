@@ -387,6 +387,13 @@ unit-test-frontend:
     reports:
       junit: component/frontend/report.xml
 
+gitlab-advanced-sast:
+  needs: []
+  variables:
+    SAST_EXCLUDED_PATHS: "spec, test, tests, tmp, **/gl-code-quality-report.json, **/CACHEDIR.TAG, pkg/gen, pkg/oas, component/frontend/src/gen, testing/e2e/src/gen, component/apiv4-client/src, component/authentication-client/src, component/notifier-client/src, component/scheduler-client/src"
+    ADVANCED_SAST_PARTIAL_SCAN: differential
+    GITLAB_ADV_SAST_INCR_SCAN: "true"
+
 unit-test-webapp-js:
   stage: unit-test
   image: oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a
@@ -482,6 +489,10 @@ docker-image:
       if [ -n "$BUILDKIT_CACHE_REGISTRY" ]; then
         docker tag $CI_REGISTRY_IMAGE$IMAGE_REPO_SUFFIX/$IMAGE:$CI_COMMIT_REF_SLUG $BUILDKIT_CACHE_REGISTRY/isard/isardvdi$IMAGE_REPO_SUFFIX/$IMAGE:latest
         docker push $BUILDKIT_CACHE_REGISTRY/isard/isardvdi$IMAGE_REPO_SUFFIX/$IMAGE:latest
+        if [ -n "$LOCAL_IMAGE_REGISTRIES" ]; then
+          docker tag $CI_REGISTRY_IMAGE$IMAGE_REPO_SUFFIX/$IMAGE:$CI_COMMIT_REF_SLUG $BUILDKIT_CACHE_REGISTRY/isard/isardvdi$IMAGE_REPO_SUFFIX/$IMAGE:$IMAGE_SHA_TAG_PREFIX$CI_COMMIT_SHORT_SHA
+          docker push $BUILDKIT_CACHE_REGISTRY/isard/isardvdi$IMAGE_REPO_SUFFIX/$IMAGE:$IMAGE_SHA_TAG_PREFIX$CI_COMMIT_SHORT_SHA
+        fi
       fi
 
 # `rules:` is limited to the default branch on purpose: on any other branch
@@ -589,6 +600,25 @@ check-version-stamp:
     - CODEGEN=false ./build.sh
     # Start the instance
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    # LOCAL_IMAGE_REGISTRIES (runner environment): cache registries that docker-image also pushes the sha tag to
+    - |
+      prefix="${CI_REGISTRY_IMAGE}${IMAGE_REPO_SUFFIX}/"
+      [ -z "$LOCAL_IMAGE_REGISTRIES" ] || for img in $(docker-compose -f docker-compose.e2e.yml config --images | grep "^$prefix" | sort -u); do
+        (
+          for reg in $LOCAL_IMAGE_REGISTRIES; do
+            src="$reg/isard/isardvdi$IMAGE_REPO_SUFFIX/${img#"$prefix"}"
+            docker pull -q "$src" >/dev/null 2>&1 || continue
+            # the local registry is unauthenticated: only trust a copy whose config matches the remote manifest
+            want=$(docker manifest inspect "$img" 2>/dev/null | sed -n '/"config"/,/}/s/.*"digest": *"\([^"]*\)".*/\1/p' | head -1)
+            if [ -n "$want" ] && [ "$want" = "$(docker image inspect -f '{{.Id}}' "$src")" ] && docker tag "$src" "$img"; then
+              echo "local-pull $img <- $reg"
+              exit 0
+            fi
+          done
+          echo "remote-pull $img"
+        ) &
+      done
+      wait
     - docker-compose -f docker-compose.e2e.yml pull --quiet
     - docker-compose -f docker-compose.e2e.yml up -d
   # The runner wipes /certs-root between `script` and `after_script`, so a
