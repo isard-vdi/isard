@@ -8,6 +8,10 @@
       "item": {
         "title": "Reserves",
         "subtitle": "Reserva temps en un escriptori o desplegament"
+      },
+      "summary": {
+        "title": "Resum de reserves",
+        "subtitle": "Totes les teves reserves en un sol calendari"
       }
     },
     "notification-title-template": "({n}) {title}",
@@ -3064,6 +3068,18 @@
         "past-booking": "No pots crear una reserva en el passat",
         "end-before-start": "L'hora de fi de la reserva no pot ser anterior a l'hora d'inici",
         "minimum-time": "La reserva ha de durar com a mínim 5 minuts"
+      },
+      "summary": {
+        "empty": "No tens cap reserva en aquest període.",
+        "open-desktop": "Obre les reserves de l'escriptori",
+        "open-deployment": "Obre les reserves del desplegament",
+        "filter": {
+          "label": "Mostra les reserves de",
+          "placeholder": "Cerca escriptoris i desplegaments",
+          "group-desktop": "Escriptoris",
+          "group-deployment": "Desplegaments",
+          "all-hidden": "Tots els elements estan ocults. Tria'n algun a dalt per veure'n les reserves."
+        }
       }
     },
     "calendar": {

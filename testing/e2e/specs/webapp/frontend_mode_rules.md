@@ -110,15 +110,15 @@ them:
 | Mode | New frontend (`/frontend/*`) | Old frontend (`/*`) | Switch button | Temporary desktops per template |
 | --- | --- | --- | --- | --- |
 | `deprecated` | Redirects to the old one | Reachable | Hidden | One, reused |
-| `actual` | Reachable | Redirects to the new one, except the bookings summary | Hidden | Several |
+| `actual` | Reachable | Redirects to the new one | Hidden | Several |
 | `all` | Reachable | Reachable | Visible | One, reused |
 | `hidden` | Reachable | Reachable | Hidden | One, reused |
 
-Under `actual` the old frontend keeps serving the route the new one does
-not have yet: `/booking/summary` (`VUE2_ONLY_ROUTES` in
-`old-frontend/src/shared/frontendModeMap.js`). The new frontend links to
-it, so it must not bounce back. The booking page of an item and the
-planning page redirect to their new versions.
+Under `actual` every route of the old frontend with a new equivalent
+redirects to it (`VUE2_TO_VUE3` in
+`old-frontend/src/shared/frontendModeMap.js`), the bookings summary, the
+booking page of an item and the planning page included.
+`VUE2_ONLY_ROUTES` is empty.
 
 ## Common roles and prerequisites
 
@@ -882,7 +882,7 @@ Common mechanics of every scenario:
 3. Opening `/profile` ends on `/frontend/profile`; still no switch button
    and no stored preference.
 
-#### Scenario C10 — *an `actual` user reaches their bookings in the old frontend* (CE-03)
+#### Scenario C10 — *an `actual` user reaches their bookings in the new frontend* (CE-03)
 
 ##### Given
 
@@ -893,22 +893,22 @@ Common mechanics of every scenario:
 
 1. The user logs in (lands on `/frontend/desktops`) and opens the
    **Bookings** entry of the new frontend sidebar.
-2. Later they open `/booking/summary` directly by URL.
+2. Later they open the old `/booking/summary` directly by URL.
 3. Then they open `/desktops`.
 
 ##### Then
 
-1. After step 1 the browser ends on `/booking/summary` (old frontend) and
-   stays there; the calendar renders and the user's bookings request
-   (`GET /api/v4/items/bookings`) answers `200`. No switch button.
-2. After step 2 the page also stays on `/booking/summary`.
-3. After step 3 the browser ends on `/frontend/desktops`: only the
-   bookings summary is exempt from the redirect.
+1. After step 1 the browser ends on `/frontend/bookings/summary` and
+   stays there; the calendar renders and the user's
+   bookings request (`GET /api/v4/items/bookings`) answers `200`. No
+   switch button.
+2. After step 2 the browser ends on `/frontend/bookings/summary`.
+3. After step 3 the browser ends on `/frontend/desktops`.
 
 > The scenario checks that the user's bookings are requested and the
 > page renders them; it does not seed a booking (that needs a GPU plan
 > for the category). The listing itself is covered by
-> `tests/vue2/bookings.spec.js`.
+> `component/frontend/e2e/tests/booking-summary/summary.spec.ts`.
 
 #### Scenario C11 — *an `actual` manager opening the old planning lands on the new one*
 
@@ -1140,8 +1140,8 @@ remaining modes.
   login of the target users.
 - `GET    /api/v4/items/desktops` — the caller's desktops; filtered by
   `type = nonpersistent` and `template`.
-- `GET    /api/v4/items/bookings` — the bookings the old frontend's
-  summary page lists.
+- `GET    /api/v4/items/bookings` — the bookings the bookings summary
+  page lists.
 
 ## Relevant database state
 
@@ -1164,7 +1164,7 @@ remaining modes.
    poll up to 65 s. The e2e stack sets the variable to 1 so the spec
    does not spend a minute per rule change; production keeps 60.
 3. **Bookings of the user (CE-03)**: C10 checks that the bookings page
-   of the old frontend is reached, stays, renders and requests the
+   of the new frontend is reached, stays, renders and requests the
    user's bookings (`200`). It does not seed a booking, which needs a
    bookable GPU planned for the `fmre2e` category.
 4. **Role-only and admin-role rules**: a rule with `roles: [...]`

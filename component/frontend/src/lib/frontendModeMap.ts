@@ -33,7 +33,8 @@ export const VUE3_TO_VUE2: Record<string, string> = {
   'recycle-bin-entry': '/recyclebin/:recycleBinId',
   profile: '/profile',
   booking: '/booking/:type/:id',
-  planning: '/planning'
+  planning: '/planning',
+  'bookings-summary': '/booking/summary'
 }
 
 export function hasVue2Equivalent(name: string | undefined): boolean {

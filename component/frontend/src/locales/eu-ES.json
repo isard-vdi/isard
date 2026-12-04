@@ -8,6 +8,10 @@
       "item": {
         "title": "Erreserbak",
         "subtitle": "Erreserbatu denbora mahaigain edo hedaketa batean"
+      },
+      "summary": {
+        "title": "Erreserben laburpena",
+        "subtitle": "Zure erreserba guztiak egutegi bakarrean"
       }
     },
     "login": {
@@ -3146,6 +3150,18 @@
         "past-booking": "Ezin da erreserbarik sortu iraganean",
         "end-before-start": "Erreserbaren amaiera-ordua ezin da izan hasiera-ordua baino lehenagokoa",
         "minimum-time": "Erreserbak 5 minutu iraun behar du gutxienez"
+      },
+      "summary": {
+        "empty": "Ez duzu erreserbarik aldi honetan.",
+        "open-desktop": "Ireki mahaigainaren erreserbak",
+        "open-deployment": "Ireki hedapenaren erreserbak",
+        "filter": {
+          "label": "Erakutsi hauen erreserbak",
+          "placeholder": "Bilatu mahaigainak eta hedapenak",
+          "group-desktop": "Mahaigainak",
+          "group-deployment": "Hedapenak",
+          "all-hidden": "Elementu guztiak ezkutuan daude. Aukeratu bat goian haren erreserbak ikusteko."
+        }
       }
     },
     "calendar": {
