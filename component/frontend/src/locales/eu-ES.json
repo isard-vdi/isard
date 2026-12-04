@@ -3190,10 +3190,13 @@
         "start-time": "Hasteko ordua",
         "end-date": "Amaiera-data",
         "end-time": "Amaitzeko ordua",
+        "started": "Plan hau hasi da dagoeneko; amaiera soilik alda daiteke.",
+        "finished": "Plan hau amaitu da; ezabatu baino ezin da egin.",
         "moved-to-now": "Aukeratutako ordua igaro da dagoeneko; beraz, plana hurrengo ordu erabilgarrian hasiko da. Egiaztatu datak sortu aurretik.",
         "bookings": "Plan honetako erreserbak: {count}",
         "cancel": "Utzi",
         "create": "Sortu plana",
+        "save": "Gorde",
         "delete": "Ezabatu",
         "back": "Atzera"
       },
@@ -3208,12 +3211,20 @@
         "description": "Eskatu administratzaile bati zure kategoriako GPU planak kudeatzeko baimena."
       },
       "errors": {
+        "finished": "Amaitutako plan bat ezin da aldatu.",
+        "started": "Plan hau hasi da dagoeneko; amaiera soilik alda daiteke.",
         "past-start": "Plan bat ezin da iraganean hasi.",
         "end-before-start": "Amaierak hasieraren ondoren izan behar du.",
         "too-short": "Plan batek gutxienez 5 minutu iraun behar du.",
         "overlap": "Beste plan batek erabiltzen du dagoeneko GPU txartel hau une horretan."
       },
       "confirm": {
+        "change-title": "Plan hau aldatu nahi duzu?",
+        "change-dates": "Plana {start}(e)tik {end}(e)ra arte izango da.",
+        "change-count": "Erreserba {n} data berrietatik kanpo geratzen da eta bertan behera utziko da. | {n} erreserba data berrietatik kanpo geratzen dira eta bertan behera utziko dira.",
+        "change-unknown": "Data berrietatik kanpo geratzen diren erreserbak bertan behera utziko dira.",
+        "change-none": "Ez du erreserbarik ukitzen.",
+        "change": "Aldatu plana",
         "delete-title": "Plan hau ezabatu nahi duzu?",
         "delete-count": "Bere erreserba bertan behera utziko da. | Bere {n} erreserbak bertan behera utziko dira.",
         "delete-none": "Ez du erreserbarik.",
@@ -3222,6 +3233,8 @@
       },
       "toasts": {
         "created": "Plana sortu da",
+        "updated": "Plana eguneratu da",
+        "updated-cancelled": "Plana eguneratu da. Erreserba {n} bertan behera utzi da. | Plana eguneratu da. {n} erreserba bertan behera utzi dira.",
         "deleted": "Plana ezabatu da"
       },
       "bookings-table": {

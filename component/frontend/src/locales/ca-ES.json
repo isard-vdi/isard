@@ -3108,10 +3108,13 @@
         "start-time": "Hora d'inici",
         "end-date": "Data de fi",
         "end-time": "Hora de fi",
+        "started": "Aquest pla ja ha començat, així que només se'n pot canviar el final.",
+        "finished": "Aquest pla ja ha acabat, així que només es pot eliminar.",
         "moved-to-now": "L'hora que has triat ja ha passat, així que el pla comença a la pròxima hora disponible. Revisa les dates abans de crear-lo.",
         "bookings": "Reserves d'aquest pla: {count}",
         "cancel": "Cancel·la",
         "create": "Crea el pla",
+        "save": "Desa",
         "delete": "Elimina",
         "back": "Enrere"
       },
@@ -3126,12 +3129,20 @@
         "description": "Demana a un administrador permís per gestionar els plans de GPU de la teva categoria."
       },
       "errors": {
+        "finished": "Un pla acabat no es pot canviar.",
+        "started": "Aquest pla ja ha començat, així que només se'n pot canviar el final.",
         "past-start": "Un pla no pot començar en el passat.",
         "end-before-start": "El final ha de ser posterior a l'inici.",
         "too-short": "Un pla ha de durar com a mínim 5 minuts.",
         "overlap": "Un altre pla ja fa servir aquesta targeta GPU en aquest moment."
       },
       "confirm": {
+        "change-title": "Vols canviar aquest pla?",
+        "change-dates": "El pla anirà del {start} al {end}.",
+        "change-count": "{n} reserva queda fora de les dates noves i es cancel·larà. | {n} reserves queden fora de les dates noves i es cancel·laran.",
+        "change-unknown": "Les reserves que quedin fora de les dates noves es cancel·laran.",
+        "change-none": "No afecta cap reserva.",
+        "change": "Canvia el pla",
         "delete-title": "Vols eliminar aquest pla?",
         "delete-count": "La seva reserva es cancel·larà. | Les seves {n} reserves es cancel·laran.",
         "delete-none": "No té cap reserva.",
@@ -3140,6 +3151,8 @@
       },
       "toasts": {
         "created": "S'ha creat el pla",
+        "updated": "S'ha actualitzat el pla",
+        "updated-cancelled": "S'ha actualitzat el pla. S'ha cancel·lat {n} reserva. | S'ha actualitzat el pla. S'han cancel·lat {n} reserves.",
         "deleted": "S'ha eliminat el pla"
       },
       "bookings-table": {

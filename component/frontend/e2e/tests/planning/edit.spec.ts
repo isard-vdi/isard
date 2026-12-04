@@ -1,6 +1,7 @@
 // spec: specs/planning.md
 // seed: tests/seed.spec.ts
 
+import type { Page } from '@playwright/test'
 import { test, expect } from '../../fixtures'
 import { getAllBookings } from '../../../src/gen/oas/apiv4/sdk.gen'
 import type { ApiSession } from '../../fixtures/api'
@@ -17,9 +18,9 @@ import {
   centerNow,
   centerOf,
   confirmDate,
-  confirmation,
   dateField,
   drag,
+  expectDates,
   later,
   openPlanning,
   planChanges,
@@ -33,6 +34,8 @@ import {
 
 test.use(USE)
 
+const changeStep = (page: Page) => page.getByRole('dialog', { name: 'Change this plan?' })
+
 const bookingIds = async (admin: ApiSession): Promise<string[]> =>
   ((await getAllBookings({ client: admin.sdk })).data as { id: string }[]).map(({ id }) => id)
 
@@ -40,8 +43,6 @@ const isUpdate = (url: string, planId: string) =>
   new URL(url).pathname.startsWith(`/api/v4/item/reservables-planner/${planId}/`)
 
 test.describe('Planning: changing', () => {
-  test.fail(true, 'The planning page has no plan changes yet')
-
   test('22. Changing the dates in the modal asks first, then moves the plan', async ({
     page,
     world,
@@ -62,11 +63,12 @@ test.describe('Planning: changing', () => {
     await setEnd(dialog, end)
     await dialog.getByRole('button', { name: 'Save' }).click()
 
-    const ask = confirmation(page, 'Change this plan?')
+    const ask = page.getByRole('dialog', { name: 'Change this plan?' })
     await expect(ask).toContainText(
       `The plan will run from ${confirmDate(start)} to ${confirmDate(end)}.`
     )
-    await expect(ask).toContainText('No bookings are affected.')
+    await expect(ask.getByRole('alert')).toHaveText('No bookings are affected.')
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
     const update = page.waitForRequest(
       (request) => request.method() === 'PUT' && isUpdate(request.url(), planId)
     )
@@ -79,7 +81,7 @@ test.describe('Planning: changing', () => {
     await expect.poll(() => storedPlans(world, a)).toEqual([stored(start, end)])
   })
 
-  test('23. Dragging a bar asks first: Cancel puts it back, Change plan moves it', async ({
+  test('23. Dragging a bar opens the change step: closing it puts the plan back', async ({
     page,
     world,
     sessionAs,
@@ -97,19 +99,26 @@ test.describe('Planning: changing', () => {
     await showRow(page, a.name)
     await centerNow(page)
     const row = cardRow(page, a.name)
-    const ask = confirmation(page, 'Change this plan?')
+    const ask = changeStep(page)
+    const moved = [later(now, 4 * HOUR), later(now, 6 * HOUR)] as const
 
     const sent = planChanges(page)
     const from = await centerOf(bar(row, a.vgpuId, start, end, now))
     await drag(page, from, { x: from.x + 88, y: from.y })
-    await ask.getByRole('button', { name: 'Cancel' }).click()
-    await expect(ask).toBeHidden()
+    await expect(ask).toContainText(
+      `The plan will run from ${confirmDate(moved[0])} to ${confirmDate(moved[1])}.`
+    )
+    await expect(ask.getByRole('alert')).toHaveText('No bookings are affected.')
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    await ask.getByRole('button', { name: 'Back' }).click()
+    await expectDates(planModal(page, 'Plan'), ...moved)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(bar(row, a.vgpuId, start, end, now)).toBeVisible()
     expect(sent).toHaveLength(0)
 
     await drag(page, from, { x: from.x + 88, y: from.y })
     await ask.getByRole('button', { name: 'Change plan' }).click()
-    const moved = [later(now, 4 * HOUR), later(now, 6 * HOUR)] as const
     await expect(bar(row, a.vgpuId, ...moved, now)).toBeVisible()
     await expect.poll(() => storedPlans(world, a)).toEqual([stored(...moved)])
   })
@@ -130,7 +139,7 @@ test.describe('Planning: changing', () => {
     await showRow(page, a.name)
     await centerNow(page)
     const row = cardRow(page, a.name)
-    const ask = confirmation(page, 'Change this plan?')
+    const ask = changeStep(page)
 
     const longer = [later(now, 3 * HOUR), later(now, 6 * HOUR)] as const
     const endEdge = await centerOf(
@@ -170,9 +179,7 @@ test.describe('Planning: changing', () => {
     const from = await centerOf(bar(row, a.vgpuId, start, end, now))
     const { height } = await box(row)
     await drag(page, from, { x: from.x + 44, y: from.y + height })
-    await confirmation(page, 'Change this plan?')
-      .getByRole('button', { name: 'Change plan' })
-      .click()
+    await changeStep(page).getByRole('button', { name: 'Change plan' }).click()
 
     const moved = [later(now, 3 * HOUR), later(now, 5 * HOUR)] as const
     await expect(bar(row, a.vgpuId, ...moved, now)).toBeVisible()
@@ -213,7 +220,7 @@ test.describe('Planning: changing', () => {
     await expect(page.getByText("A plan can't start in the past.")).toBeVisible()
     await expect(bar(row, a.vgpuId, ...p, now)).toBeVisible()
 
-    await expect(confirmation(page, 'Change this plan?')).toHaveCount(0)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
     expect(sent).toHaveLength(0)
     expect(await storedPlans(world, a)).toEqual([stored(...p), stored(...q)])
   })
@@ -251,13 +258,14 @@ test.describe('Planning: changing', () => {
     await expect(dateField(dialog, 'Start time')).toBeDisabled()
     await expect(dateField(dialog, 'End date')).toBeEnabled()
     await expect(dateField(dialog, 'End time')).toBeEnabled()
-    await expect(confirmation(page, 'Change this plan?')).toHaveCount(0)
+    await expect(changeStep(page)).toHaveCount(0)
     expect(sent).toHaveLength(0)
 
     const longer = later(now, 3 * HOUR)
     await setEnd(dialog, longer)
     await dialog.getByRole('button', { name: 'Save' }).click()
-    await confirmation(page, 'Change this plan?')
+    await page
+      .getByRole('dialog', { name: 'Change this plan?' })
       .getByRole('button', { name: 'Change plan' })
       .click()
     await expect(dialog).toBeHidden()
@@ -294,11 +302,12 @@ test.describe('Planning: changing', () => {
       await expect(select).toBeDisabled()
     }
     await expect(dialog.getByRole('button', { name: 'Save' })).toHaveCount(0)
-    await expect(confirmation(page, 'Change this plan?')).toHaveCount(0)
+    await expect(changeStep(page)).toHaveCount(0)
     expect(sent).toHaveLength(0)
 
     await dialog.getByRole('button', { name: 'Delete' }).click()
-    await confirmation(page, 'Delete this plan?')
+    await page
+      .getByRole('dialog', { name: 'Delete this plan?' })
       .getByRole('button', { name: 'Delete plan' })
       .click()
     await expect(dialog).toBeHidden()
@@ -345,8 +354,13 @@ test.describe('Planning: changing', () => {
     const dialog = planModal(page, 'Plan')
     await setEnd(dialog, at(now, 1, 12))
     await dialog.getByRole('button', { name: 'Save' }).click()
-    const ask = confirmation(page, 'Change this plan?')
-    await expect(ask).toContainText('1 booking falls outside the new dates and will be cancelled.')
+    const ask = page.getByRole('dialog', { name: 'Change this plan?' })
+    await expect(ask.getByRole('alert')).toHaveText(
+      '1 booking falls outside the new dates and will be cancelled.'
+    )
+    const table = ask.locator('[data-slot="planning-bookings-table"]')
+    await expect(table).toContainText(`e2e ${world.tag} Late`)
+    await expect(table).not.toContainText(`e2e ${world.tag} Early`)
     await ask.getByRole('button', { name: 'Change plan' }).click()
 
     await expect(page.getByText('Plan updated. 1 booking was cancelled.')).toBeVisible()

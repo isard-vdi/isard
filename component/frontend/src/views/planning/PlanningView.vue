@@ -11,6 +11,7 @@ import { addDays } from '@/components/scheduler/helpers'
 import type {
   TimelineCreatePayload,
   TimelineItem,
+  TimelineItemChange,
   TimelineRange,
   TimelineZoom
 } from '@/components/timeline'
@@ -19,12 +20,16 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/toast'
 import { getPlanBookingsOptions } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
 import { describeApiError } from '@/lib/api-errors'
+import { formatAsDate, formatAsTime } from '@/lib/booking/date-utils'
 import {
+  planState,
   toCardOptions,
   toDraft,
   toPlanBooking,
+  toServerWindow,
   toTimelineItems,
   toTimelineRows,
+  type Plan,
   type PlanBooking,
   type RawPlanBooking
 } from '@/lib/planning/adapter'
@@ -61,15 +66,24 @@ const {
   refetch: refetchCards
 } = useReservableGpus()
 const { plans, isError: plansError, refetch: refetchPlans } = useCardPlans(cards, range)
-const { createPlan, deletePlan } = usePlanningMutations()
+const { createPlan, updatePlan, deletePlan } = usePlanningMutations()
 
 const forbidden = computed(
   () => (cardsFailure.value as { error?: string } | null)?.error === 'forbidden'
 )
 
+const pending = ref<{ planId: string; start: Date; end: Date } | null>(null)
+const shownPlans = computed(() =>
+  plans.value.map((plan) =>
+    pending.value?.planId === plan.id
+      ? { ...plan, start: pending.value.start, end: pending.value.end }
+      : plan
+  )
+)
+
 const rows = computed(() => toTimelineRows(cards.value, isAdmin.value))
 const items = computed(() =>
-  toTimelineItems(plans.value, now.value, (units) => t('components.planning.units', units))
+  toTimelineItems(shownPlans.value, now.value, (units) => t('components.planning.units', units))
 )
 const cardOptions = computed(() => toCardOptions(cards.value))
 
@@ -91,11 +105,86 @@ async function planBookings(planId: string): Promise<PlanBooking[] | null> {
   }
 }
 
+async function requestChange(
+  plan: Plan,
+  start: Date,
+  end: Date,
+  report: (message: string) => void,
+  open?: () => void
+) {
+  const reason = validatePlanChange({
+    start,
+    end,
+    now: new Date(),
+    plans: plansOn(plan.cardId),
+    current: plan
+  })
+  if (reason) return report(ruleError(reason))
+  if (start.getTime() === plan.start.getTime() && end.getTime() === plan.end.getTime()) {
+    modal.open = false
+    return
+  }
+  open?.()
+  pending.value = { planId: plan.id, start, end }
+  const bookings = await planBookings(plan.id)
+  if (!modal.open || modal.planId !== plan.id) return
+  modal.bookings = bookings
+  const kept = toServerWindow(start, end)
+  const outside =
+    bookings?.filter((booking) => booking.start < kept.start || booking.end > kept.end) ?? null
+  const lost = outside?.length ?? null
+
+  const update = () =>
+    updatePlan.mutate(
+      { path: { plan_id: plan.id, start: start.toISOString(), end: end.toISOString() } },
+      {
+        onSuccess: () => {
+          toast.success(
+            lost
+              ? t('components.planning.toasts.updated-cancelled', lost)
+              : t('components.planning.toasts.updated')
+          )
+          modal.open = false
+        },
+        onError: (err) => {
+          modal.error = apiError(err)
+        },
+        onSettled: () => {
+          pending.value = null
+        }
+      }
+    )
+
+  const formatDate = new Intl.DateTimeFormat(i18n.locale.value, {
+    dateStyle: 'medium',
+    timeStyle: 'short'
+  }).format
+  let bookingsLine = t('components.planning.confirm.change-unknown')
+  if (lost === 0) bookingsLine = t('components.planning.confirm.change-none')
+  else if (lost !== null) bookingsLine = t('components.planning.confirm.change-count', lost)
+  showStep(
+    {
+      title: t('components.planning.confirm.change-title'),
+      description: t('components.planning.confirm.change-dates', {
+        start: formatDate(start),
+        end: formatDate(end)
+      }),
+      alert: { variant: lost === 0 ? 'warning' : 'destructive', text: bookingsLine },
+      bookings: outside ?? [],
+      action: t('components.planning.confirm.change'),
+      danger: lost !== 0
+    },
+    update
+  )
+}
+
 const modal = reactive({
   open: false,
   mode: 'create' as PlanningModalMode,
   planId: '',
   draft: emptyPlanningDraft(),
+  startLocked: false,
+  readonly: false,
   movedToNow: false,
   bookings: null as PlanBooking[] | null,
   step: null as PlanningConfirmStep | null,
@@ -114,6 +203,12 @@ function onBack() {
   modal.step = null
   modal.error = ''
   stepAction.value = null
+  pending.value = null
+}
+
+function closeModal() {
+  modal.open = false
+  pending.value = null
 }
 
 const onlyProfile = (cardId: string) => {
@@ -138,6 +233,8 @@ function openCreate(cardId: string, start: Date, end: Date) {
     mode: 'create',
     planId: '',
     draft: toDraft(cardId, onlyProfile(cardId), start, end),
+    startLocked: false,
+    readonly: false,
     movedToNow,
     bookings: null,
     step: null,
@@ -154,30 +251,67 @@ function onDragCreate({ rowId, start, end }: TimelineCreatePayload) {
   openCreate(rowId, start, end)
 }
 
+function onItemChange({ item, start, end }: TimelineItemChange) {
+  const plan = planById(item.id)
+  if (!plan) return
+  void requestChange(
+    plan,
+    start,
+    end,
+    (message) => toast.warning(message),
+    () => openPlan(plan, start, end)
+  )
+}
+
 function onNewPlan() {
   const start = nextSlot()
   openCreate('', start, new Date(start.getTime() + HOUR))
 }
 
-async function onItemClick({ item }: { item: TimelineItem }) {
-  const plan = planById(item.id)
-  if (!plan) return
+function openPlan(plan: Plan, start = plan.start, end = plan.end) {
+  const state = planState(plan, new Date())
   Object.assign(modal, {
     open: true,
     mode: 'edit',
     planId: plan.id,
-    draft: toDraft(plan.cardId, plan.profile, plan.start, plan.end),
+    draft: toDraft(plan.cardId, plan.profile, start, end),
+    startLocked: state === 'running',
+    readonly: state === 'finished',
     movedToNow: false,
     bookings: null,
     step: null,
     error: ''
   })
+}
+
+async function onItemClick({ item }: { item: TimelineItem }) {
+  const plan = planById(item.id)
+  if (!plan) return
+  openPlan(plan)
   const bookings = await planBookings(plan.id)
   if (modal.planId === plan.id) modal.bookings = bookings
 }
 
+const draftDate = (date: string, time: string, unchanged: Date) =>
+  date === formatAsDate(unchanged) && time === formatAsTime(unchanged)
+    ? unchanged
+    : toLocalDate(date, time)
+
 function onSubmit(draft: PlanningDraft) {
   modal.error = ''
+  if (modal.mode === 'edit') {
+    const plan = planById(modal.planId)
+    if (!plan) return
+    void requestChange(
+      plan,
+      draftDate(draft.startDate, draft.startTime, plan.start),
+      draftDate(draft.endDate, draft.endTime, plan.end),
+      (message) => {
+        modal.error = message
+      }
+    )
+    return
+  }
   const start = toLocalDate(draft.startDate, draft.startTime)
   const end = toLocalDate(draft.endDate, draft.endTime)
   const reason = validatePlanChange({ start, end, now: new Date(), plans: plansOn(draft.cardId) })
@@ -288,6 +422,7 @@ function onDelete() {
         @item-click="onItemClick"
         @cell-click="onCellClick"
         @drag-create="onDragCreate"
+        @item-change="onItemChange"
       >
         <template #actions>
           <Button icon="plus" size="sm" class="h-9" @click="onNewPlan">
@@ -301,13 +436,15 @@ function onDelete() {
       :mode="modal.mode"
       :draft="modal.draft"
       :cards="cardOptions"
+      :start-locked="modal.startLocked"
+      :readonly="modal.readonly"
       :moved-to-now="modal.movedToNow"
       :bookings-count="modal.bookings?.length ?? null"
       :step="modal.step"
-      :submitting="createPlan.isPending.value"
+      :submitting="createPlan.isPending.value || updatePlan.isPending.value"
       :deleting="deletePlan.isPending.value"
       :api-error="modal.error"
-      @close="modal.open = false"
+      @close="closeModal"
       @submit="onSubmit"
       @delete="onDelete"
       @confirm="stepAction?.()"
