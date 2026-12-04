@@ -4,6 +4,12 @@
     "no_equivalent": "Sin equivalente en la interfaz antigua"
   },
   "router": {
+    "bookings": {
+      "item": {
+        "title": "Reservas",
+        "subtitle": "Reserva tiempo para un escritorio o despliegue"
+      }
+    },
     "notification-title-template": "({n}) {title}",
     "login": {
       "title": "Iniciar sesión"
@@ -2229,10 +2235,49 @@
       "item": {
         "event-titles": {
           "available": "Disponible",
-          "unavailable": "No disponible",
+          "full": "Todo ocupado",
+          "no-plan": "Sin planificación",
           "overridable": "Sustituible"
-        }
+        },
+        "split-labels": {
+          "availability": "Disponibilidad",
+          "bookings": "Reservas"
+        },
+        "status-bar": {
+          "buttons": {
+            "add-booking": "Añadir reserva"
+          },
+          "forbid-time": "Tiempo de antelación necesario",
+          "max-time": "Tiempo máximo de reserva",
+          "max-items": "Máximo de reservas",
+          "minutes": "{count} min"
+        },
+        "no-gpu-profile": {
+          "title": "No hay nada que reservar",
+          "desktop": "Este escritorio no tiene ningún perfil de GPU, así que no se puede reservar.",
+          "deployment": "Este despliegue no tiene ningún perfil de GPU, así que no se puede reservar."
+        },
+        "nothing-bookable": "No se puede reservar nada en estas fechas.",
+        "all-booked": "Todo está reservado en estas fechas."
       }
+    },
+    "calendar": {
+      "previous": "Anterior",
+      "today": "Hoy",
+      "next": "Siguiente",
+      "views": {
+        "month": "Mes",
+        "week": "Semana",
+        "day": "Día"
+      },
+      "retry": "Reintentar",
+      "more": "+{count} más",
+      "label": "Calendario",
+      "views-label": "Vista del calendario"
+    },
+    "scheduler": {
+      "month": "Mes",
+      "year": "Año"
     },
     "notification-modal": {
       "title": "Notificaciones"
@@ -3534,7 +3579,8 @@
         "conflict": "La reserva no encaja en la fecha solicitada",
         "generic": "Se ha producido un error",
         "not_found": "Reserva no encontrada",
-        "booking_exceeds_max_time": "No puedes reservar la GPU durante tanto tiempo. Elige una hora de fin anterior."
+        "booking_exceeds_max_time": "No puedes reservar la GPU durante tanto tiempo. Elige una hora de fin anterior.",
+        "deployment_reservables_not_equal": "Los escritorios de este despliegue tienen perfiles de GPU distintos, así que no se puede reservar."
       }
     },
     "loading": "Cargando...",

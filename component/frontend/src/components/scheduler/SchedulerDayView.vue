@@ -177,10 +177,12 @@ function onKeydown(e: KeyboardEvent) {
         v-if="nowTop(day) !== null"
         data-slot="scheduler-now-indicator"
         aria-hidden="true"
-        class="pointer-events-none absolute inset-x-0 z-[5] h-0.5 bg-error-600"
+        class="pointer-events-none absolute inset-x-0 z-[5] h-0.5 bg-error-600 shadow-[0_0_0_1.5px_var(--base-white,white)]"
         :style="{ top: nowTop(day) }"
       >
-        <span class="absolute -left-1 -top-1 size-2.5 rounded-full bg-error-600" />
+        <span
+          class="absolute -left-1.5 -top-[5px] size-3 rounded-full bg-error-600 ring-2 ring-base-white"
+        />
       </div>
       <div
         v-for="lane in lanes"

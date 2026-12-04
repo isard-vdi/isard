@@ -4,6 +4,12 @@
     "no_equivalent": "Sense equivalent a la interfície antiga"
   },
   "router": {
+    "bookings": {
+      "item": {
+        "title": "Reserves",
+        "subtitle": "Reserva temps en un escriptori o desplegament"
+      }
+    },
     "notification-title-template": "({n}) {title}",
     "login": {
       "title": "Iniciar sessió"
@@ -2995,10 +3001,49 @@
       "item": {
         "event-titles": {
           "available": "Disponible",
-          "unavailable": "No disponible",
+          "full": "Tot ocupat",
+          "no-plan": "Sense planificació",
           "overridable": "Substituïble"
-        }
+        },
+        "split-labels": {
+          "availability": "Disponibilitat",
+          "bookings": "Reserves"
+        },
+        "status-bar": {
+          "buttons": {
+            "add-booking": "Afegeix una reserva"
+          },
+          "forbid-time": "Temps d'antelació necessari",
+          "max-time": "Temps màxim de reserva",
+          "max-items": "Màxim de reserves",
+          "minutes": "{count} min"
+        },
+        "no-gpu-profile": {
+          "title": "No hi ha res per reservar",
+          "desktop": "Aquest escriptori no té cap perfil de GPU i, per tant, no es pot reservar.",
+          "deployment": "Aquest desplegament no té cap perfil de GPU i, per tant, no es pot reservar."
+        },
+        "nothing-bookable": "No es pot reservar res en aquestes dates.",
+        "all-booked": "Tot està reservat en aquestes dates."
       }
+    },
+    "calendar": {
+      "previous": "Anterior",
+      "today": "Avui",
+      "next": "Següent",
+      "views": {
+        "month": "Mes",
+        "week": "Setmana",
+        "day": "Dia"
+      },
+      "retry": "Torna-ho a provar",
+      "more": "+{count} més",
+      "label": "Calendari",
+      "views-label": "Vista del calendari"
+    },
+    "scheduler": {
+      "month": "Mes",
+      "year": "Any"
     },
     "notification-modal": {
       "title": "Notificacions"
@@ -3448,7 +3493,8 @@
         "conflict": "La reserva no encaixa en la data sol·licitada",
         "generic": "S'ha produït un error",
         "not_found": "Reserva no trobada",
-        "booking_exceeds_max_time": "No pots reservar la GPU durant tant de temps. Tria una hora de fi anterior."
+        "booking_exceeds_max_time": "No pots reservar la GPU durant tant de temps. Tria una hora de fi anterior.",
+        "deployment_reservables_not_equal": "Els escriptoris d'aquest desplegament tenen perfils de GPU diferents i, per tant, no es pot reservar."
       }
     },
     "loading": "S'està carregant...",

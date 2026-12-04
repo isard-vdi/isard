@@ -226,7 +226,7 @@ interface DeploymentAction {
   disabledTooltip?: string
   hiddenFor?: (deployment: OwnedDeployment) => boolean
   to?: (deployment: OwnedDeployment) => RouteLocationRaw
-  fn: (deployment: OwnedDeployment, event: MouseEvent) => void
+  fn?: (deployment: OwnedDeployment, event: MouseEvent) => void
 }
 
 const dropdownActions = computed<DeploymentAction[]>(() => [
@@ -288,7 +288,11 @@ const dropdownActions = computed<DeploymentAction[]>(() => [
     key: 'reserve',
     icon: 'calendar',
     label: t('views.deployments.dropdown.buttons.reserve'),
-    fn: handleNotImplemented
+    hiddenFor: (deployment: OwnedDeployment) => !deployment.needs_booking,
+    to: (deployment: OwnedDeployment) => ({
+      name: 'booking',
+      params: { type: 'deployment', id: deployment.id }
+    })
   },
   {
     key: 'delete',
@@ -300,8 +304,6 @@ const dropdownActions = computed<DeploymentAction[]>(() => [
       (deleteModalDeploymentData.value = { id: deployment.id, name: deployment.name })
   }
 ])
-
-const handleNotImplemented = () => alert('not implemented yet')
 
 const showDeleteModal = computed(() => deleteModalDeploymentData.value !== null)
 const deleteModalDeploymentData = ref<{
@@ -594,7 +596,7 @@ const DEPLOYMENTS_SEARCH_INPUT_ID = 'deployments-search'
                         :class="{ 'hover:bg-error-50 focus:bg-error-50': action.destructive }"
                         :as="action.to ? RouterLink : undefined"
                         :to="action.to?.(row)"
-                        @click.capture="action.fn(row, $event)"
+                        @click.capture="action.fn?.(row, $event)"
                       >
                         <Button
                           size="sm"
