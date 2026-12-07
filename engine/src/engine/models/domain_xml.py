@@ -1669,9 +1669,9 @@ class DomainXML(object):
                 etree.SubElement(devices[0], "memballoon", model=model)
 
     def set_cpu_migratable(self, value):
-        """Set @migratable ("on"/"off") on <cpu> (present after set_cpu_host_model)."""
+        """Set @migratable ("on"/"off") on <cpu> if its mode is passthrough/maximum."""
         cpus = self.tree.xpath("/domain/cpu")
-        if cpus:
+        if cpus and cpus[0].get("mode") in ("host-passthrough", "maximum"):
             cpus[0].set("migratable", value)
 
     def set_vdisk(self, new_path_vdisk, index=0, type_disk="qcow2", force_bus=False):
@@ -2241,7 +2241,7 @@ def recreate_xml_to_start(id_domain, ssl=True, cpu_host_model=False):
             .get("hardware", {})
             .get("not_change_cpu_section")
         ):
-            cpu_mode_opt = _opt(xo, "cpu_mode", g.get("cpu_mode"))
+            cpu_mode_opt = _opt(xo, "cpu_mode")
             if cpu_mode_opt:
                 x.set_cpu_host_model(cpu_mode_opt)
             elif (
@@ -2251,7 +2251,9 @@ def recreate_xml_to_start(id_domain, ssl=True, cpu_host_model=False):
             ):
                 x.set_cpu_host_model("host-passthrough")
             else:
-                x.set_cpu_host_model(cpu_host_model)
+                x.set_cpu_host_model(
+                    _opt(None, "cpu_mode", g.get("cpu_mode")) or cpu_host_model
+                )
             cpu_migratable_opt = _opt(xo, "cpu_migratable", g.get("cpu_migratable"))
             if cpu_migratable_opt:
                 x.set_cpu_migratable(cpu_migratable_opt)

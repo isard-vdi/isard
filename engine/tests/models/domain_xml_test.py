@@ -2344,12 +2344,20 @@ def test_set_memballoon_model_sets_and_creates():
 
 
 def test_set_cpu_migratable_sets_attr():
-    """set_cpu_migratable sets @migratable on an existing <cpu>."""
-    xml = '<domain type="kvm"><cpu mode="host-model"/></domain>'
+    """set_cpu_migratable sets @migratable on a host-passthrough <cpu>."""
+    xml = '<domain type="kvm"><cpu mode="host-passthrough"/></domain>'
     x = DomainXML(xml)
     x.set_cpu_migratable("off")
     cpu = _parse(x.return_xml()).xpath("/domain/cpu")[0]
     assert cpu.get("migratable") == "off"
+
+
+@pytest.mark.parametrize("mode", ["host-model", "custom"])
+def test_set_cpu_migratable_skips_modes_libvirt_refuses(mode):
+    """libvirt refuses @migratable outside host-passthrough and maximum."""
+    x = DomainXML(f'<domain type="kvm"><cpu mode="{mode}"/></domain>')
+    x.set_cpu_migratable("on")
+    assert _parse(x.return_xml()).xpath("/domain/cpu")[0].get("migratable") is None
 
 
 def test_xml_options_all_default_is_noop():
@@ -2606,3 +2614,162 @@ class TestDiskDiscardDefault:
         monkeypatch.setattr(dxml, "recreate_xml_interfaces", lambda *a, **k: None)
         tree = self._start(monkeypatch, protected=["raw"])
         assert self._disk_discards(tree) == [None, None, None]
+
+
+class TestCpuModePrecedence:
+    """Desktop cpu_mode > virtualization_nested > install cpu_mode > hypervisor."""
+
+    def _start(
+        self,
+        monkeypatch,
+        nested=False,
+        xml_options=None,
+        global_defaults=None,
+        host=False,
+        protected_cpu=False,
+        not_change_cpu_section=False,
+    ):
+        base = TestDiskDiscardDefault()
+        protected = [p for p in base.PROTECTED if p != "cpu"] + ["disk_cache"]
+        if protected_cpu:
+            protected.append("cpu")
+        hardware = {"virtualization_nested": nested}
+        if xml_options is not None:
+            hardware["xml_options"] = xml_options
+        if not_change_cpu_section:
+            hardware["not_change_cpu_section"] = True
+        xml = base._base_xml().replace(
+            "<devices>", "<cpu mode='custom'><model>qemu64</model></cpu><devices>", 1
+        )
+        dict_domain = {
+            "id": "d",
+            "xml": xml,
+            "user": "u",
+            "group": "g",
+            "category": "c",
+            "create_dict": {"hardware": hardware, "xml_protected_sections": protected},
+        }
+        monkeypatch.setattr(dxml, "remove_fieds_when_stopped", lambda _id: None)
+        monkeypatch.setattr(dxml, "get_domain", lambda _id: dict_domain)
+        monkeypatch.setattr(dxml, "lazy_compress_in_place", lambda *a, **k: None)
+        monkeypatch.setattr(
+            dxml,
+            "resolve_hardware_from_create_dict",
+            lambda _d: {"memory": 1, "memory_unit": "GiB", "vcpus": 1},
+        )
+        monkeypatch.setattr(
+            dxml, "get_config_branch", lambda _b: dict(global_defaults or {})
+        )
+        result = dxml.recreate_xml_to_start("d", cpu_host_model=host)
+        assert result, "the start was refused"
+        cpus = _parse(result[0]).xpath("/domain/cpu")
+        assert len(cpus) == 1
+        return cpus[0]
+
+    @pytest.mark.parametrize(
+        "kwargs, expected",
+        [
+            (dict(nested=True), "host-passthrough"),
+            (
+                dict(nested=True, global_defaults={"cpu_mode": "host-model"}),
+                "host-passthrough",
+            ),
+            (
+                dict(nested=True, xml_options={"cpu_mode": "host-model"}),
+                "host-model",
+            ),
+            (dict(nested=True, host="host-model"), "host-passthrough"),
+            (
+                dict(global_defaults={"cpu_mode": "host-passthrough"}),
+                "host-passthrough",
+            ),
+            (dict(), "host-model"),
+            (dict(host="host-passthrough"), "host-passthrough"),
+            (
+                dict(
+                    global_defaults={"cpu_mode": "host-model"}, host="host-passthrough"
+                ),
+                "host-model",
+            ),
+            (
+                dict(
+                    xml_options={"cpu_mode": "host-passthrough"},
+                    global_defaults={"cpu_mode": "host-model"},
+                ),
+                "host-passthrough",
+            ),
+            (
+                dict(
+                    nested=True,
+                    xml_options={"cpu_mode": "default"},
+                    global_defaults={"cpu_mode": "host-model"},
+                ),
+                "host-passthrough",
+            ),
+            (
+                dict(
+                    nested=True,
+                    xml_options={"cpu_mode": "host-model"},
+                    global_defaults={"cpu_mode": "host-passthrough"},
+                    host="host-passthrough",
+                ),
+                "host-model",
+            ),
+        ],
+    )
+    def test_cpu_mode_order(self, monkeypatch, kwargs, expected):
+        assert self._start(monkeypatch, **kwargs).get("mode") == expected
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            dict(protected_cpu=True),
+            dict(not_change_cpu_section=True),
+        ],
+    )
+    def test_cpu_section_left_alone(self, monkeypatch, kwargs):
+        cpu = self._start(
+            monkeypatch,
+            nested=True,
+            global_defaults={"cpu_mode": "host-model", "cpu_migratable": "on"},
+            **kwargs,
+        )
+        assert cpu.get("mode") == "custom"
+        assert cpu.get("migratable") is None
+
+    @pytest.mark.parametrize(
+        "kwargs, expected",
+        [
+            (dict(nested=True, global_defaults={"cpu_migratable": "on"}), "on"),
+            (
+                dict(
+                    global_defaults={"cpu_mode": "host-passthrough"},
+                    xml_options={"cpu_migratable": "off"},
+                ),
+                "off",
+            ),
+            (dict(global_defaults={"cpu_migratable": "on"}), None),
+            (
+                dict(
+                    nested=True,
+                    xml_options={"cpu_mode": "host-model", "cpu_migratable": "on"},
+                ),
+                None,
+            ),
+            (
+                dict(
+                    global_defaults={"cpu_mode": "host-model", "cpu_migratable": "off"}
+                ),
+                None,
+            ),
+            (
+                dict(
+                    nested=True,
+                    global_defaults={"cpu_mode": "host-model", "cpu_migratable": "on"},
+                ),
+                "on",
+            ),
+        ],
+    )
+    def test_migratable_only_on_host_passthrough(self, monkeypatch, kwargs, expected):
+        assert self._start(monkeypatch, **kwargs).get("migratable") == expected
