@@ -2432,3 +2432,177 @@ def test_opt_env_still_applies_when_global_and_per_domain_unset(monkeypatch):
     x.set_disk_driver_cache(override=dxml._opt({}, "disk_cache"))
     drivers = _parse(x.return_xml()).xpath('//disk[@device="disk"]/driver')
     assert all(d.get("cache") == "writeback" for d in drivers)
+
+
+# ---- Guest disk discard: unmap by default ----------------------------------
+
+
+class TestDiskDiscardDefault:
+    """Precedence: desktop xml_options > guest_perf_defaults > XML > unmap."""
+
+    PROTECTED = [
+        "memory",
+        "vcpus",
+        "video",
+        "boot_order",
+        "disks",
+        "isos",
+        "floppies",
+        "qos_disk",
+        "cpu",
+        "graphics",
+        "network",
+        "hostdev",
+        "shared_folder",
+        "seclabel",
+        "domain_type",
+        "qemu_guest_agent",
+    ]
+
+    def _base_xml(self, boot_discard=None):
+        extra = f' discard="{boot_discard}"' if boot_discard else ""
+        return (
+            '<domain type="kvm"><name>d</name><uuid>u</uuid>'
+            "<memory unit='KiB'>1048576</memory><vcpu>1</vcpu>"
+            "<os><type arch='x86_64' machine='q35'>hvm</type><boot dev='hd'/></os>"
+            "<devices><emulator>/usr/bin/qemu-kvm</emulator>"
+            '<disk type="file" device="disk">'
+            f'<driver name="qemu" type="qcow2"{extra}/>'
+            '<source file="/isard/groups/boot.qcow2"/>'
+            '<target dev="vda" bus="virtio"/></disk>'
+            '<disk type="file" device="disk">'
+            '<driver name="qemu" type="qcow2"/>'
+            '<source file="/isard/groups/data.qcow2"/>'
+            '<target dev="sda" bus="scsi"/></disk>'
+            '<disk type="file" device="disk">'
+            '<driver name="qemu" type="qcow2"/>'
+            '<source file="/isard/groups/sata.qcow2"/>'
+            '<target dev="sdb" bus="sata"/></disk>'
+            '<disk type="file" device="cdrom">'
+            '<driver name="qemu" type="raw"/>'
+            '<source file="/isard/media/a.iso"/>'
+            '<target dev="sdc" bus="sata"/><readonly/></disk>'
+            '<disk type="file" device="floppy">'
+            '<driver name="qemu" type="raw"/>'
+            '<source file="/isard/media/a.img"/>'
+            '<target dev="fda" bus="fdc"/></disk>'
+            "<controller type='scsi' model='virtio-scsi'/>"
+            "<graphics type='spice' autoport='yes'/>"
+            "</devices></domain>"
+        )
+
+    def _start(
+        self,
+        monkeypatch,
+        xml_options=None,
+        global_defaults=None,
+        protected=None,
+        boot_discard=None,
+    ):
+        monkeypatch.delenv("ENGINE_GUESTS_DISK_DRIVER_CACHE", raising=False)
+        hardware = {}
+        if xml_options is not None:
+            hardware["xml_options"] = xml_options
+        dict_domain = {
+            "id": "d",
+            "xml": self._base_xml(boot_discard),
+            "user": "u",
+            "group": "g",
+            "category": "c",
+            "create_dict": {
+                "hardware": hardware,
+                "xml_protected_sections": (
+                    self.PROTECTED if protected is None else protected
+                ),
+            },
+        }
+        monkeypatch.setattr(dxml, "remove_fieds_when_stopped", lambda _id: None)
+        monkeypatch.setattr(dxml, "get_domain", lambda _id: dict_domain)
+        monkeypatch.setattr(dxml, "lazy_compress_in_place", lambda *a, **k: None)
+        monkeypatch.setattr(
+            dxml,
+            "resolve_hardware_from_create_dict",
+            lambda _d: {"memory": 1, "memory_unit": "GiB", "vcpus": 1},
+        )
+        monkeypatch.setattr(
+            dxml, "get_config_branch", lambda _branch: dict(global_defaults or {})
+        )
+        result = dxml.recreate_xml_to_start("d")
+        assert result, "the start was refused"
+        return _parse(result[0])
+
+    def _disk_discards(self, tree):
+        return [
+            d.get("discard")
+            for d in tree.xpath('/domain/devices/disk[@device="disk"]/driver')
+        ]
+
+    def _media_discards(self, tree):
+        return [
+            d.get("discard")
+            for d in tree.xpath(
+                '/domain/devices/disk[@device="cdrom" or @device="floppy"]/driver'
+            )
+        ]
+
+    def test_by_default_every_disk_gets_unmap(self, monkeypatch):
+        tree = self._start(monkeypatch)
+        assert self._disk_discards(tree) == ["unmap", "unmap", "unmap"]
+
+    def test_the_default_does_not_touch_isos_or_floppies(self, monkeypatch):
+        tree = self._start(monkeypatch)
+        assert self._media_discards(tree) == [None, None]
+
+    @pytest.mark.parametrize(
+        "xml_options, global_defaults, expected",
+        [
+            ({}, {}, "unmap"),
+            ({"disk_discard": "default"}, {"disk_discard": "default"}, "unmap"),
+            ({"disk_discard": "ignore"}, {}, "ignore"),
+            ({}, {"disk_discard": "ignore"}, "ignore"),
+            ({"disk_discard": "default"}, {"disk_discard": "ignore"}, "ignore"),
+            ({"disk_discard": "unmap"}, {"disk_discard": "ignore"}, "unmap"),
+            ({"disk_discard": "ignore"}, {"disk_discard": "unmap"}, "ignore"),
+            ({}, {"disk_discard": "unmap"}, "unmap"),
+            ({"disk_discard": "unmap"}, {}, "unmap"),
+        ],
+    )
+    def test_desktop_then_install_then_default(
+        self, monkeypatch, xml_options, global_defaults, expected
+    ):
+        tree = self._start(
+            monkeypatch, xml_options=xml_options, global_defaults=global_defaults
+        )
+        assert self._disk_discards(tree) == [expected] * 3
+        assert self._media_discards(tree) == [None, None]
+
+    @pytest.mark.parametrize("written", ["ignore", "unmap"])
+    def test_the_default_respects_a_discard_already_written_in_the_xml(
+        self, monkeypatch, written
+    ):
+        tree = self._start(monkeypatch, boot_discard=written)
+        assert self._disk_discards(tree) == [written, "unmap", "unmap"]
+
+    @pytest.mark.parametrize(
+        "xml_options, global_defaults",
+        [({"disk_discard": "unmap"}, {}), ({}, {"disk_discard": "unmap"})],
+    )
+    def test_an_explicit_value_overrides_a_discard_written_in_the_xml(
+        self, monkeypatch, xml_options, global_defaults
+    ):
+        tree = self._start(
+            monkeypatch,
+            xml_options=xml_options,
+            global_defaults=global_defaults,
+            boot_discard="ignore",
+        )
+        assert self._disk_discards(tree) == ["unmap"] * 3
+
+    def test_protected_disk_cache_section_is_not_touched(self, monkeypatch):
+        tree = self._start(monkeypatch, protected=self.PROTECTED + ["disk_cache"])
+        assert self._disk_discards(tree) == [None, None, None]
+
+    def test_raw_mode_is_not_touched(self, monkeypatch):
+        monkeypatch.setattr(dxml, "recreate_xml_interfaces", lambda *a, **k: None)
+        tree = self._start(monkeypatch, protected=["raw"])
+        assert self._disk_discards(tree) == [None, None, None]

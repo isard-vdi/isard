@@ -213,6 +213,9 @@ def get_xml_options(dict_domain):
     ) or {}
 
 
+DISK_DISCARD_DEFAULT = "unmap"
+
+
 def _opt(xo, key, global_default=None):
     """Resolve one option: per-domain value, else global_default, else None."""
     value = (xo or {}).get(key)
@@ -1639,7 +1642,7 @@ class DomainXML(object):
                 "driver"
             )[0].set("cache", cache)
 
-    def set_disk_driver_perf(self, io=None, discard=None):
+    def set_disk_driver_perf(self, io=None, discard=None, discard_fallback=None):
         """Set @io/@discard; downgrade native->io_uring when @cache is buffered."""
         for driver in self.tree.xpath('/domain/devices/disk[@device="disk"]/driver'):
             if io:
@@ -1652,6 +1655,8 @@ class DomainXML(object):
                 driver.set("io", eff_io)
             if discard:
                 driver.set("discard", discard)
+            elif discard_fallback and driver.get("discard") is None:
+                driver.set("discard", discard_fallback)
 
     def set_memballoon_model(self, model):
         """Set @model on <memballoon>, creating it under <devices> if absent."""
@@ -2192,6 +2197,7 @@ def recreate_xml_to_start(id_domain, ssl=True, cpu_host_model=False):
             x.set_disk_driver_perf(
                 io=_opt(xo, "disk_io", g.get("disk_io")),
                 discard=_opt(xo, "disk_discard", g.get("disk_discard")),
+                discard_fallback=DISK_DISCARD_DEFAULT,
             )
         except Exception as e:
             log.error(
