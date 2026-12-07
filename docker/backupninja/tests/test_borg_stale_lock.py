@@ -161,3 +161,120 @@ def test_failed_break_is_an_error_at_col0(tmp_path):
     )
     assert r.stdout.startswith("Error: could not remove stale borg lock")
     assert "repository busy" in r.stdout
+
+
+ME = "c0f99bd0e198"
+OTHER_NODE = "@209245837492430.28-0"
+DAY = 86400
+
+
+def _booted_proc(tmp_path, borg=False):
+    """A process table whose init started a day ago, at boot (starttime 0)."""
+    proc = tmp_path / "proc"
+    (proc / "1").mkdir(parents=True)
+    (proc / "1" / "comm").write_text("init\n")
+    btime = int(time.time()) - DAY
+    (proc / "stat").write_text(f"cpu  1 2 3 4\nbtime {btime}\nprocesses 9\n")
+    fields = ["S"] + ["0"] * 49
+    (proc / "1" / "stat").write_text("1 (tini init) " + " ".join(fields) + "\n")
+    if borg:
+        (proc / "77").mkdir()
+        (proc / "77" / "comm").write_text("borg\n")
+    return proc, btime
+
+
+def _as_host(tmp_path, name):
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    h = bindir / "hostname"
+    h.write_text(f"#!/bin/sh\necho {name}\n")
+    h.chmod(h.stat().st_mode | stat.S_IXUSR)
+
+
+def _lock(dir_, owner, mtime, node=OTHER_NODE):
+    lockdir = dir_ / "lock.exclusive"
+    lockdir.mkdir(parents=True, exist_ok=True)
+    f = lockdir / f"{owner}{node}"
+    f.write_text("")
+    os.utime(f, (mtime, mtime))
+    os.utime(lockdir, (mtime, mtime))
+    (dir_ / "lock.roster").write_text("{}")
+
+
+def test_own_lock_from_before_a_restart_is_broken(tmp_path):
+    proc, btime = _booted_proc(tmp_path)
+    _as_host(tmp_path, ME)
+    repo = _repo(tmp_path / "backup", "disks")
+    _lock(repo, ME, btime - 3600)
+    out, calls = _run(tmp_path, proc)
+    assert calls == [f"break-lock {repo}"]
+    assert not (repo / "lock.exclusive").exists()
+    assert out.startswith(f"Warning: Removed stale borg lock on {repo}")
+
+
+def test_own_lock_from_before_a_restart_is_kept_while_borg_runs(tmp_path):
+    proc, btime = _booted_proc(tmp_path, borg=True)
+    _as_host(tmp_path, ME)
+    repo = _repo(tmp_path / "backup", "disks")
+    _lock(repo, ME, btime - 3600)
+    out, calls = _run(tmp_path, proc)
+    assert calls == []
+    assert (repo / "lock.exclusive").exists()
+    assert "left in place while a borg process is running" in out
+
+
+def test_own_lock_taken_since_this_start_is_left_to_borg(tmp_path):
+    proc, _ = _booted_proc(tmp_path)
+    _as_host(tmp_path, ME)
+    repo = _repo(tmp_path / "backup", "disks")
+    _lock(repo, ME, time.time() - 60)
+    out, calls = _run(tmp_path, proc)
+    assert calls == []
+    assert (repo / "lock.exclusive").exists()
+    assert out == ""
+
+
+def test_own_lock_is_left_when_the_start_time_is_unknown(tmp_path):
+    _as_host(tmp_path, ME)
+    repo = _repo(tmp_path / "backup", "disks")
+    _lock(repo, ME, time.time() - 10 * DAY)
+    out, calls = _run(tmp_path, _no_borg(tmp_path))
+    assert calls == []
+    assert (repo / "lock.exclusive").exists()
+    assert out == ""
+
+
+def test_old_lock_of_a_fixed_hostname_is_never_broken(tmp_path):
+    # a name an operator chose can be shared by another machine on the same target
+    proc, btime = _booted_proc(tmp_path)
+    _as_host(tmp_path, "backup01")
+    repo = _repo(tmp_path / "backup", "disks")
+    _lock(repo, "backup01", btime - 3600)
+    out, calls = _run(tmp_path, proc)
+    assert calls == []
+    assert (repo / "lock.exclusive").exists()
+    assert "Removed" not in out
+
+
+def test_old_lock_of_another_named_host_is_still_only_reported(tmp_path):
+    proc, btime = _booted_proc(tmp_path)
+    _as_host(tmp_path, ME)
+    repo = _repo(tmp_path / "backup", "pools")
+    _lock(repo, "nas01", btime - 3600)
+    out, calls = _run(tmp_path, proc)
+    assert calls == []
+    assert (repo / "lock.exclusive").exists()
+    assert out.startswith(f"Warning: borg repository {repo} is locked by nas01")
+
+
+def test_own_cache_lock_from_before_a_restart_breaks_its_repository_once(tmp_path):
+    proc, btime = _booted_proc(tmp_path)
+    _as_host(tmp_path, ME)
+    target = tmp_path / "backup"
+    repo = _repo(target, "db")
+    _lock(repo, ME, btime - 3600)
+    cache = target / "borg-cache" / "abc123"
+    _lock(cache, ME, btime - 3600)
+    (cache / "config").write_text(f"[cache]\nversion = 1\nprevious_location = {repo}\n")
+    _, calls = _run(tmp_path, proc)
+    assert calls == [f"break-lock {repo}"]
