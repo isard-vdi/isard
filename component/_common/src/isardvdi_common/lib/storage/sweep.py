@@ -35,8 +35,8 @@ SWEEP_PENDING_ACTION = {
     "repair_leaks": "repair_leaks",
 }
 
-#: How many times an action reads the whole file: a verified dig hashes it before and after.
-SWEEP_READ_PASSES = {"dig_holes": 3}
+#: Passes an action makes over the allocation: two digests plus at least two fallocate passes.
+SWEEP_READ_PASSES = {"dig_holes": 4}
 
 #: Actions whose candidates must have no child; the value counts deleted children too.
 SWEEP_SKIPS_PARENTS = {

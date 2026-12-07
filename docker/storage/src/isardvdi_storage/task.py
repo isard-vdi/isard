@@ -19,7 +19,6 @@
 
 import errno
 import functools
-import hashlib
 import json
 import logging
 import os
@@ -3082,12 +3081,12 @@ def sparsify(storage_path, desktop_disk=False):
     }
 
 
-def _sha256(path):
-    digest = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(8 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+def _content_digest(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        return disk_copy.content_digest(fd, os.fstat(fd).st_size)
+    finally:
+        os.close(fd)
 
 
 #: Job meta key set just before a dig starts writing the file.
@@ -3113,7 +3112,13 @@ def _refuse_if_in_use(action, storage_path):
 
 def _punch(storage_path):
     try:
-        _run_cancellable(["fallocate", "--dig-holes", storage_path])
+        allocated = os_stat(storage_path).st_blocks * 512
+        for _ in range(16):
+            _run_cancellable(["fallocate", "--dig-holes", storage_path])
+            now = os_stat(storage_path).st_blocks * 512
+            if now >= allocated:
+                break
+            allocated = now
         return zeros.punch_unwritten(storage_path)
     except CalledProcessError as e:
         said = b"".join(
@@ -3121,7 +3126,7 @@ def _punch(storage_path):
             for x in (e.output, e.stderr)
             if x
         )
-        if b"not supported" not in said:
+        if b"not supported" not in said and b"unsupported" not in said:
             raise
     except OSError as e:
         if e.errno != errno.EOPNOTSUPP:
@@ -3150,10 +3155,10 @@ def dig_holes(storage_path, verify=False, desktop_disk=False):
         with qemu_locks.no_writers(storage_path), task_heartbeat(
             "dig_holes", storage_path=storage_path
         ):
-            digest = _sha256(storage_path) if verify else None
+            digest = _content_digest(storage_path) if verify else None
             _mark_punch_started()
             unwritten = _punch(storage_path)
-            if verify and _sha256(storage_path) != digest:
+            if verify and _content_digest(storage_path) != digest:
                 raise RuntimeError(
                     f"dig_holes: {storage_path} reads differently after the dig"
                 )

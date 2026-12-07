@@ -72,10 +72,10 @@ def test_the_disk_budget_stops_the_walk(estate):
     assert out["examined"] == 50 and out["skipped_budget"] == 150
 
 
-def test_a_verified_dig_spends_three_times_its_size(estate):
+def test_a_verified_dig_spends_four_times_its_size(estate):
     for sid in ("a", "b"):
         estate.disks[sid] = _disk(sid, size=GIB)
-    budget = {"disks": None, "bytes": 4 * GIB}
+    budget = {"disks": None, "bytes": 5 * GIB}
     out = StorageService._sweep_act(ADMIN, "dig_holes", ["a", "b"], budget)
     assert out["selected"] == 1 and budget["bytes"] == GIB
 

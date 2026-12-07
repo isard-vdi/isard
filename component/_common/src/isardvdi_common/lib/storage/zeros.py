@@ -97,6 +97,16 @@ def extents(fd):
     ]
 
 
+def _has_fiemap(fd):
+    try:
+        next(fiemap(fd), None)
+    except OSError as e:
+        if e.errno in _NO_FIEMAP:
+            return False
+        raise
+    return True
+
+
 def count_zero_blocks(read, offset, length, block_size, chunk=_CHUNK):
     """Bytes of whole ``block_size`` blocks reading all zeros in ``[offset, offset+length)``."""
     first = -(-offset // block_size) * block_size
@@ -119,13 +129,20 @@ def count_zero_blocks(read, offset, length, block_size, chunk=_CHUNK):
 
 
 def scan_zeros(path, on_progress=None):
-    """Exact zeros a dig can give back: unwritten extents plus all-zero written blocks."""
+    """Exact zeros a dig can give back, or ``None`` where no hole map tells holes from zeros."""
     fd = os.open(path, os.O_RDONLY)
     try:
         stat = os.fstat(fd)
         block_size = stat.st_blksize or 4096
         unwritten = zero_blocks = read_bytes = 0
-        for logical, length, flags in extents(fd):
+        found = extents(fd)
+        written = sum(
+            length for _, length, flags in found if not flags & FIEMAP_EXTENT_UNWRITTEN
+        )
+        if written > stat.st_blocks * 512 + block_size and not _has_fiemap(fd):
+            unwritten = zero_blocks = None
+            found = []
+        for logical, length, flags in found:
             if flags & FIEMAP_EXTENT_UNWRITTEN:
                 unwritten += length
                 continue
@@ -136,7 +153,7 @@ def scan_zeros(path, on_progress=None):
             if on_progress:
                 on_progress(read_bytes)
         return {
-            "reclaimable_bytes": unwritten + zero_blocks,
+            "reclaimable_bytes": None if unwritten is None else unwritten + zero_blocks,
             "unwritten_bytes": unwritten,
             "zero_block_bytes": zero_blocks,
             "read_bytes": read_bytes,

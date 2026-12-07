@@ -26,8 +26,8 @@ def test_sparsify_yields_to_an_enabled_dig_holes_only():
     assert superseding_marks("dig_holes", ["dig_holes", "sparsify"]) == set()
 
 
-def test_a_verified_dig_reads_the_file_three_times():
-    assert bytes_read("dig_holes", 10) == 30
+def test_a_verified_dig_reads_the_allocation_four_times():
+    assert bytes_read("dig_holes", 10) == 40
     assert bytes_read("zero_scan", 10) == 10
     assert bytes_read("sparsify", None) == 0
 

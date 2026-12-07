@@ -76,7 +76,7 @@ def test_a_file_that_reads_differently_fails_the_task(worker, monkeypatch, tmp_p
 def test_without_verify_the_file_is_not_read(worker, monkeypatch, tmp_path):
     disk = _inflated(tmp_path / "d.qcow2")
     monkeypatch.setattr(worker, "_run_cancellable", lambda cmd: 0)
-    monkeypatch.setattr(worker, "_sha256", lambda path: pytest.fail("hashed"))
+    monkeypatch.setattr(worker, "_content_digest", lambda path: pytest.fail("hashed"))
     worker.dig_holes(str(disk))
 
 
