@@ -648,6 +648,76 @@ def test_iperf3_and_echo_answer_from_the_vpn_on_demand(guest_v3, tools):
         guest_agent.run(desktop, "isard-netsvc stop")
 
 
+DIAG_PORT = 5202
+NETSVC_TCP_PORTS = (7, 5201, DIAG_PORT)
+PORT_WAIT = 30
+
+
+def _tcp_open(tools, ip: str, port: int) -> bool:
+    return tools.sh(f"nc -z -w 3 {ip} {port}", timeout=30).returncode == 0
+
+
+def _ports_until(tools, ip: str, ports, want_open: bool, timeout=PORT_WAIT) -> dict:
+    """Poll until every port is open (or closed) from the VPN; return the last state."""
+    deadline = time.monotonic() + timeout
+    while True:
+        state = {port: _tcp_open(tools, ip, port) for port in ports}
+        if all(v == want_open for v in state.values()) or time.monotonic() > deadline:
+            return state
+        time.sleep(2)
+
+
+@pytest.mark.slow
+def test_diag_port_serves_isard_diag_over_the_vpn_on_demand(guest_v3, tools):
+    """isard-check reads the guest's diagnosis over the VPN, without the agent or the hypervisor."""
+    desktop, ip = guest_v3["id"], guest_v3["guest_ip"]
+    assert not _tcp_open(tools, ip, DIAG_PORT), "5202 open before isard-netsvc started"
+    try:
+        code, out, _ = guest_agent.run(desktop, "isard-netsvc start 120")
+        assert code == 0 and f":{DIAG_PORT}" in out, out
+        for _ in range(2):  # every connection gets a full run, then it is closed
+            read = tools.sh(f"nc -w 10 {ip} {DIAG_PORT} </dev/null", timeout=60)
+            assert "== isard-diag" in read.stdout, read
+            assert "== nics" in read.stdout, read
+            assert ip in read.stdout.split("== nics")[1], read.stdout
+    finally:
+        guest_agent.run(desktop, "isard-netsvc stop")
+    closed = _ports_until(tools, ip, (DIAG_PORT,), want_open=False)
+    assert closed == {DIAG_PORT: False}, "5202 still open after isard-netsvc stop"
+
+
+@pytest.mark.slow
+def test_console_starts_netsvc_over_spice_and_stops_it_over_novnc(
+    admin_client, guest_v3, tools
+):
+    """tty1 is root: typed on the console, isard-netsvc opens the privileged echo port too."""
+    desktop, ip = guest_v3["id"], guest_v3["guest_ip"]
+    before = _ports_until(tools, ip, NETSVC_TCP_PORTS, want_open=False, timeout=0)
+    assert not any(before.values()), f"open before the console typed anything: {before}"
+    host, port = _spice_target(guest_v3)
+    try:
+        spice = SpiceInputs(host, port, _current_ticket(desktop))
+        try:
+            spice.click(100, 100)  # pointer over the xterm: focus follows it (no WM)
+            # the leading Return runs whatever earlier input tests left on the line
+            spice.type_text("\nisard-netsvc start 120\n")
+        finally:
+            spice.close()
+        opened = _ports_until(tools, ip, NETSVC_TCP_PORTS, want_open=True)
+        assert all(opened.values()), f"SPICE console start left ports closed: {opened}"
+
+        novnc = _novnc(admin_client, guest_v3)
+        try:
+            novnc.click(100, 100)
+            novnc.type_text("\nisard-netsvc stop\n")
+        finally:
+            novnc.close()
+        closed = _ports_until(tools, ip, NETSVC_TCP_PORTS, want_open=False)
+        assert not any(closed.values()), f"noVNC console stop left ports open: {closed}"
+    finally:
+        guest_agent.run(desktop, "isard-netsvc stop")
+
+
 @pytest.mark.slow
 def test_dropbear_takes_a_temporary_key_and_refuses_others(guest_v3, tools):
     desktop, ip = guest_v3["id"], guest_v3["guest_ip"]

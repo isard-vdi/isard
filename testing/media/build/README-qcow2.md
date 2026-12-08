@@ -61,8 +61,10 @@ instead of the own kernel (larger, but no kernel compile); the default
    tablet works whatever USB controller libvirt puts.
 7. Mounts an empty **ext4 `/data`** partition (32 MiB) and logs every key and
    button that reaches either X server to `/run/isard/input.log`.
-8. Opens **no port but xrdp's 3389**: iperf3, the echo service and dropbear are
-   started on demand through `guest-exec`, with a time limit.
+8. Opens **no port but xrdp's 3389**: iperf3, the echo service, the diagnosis
+   port (TCP 5202) and dropbear are started on demand, with a time limit,
+   through `guest-exec` or by typing `isard-netsvc start` on the console
+   (tty1 logs in as root, so the privileged echo port 7 needs nothing else).
 
 ## Test probes (v3)
 
@@ -75,7 +77,7 @@ the tests drive it; each probe answers one test and says in which hop it fails.
 | `isard-inputlog` | one line per key/button that reaches an X server (XI2 raw events): X server time (ms, monotonic), uptime, wall clock, display (`:0` console, `:10` RDP), keycode; to `/run/isard/input.log` and `ttyS0` | input per viewer against the `virsh send-key` control; key-to-guest latency |
 | `evtest` | reads `/dev/input/event*`: did the event reach the **kernel** | hypervisor-to-kernel hop |
 | ext4 `/data` + `isard-writer` | `write N [KiB]` writes fsync'd files and their sha256 to `/data/writer/SUMS`; `verify [DIR]` counts good/bad/missing; `bench [N]` fsync'd 4 KiB write latency (with a tmpfs baseline) and sequential throughput | fsfreeze, the consistent copy of a running desktop, guest write latency |
-| `isard-netsvc` | `start [SECONDS]` starts an iperf3 server (5201) and a TCP/UDP echo (7, busybox `nc`), killed after the time limit; `stop`, `status` | throughput/MTU and network QoS, the per-port guest firewall |
+| `isard-netsvc` | `start [SECONDS]` (default 300) starts an iperf3 server (5201), a TCP/UDP echo (7, busybox `nc`) and the **diagnosis port** (TCP 5202, `ISARD_DIAG_PORT`: each connection gets one full `isard-diag` run and is closed), all killed after the time limit; `stop` closes them, `status` lists them. Runs from `guest-exec` or from the console (SPICE/noVNC, tty1 is root) | throughput/MTU and network QoS, the per-port guest firewall, reading the diagnosis over the VPN without the guest agent or the hypervisor (isard-check) |
 | `dropbear` | key-only, root refused, stopped at boot; host keys are made when it starts (tmpfs `/etc`), none in the image | the bastion's inner SSH hop |
 | `isard-diag` | input devices (kernel and X), udev, NICs, routes, mounts, `/data`, agent, services, listening sockets, last input events; `--serial` also to `ttyS0` | "where does it break" in one call |
 | `notify-send` (stand-in) + `runuser` + `wall` | records uid, user, `DISPLAY`, `DBUS_SESSION_BUS_ADDRESS` and arguments to `/run/isard/notify.log`; `/run/user/1000` exists | the engine's notifier path `guest-exec` → `runuser` → `notify-send` (desktop notifications) |
@@ -90,8 +92,10 @@ send-key` (the viewer-free control), SPICE (inputs channel), noVNC (through
 isard-websockify) and RDP (FreeRDP) all reach `isard-inputlog`; on v2 the same
 SPICE and noVNC keys reach the kernel but never Xorg. fsfreeze freezes and
 thaws `/data`; files written with `isard-writer` all verify on a frozen
-`backup-begin` copy attached back to the guest; iperf3 and TCP/UDP echo answer
-from the VPN only after `isard-netsvc start`; dropbear accepts a temporary key
+`backup-begin` copy attached back to the guest; iperf3, TCP/UDP echo and the
+diagnosis port answer from the VPN only after `isard-netsvc start`, whether it
+was run through `guest-exec` or typed on the console over SPICE (and stopped
+over noVNC); dropbear accepts a temporary key
 and refuses another key and root; the SPICE playback channel carries the tone
 and is silent without it; nothing but 3389 listens at boot.
 
@@ -210,7 +214,7 @@ initramfs with a single ~3.1 MiB `vmlinuz`.
 ## Reproducibility — bit-for-bit
 
 **Two consecutive builds produce an identical sha256**
-(v3: `652a8063cb2f2c963f8aa436647469dedf7aed04aaa59b67549caeb38f47fd76`, 30,798,848 bytes;
+(v3: `378a14e9db0b08c3b121c54ffcdcd782f96aa12ce890f8f52b1f176078f06925`, 30,798,848 bytes;
 v2 was `12af9c1abbbb8de55b3eed28522b93e047e83314788a9a1bda0f39459a2aa5bb`). How:
 
 - The Alpine release branch (`v3.24`) **and every top-level package version**

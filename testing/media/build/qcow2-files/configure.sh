@@ -284,20 +284,22 @@ clean) rm -rf "$D"; sync -f /data; echo cleaned ;;
 esac
 EOF
 
-# --- isard-netsvc: iperf3 server and TCP/UDP echo on demand, with a time limit.
+# --- isard-netsvc: iperf3 server, TCP/UDP echo and the isard-diag port on demand, with a time limit.
+#     Each connection to the diag port gets one isard-diag run: read without the agent or the hypervisor.
 cat > /usr/local/bin/isard-netsvc <<'EOF'
 #!/bin/sh
-T="${2:-300}"; IP="${ISARD_IPERF_PORT:-5201}"; EP="${ISARD_ECHO_PORT:-7}"
+T="${2:-300}"; IP="${ISARD_IPERF_PORT:-5201}"; EP="${ISARD_ECHO_PORT:-7}"; DP="${ISARD_DIAG_PORT:-5202}"
 case "${1:-}" in
 start)
     "$0" stop >/dev/null 2>&1
     setsid timeout "$T" iperf3 -s -p "$IP" </dev/null >/run/isard/iperf3.log 2>&1 &
     setsid timeout "$T" nc -lk -p "$EP" -e /bin/cat </dev/null >/dev/null 2>&1 &
     setsid timeout "$T" nc -u -lk -p "$EP" -e /bin/cat </dev/null >/dev/null 2>&1 &
+    setsid timeout "$T" nc -lk -p "$DP" -e /usr/local/bin/isard-diag </dev/null >/dev/null 2>&1 &
     sleep 1; "$0" status ;;
 stop) pkill -f "iperf3 -s -p"; pkill -f "nc -lk -p"; pkill -f "nc -u -lk -p"; echo stopped ;;
-status) netstat -lntu 2>/dev/null | grep -E ":($IP|$EP) " || echo "nothing listening" ;;
-*) echo "usage: isard-netsvc start [SECONDS] | stop | status  (iperf3 :$IP, echo tcp/udp :$EP)" >&2; exit 64 ;;
+status) netstat -lntu 2>/dev/null | grep -E ":($IP|$EP|$DP) " || echo "nothing listening" ;;
+*) echo "usage: isard-netsvc start [SECONDS] | stop | status  (iperf3 :$IP, echo tcp/udp :$EP, isard-diag tcp :$DP)" >&2; exit 64 ;;
 esac
 EOF
 
