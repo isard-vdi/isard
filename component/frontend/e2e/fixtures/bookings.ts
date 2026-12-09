@@ -19,12 +19,14 @@ import {
   getBookingPriorityDeployment,
   getBookingPriorityDesktop,
   getDomainsAllowedReservables,
+  getItemPlannings,
   getUserAllowedTemplatesFlat,
   listAllPlans
 } from '../../src/gen/oas/apiv4/sdk.gen'
 import type {
   CreateDeploymentRequest,
-  CreateDesktopRequest
+  CreateDesktopRequest,
+  PlanningItem
 } from '../../src/gen/oas/apiv4/types.gen'
 
 type Json = Record<string, unknown>
@@ -47,9 +49,13 @@ export interface Allowed {
 
 export interface GpuProfile {
   gpuId: string
+  name: string
   vgpuId: string
   ruleId: string
 }
+
+const DAY = 86_400_000
+const PLAN_ROUNDING = 5 * 60_000
 
 // Browser VNC only: a template that offers RDP is refused unless the desktop has wireguard.
 const VIEWERS = { viewers: { browser_vnc: { options: null } } }
@@ -100,14 +106,11 @@ export class BookingWorld {
       ''
     )
     const { sdk } = this.admin
+    const name = `e2e ${this.tag} ${this.counter}`
     const gpu = await addReservableItem({
       client: sdk,
       path: { reservable_type: 'gpus' },
-      body: {
-        name: `e2e ${this.tag} ${this.counter}`,
-        bookable: model,
-        description: 'e2e booking view test card'
-      }
+      body: { name, bookable: model, description: 'e2e booking view test card' }
     })
     const gpuId = idOf(gpu.data)
     this.later(() =>
@@ -116,6 +119,7 @@ export class BookingWorld {
         path: { reservable_type: 'gpus', item_id: gpuId }
       })
     )
+    this.later(() => this.dropPlans(gpuId))
 
     await enableReservableSubitem({
       client: sdk,
@@ -152,14 +156,13 @@ export class BookingWorld {
       path: { table: 'reservables_vgpus' },
       body: { id: vgpuId, priority_id: ruleId }
     })
-    return { gpuId, vgpuId, ruleId }
+    return { gpuId, name, vgpuId, ruleId }
   }
 
-  /** A window in which the profile can be booked. */
-  async plan(gpu: GpuProfile, start: Date, end: Date): Promise<void> {
-    const { sdk } = this.admin
+  /** A window in which the profile can be booked. Returns the plan's id. */
+  async plan(gpu: GpuProfile, start: Date, end: Date): Promise<string> {
     await createPlan({
-      client: sdk,
+      client: this.admin.sdk,
       body: {
         item_type: 'gpus',
         item_id: gpu.gpuId,
@@ -168,14 +171,36 @@ export class BookingWorld {
         end: end.toISOString()
       }
     })
-    this.later(async () => {
-      const plans = await listAllPlans({ client: sdk })
-      for (const plan of (plans.data as Json[]) ?? []) {
-        if (plan.item_id === gpu.gpuId && typeof plan.id === 'string') {
-          await deletePlan({ client: sdk, path: { plan_id: plan.id } })
-        }
+    const stored = Math.ceil(start.getTime() / PLAN_ROUNDING) * PLAN_ROUNDING
+    const plan = (await this.plans(gpu)).find((p) => new Date(p.start).getTime() === stored)
+    if (!plan)
+      throw new Error(`No plan of ${gpu.gpuId} starts at ${new Date(stored).toISOString()}`)
+    return plan.id
+  }
+
+  /** The card's plans from two days ago to a year ahead, as the planning page reads them. */
+  async plans(gpu: GpuProfile): Promise<PlanningItem[]> {
+    const now = Date.now()
+    const { data } = await getItemPlannings({
+      client: this.admin.sdk,
+      path: { reservable_item_id: gpu.gpuId },
+      query: {
+        start: new Date(now - 2 * DAY).toISOString(),
+        end: new Date(now + 400 * DAY).toISOString()
       }
     })
+    return data?.plannings ?? []
+  }
+
+  /** Deletes every plan of a card, including those the pages under test created. */
+  private async dropPlans(gpuId: string) {
+    const { sdk } = this.admin
+    const plans = await listAllPlans({ client: sdk })
+    for (const plan of (plans.data as Json[]) ?? []) {
+      if (plan.item_id === gpuId && typeof plan.id === 'string') {
+        await deletePlan({ client: sdk, path: { plan_id: plan.id } })
+      }
+    }
   }
 
   private async template(owner: ApiSession): Promise<string> {

@@ -131,6 +131,10 @@
     "deployment-visibility": {
       "title": "Visibilitat dels escriptoris",
       "subtitle": "Tria quins escriptoris pot veure cada usuari d'aquest desplegament"
+    },
+    "planning": {
+      "title": "Planificació",
+      "subtitle": "Tria quin perfil ofereix cada targeta GPU, i quan"
     }
   },
   "views": {
@@ -1992,6 +1996,10 @@
       "template-sources": {
         "title": "Cap escriptori a punt per convertir en plantilla",
         "description": "Només els escriptoris persistents aturats que no formen part d'un desplegament es poden convertir en plantilla."
+      },
+      "gpu-cards": {
+        "title": "No hi ha targetes GPU",
+        "description": "Encara no hi ha cap targeta GPU que puguis planificar."
       }
     },
     "filters": {
@@ -3085,6 +3093,17 @@
         "day": "Dia",
         "week": "Setmana",
         "month": "Mes"
+      }
+    },
+    "planning": {
+      "units": "{n} unitat | {n} unitats",
+      "timeline": {
+        "label": "Planificació de GPU",
+        "row-header": "Targeta GPU"
+      },
+      "forbidden": {
+        "title": "No pots gestionar plans",
+        "description": "Demana a un administrador permís per gestionar els plans de GPU de la teva categoria."
       }
     },
     "notification-modal": {

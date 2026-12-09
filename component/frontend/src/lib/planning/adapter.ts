@@ -1,0 +1,67 @@
+import type { PlanningItem, ReservableItemResponse } from '@/gen/oas/apiv4'
+import type { TimelineItem, TimelineRow } from '@/components/timeline'
+import { parseApiDate } from '@/lib/booking/date-utils'
+
+export type GpuCard = ReservableItemResponse
+
+export type PlanState = 'finished' | 'running' | 'upcoming'
+
+export interface Plan {
+  id: string
+  cardId: string
+  profile: string
+  units: number | null
+  start: Date
+  end: Date
+}
+
+/** The planner stores ends one second before a five-minute mark; show them on the mark. */
+function displayEnd(end: Date): Date {
+  return end.getSeconds() === 59 ? new Date(end.getTime() + 1000) : end
+}
+
+export function toPlan(item: PlanningItem): Plan {
+  return {
+    id: item.id,
+    cardId: item.item_id,
+    profile: item.subitem_id,
+    units: item.units ?? null,
+    start: parseApiDate(item.start),
+    end: displayEnd(parseApiDate(item.end))
+  }
+}
+
+export function planState(plan: Plan, now: Date): PlanState {
+  if (plan.end <= now) return 'finished'
+  if (plan.start <= now) return 'running'
+  return 'upcoming'
+}
+
+export function toTimelineRows(cards: GpuCard[], showCategory: boolean): TimelineRow[] {
+  return cards.map((card) => ({
+    id: card.id,
+    label: card.name,
+    description: [
+      [card.brand, card.model].filter(Boolean).join(' '),
+      showCategory ? card.category_name : null
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  }))
+}
+
+export function toTimelineItems(
+  plans: Plan[],
+  now: Date,
+  unitsLabel: (units: number) => string
+): TimelineItem[] {
+  return plans.map((plan) => ({
+    id: plan.id,
+    rowId: plan.cardId,
+    start: plan.start,
+    end: plan.end,
+    title: plan.profile,
+    description: plan.units != null ? unitsLabel(plan.units) : undefined,
+    variant: planState(plan, now) === 'finished' ? 'muted' : 'default'
+  }))
+}

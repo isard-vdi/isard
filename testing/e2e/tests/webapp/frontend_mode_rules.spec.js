@@ -1622,7 +1622,7 @@ test.describe('Config — Frontend mode rules (admin webapp)', () => {
       await expectNewFrontend(page, '/frontend/desktops')
     })
 
-    test('C11: an `actual` manager reaches the planning in the old frontend', async ({
+    test('C11: an `actual` manager opening the old planning lands on the new one', async ({
       apiv4Admin,
       targets,
     }, testInfo) => {
@@ -1638,11 +1638,20 @@ test.describe('Config — Frontend mode rules (admin webapp)', () => {
       const { page } = await loginWithMode(targets, 'fmre2e_manager', 'actual')
       await expectLanding(page, 'actual')
 
+      const cards = page.waitForResponse(
+        (r) => pathOf(r.url()) === '/api/v4/items/reservables/gpus' && r.request().method() === 'GET',
+        { timeout: 30000 },
+      )
       await page.goto('/planning')
-      await expectOldFrontend(page, '/planning')
-      await expect(page.locator('#main-layout .reservableItemTitle')).toBeVisible()
+      await expectNewFrontend(page, '/frontend/planning')
+      expect((await cards).status()).toBe(200)
+      await expect(
+        page
+          .getByRole('region', { name: /^GPU planning/ })
+          .or(page.locator('[data-slot="planning-no-cards"]')),
+      ).toBeVisible()
       await expectNoToggler(page)
-      await expect(page).toHaveURL(urlFor('/planning'))
+      await expect(page).toHaveURL(urlFor('/frontend/planning'))
 
       await page.goto('/desktops')
       await expectNewFrontend(page, '/frontend/desktops')

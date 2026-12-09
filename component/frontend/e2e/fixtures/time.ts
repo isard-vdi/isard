@@ -11,6 +11,14 @@ export function anchor(now = new Date()): Date {
   return new Date(date.getTime() + (toWednesday + 7) * 24 * HOUR)
 }
 
+/**
+ * The first full hour at least an hour from now. Plans just before it look started or finished to
+ * a browser pinned to it, yet are in the server's future; it stays within the session token.
+ */
+export function planningNow(now = new Date()): Date {
+  return new Date(Math.ceil((now.getTime() + HOUR) / HOUR) * HOUR)
+}
+
 /** `hours` hours after the anchor's 00:00 UTC of day `day` (0 is the anchor's Wednesday). */
 export function at(base: Date, day: number, hour: number): Date {
   const midnight = Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate())

@@ -131,6 +131,10 @@
     "deployment-visibility": {
       "title": "Visibilidad de los escritorios",
       "subtitle": "Elige qué escritorios puede ver cada usuario de este despliegue"
+    },
+    "planning": {
+      "title": "Planificación",
+      "subtitle": "Elige qué perfil ofrece cada tarjeta GPU, y cuándo"
     }
   },
   "views": {
@@ -1992,6 +1996,10 @@
       "template-sources": {
         "title": "Ningún escritorio listo para convertir en plantilla",
         "description": "Solo los escritorios persistentes detenidos que no forman parte de un despliegue se pueden convertir en plantilla."
+      },
+      "gpu-cards": {
+        "title": "No hay tarjetas GPU",
+        "description": "Todavía no hay ninguna tarjeta GPU que puedas planificar."
       }
     },
     "filters": {
@@ -2319,6 +2327,17 @@
         "day": "Día",
         "week": "Semana",
         "month": "Mes"
+      }
+    },
+    "planning": {
+      "units": "{n} unidad | {n} unidades",
+      "timeline": {
+        "label": "Planificación de GPU",
+        "row-header": "Tarjeta GPU"
+      },
+      "forbidden": {
+        "title": "No puedes gestionar planes",
+        "description": "Pide a un administrador permiso para gestionar los planes de GPU de tu categoría."
       }
     },
     "notification-modal": {

@@ -128,6 +128,10 @@
     "deployment-visibility": {
       "title": "Mahaigainen ikusgaitasuna",
       "subtitle": "Aukeratu hedapen honetako erabiltzaile bakoitzak zein mahaigain ikus ditzakeen"
+    },
+    "planning": {
+      "title": "Plangintza",
+      "subtitle": "Aukeratu GPU txartel bakoitzak zein profil eskaintzen duen, eta noiz"
     }
   },
   "views": {
@@ -2150,6 +2154,10 @@
       "template-sources": {
         "title": "Ez dago txantiloi bihurtzeko prest dagoen mahaigainik",
         "description": "Hedapen batean sartuta ez dauden mahaigain iraunkor geldituak baino ezin dira txantiloi bihurtu."
+      },
+      "gpu-cards": {
+        "title": "Ez dago GPU txartelik",
+        "description": "Oraindik ez dago planifikatu dezakezun GPU txartelik."
       }
     },
     "filters": {
@@ -3167,6 +3175,17 @@
         "day": "Eguna",
         "week": "Astea",
         "month": "Hilabetea"
+      }
+    },
+    "planning": {
+      "units": "{n} unitate | {n} unitate",
+      "timeline": {
+        "label": "GPU plangintza",
+        "row-header": "GPU txartela"
+      },
+      "forbidden": {
+        "title": "Ezin dituzu planak kudeatu",
+        "description": "Eskatu administratzaile bati zure kategoriako GPU planak kudeatzeko baimena."
       }
     },
     "notification-modal": {

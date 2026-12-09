@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { type VariantProps, cva } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 import { toDate } from '@/components/scheduler/helpers'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { injectTimelineContext } from './context'
 import { itemPlacement } from './helpers'
 import type { TimelineEdge, TimelineItem } from './types'
@@ -77,56 +78,59 @@ function onActivate(e: MouseEvent | KeyboardEvent) {
 </script>
 
 <template>
-  <div
-    v-if="placement"
-    data-slot="timeline-item"
-    :data-item-id="item.id"
-    :data-variant="variant"
-    role="button"
-    tabindex="0"
-    :aria-label="`${item.title}, ${rangeLabel}`"
-    :title="`${item.title}\n${subtitle}`"
-    :data-dragging="dragging || undefined"
-    :class="
-      cn(
-        'group touch-none',
-        itemVariants({ variant }),
-        movable && 'cursor-grab',
-        dragging && 'z-[4] cursor-grabbing shadow-lg',
-        placement.clippedStart && 'rounded-l-none',
-        placement.clippedEnd && 'rounded-r-none',
-        item.class
-      )
-    "
-    :style="{ left: `${placement.left}px`, width: `${placement.width}px`, top: `${top}px` }"
-    @pointerdown="onPointerDown"
-    @pointermove="onPointerMove"
-    @pointerup="onPointerUp"
-    @pointercancel="onPointerCancel"
-    @click="onActivate"
-    @keydown.enter.prevent="onActivate"
-    @keydown.space.prevent="onActivate"
-  >
-    <div
-      class="sticky left-[calc(var(--timeline-label-width)+0.625rem)] inline-block max-w-full overflow-hidden align-top"
-    >
-      <slot :item="item" :start="range.start" :end="range.end">
-        <div class="truncate font-semibold">{{ item.title }}</div>
-        <div class="truncate text-xs opacity-90">{{ subtitle }}</div>
-      </slot>
-    </div>
-    <span
-      v-for="edge in handles"
-      :key="edge"
-      :data-edge="edge"
-      aria-hidden="true"
-      :class="
-        cn(
-          'absolute inset-y-0 z-[1] w-2.5 cursor-ew-resize',
-          'after:absolute after:inset-y-3 after:left-1 after:w-0.5 after:rounded-full after:bg-current after:opacity-0 group-hover:after:opacity-70',
-          edge === 'start' ? 'left-0' : 'right-0'
-        )
-      "
-    />
-  </div>
+  <Tooltip v-if="placement" :disabled="ctx.interacting.value">
+    <TooltipTrigger as-child>
+      <div
+        data-slot="timeline-item"
+        :data-item-id="item.id"
+        :data-variant="variant"
+        role="button"
+        tabindex="0"
+        :aria-label="`${item.title}, ${rangeLabel}`"
+        :data-dragging="dragging || undefined"
+        :class="
+          cn(
+            'group touch-none',
+            itemVariants({ variant }),
+            movable && 'cursor-grab',
+            dragging && 'z-[4] cursor-grabbing shadow-lg',
+            placement.clippedStart && 'rounded-l-none',
+            placement.clippedEnd && 'rounded-r-none',
+            item.class
+          )
+        "
+        :style="{ left: `${placement.left}px`, width: `${placement.width}px`, top: `${top}px` }"
+        @pointerdown="onPointerDown"
+        @pointermove="onPointerMove"
+        @pointerup="onPointerUp"
+        @pointercancel="onPointerCancel"
+        @click="onActivate"
+        @keydown.enter.prevent="onActivate"
+        @keydown.space.prevent="onActivate"
+      >
+        <div
+          class="sticky left-[calc(var(--timeline-label-width)+0.625rem)] inline-block max-w-full overflow-hidden align-top"
+        >
+          <slot :item="item" :start="range.start" :end="range.end">
+            <div class="truncate font-semibold">{{ item.title }}</div>
+            <div class="truncate text-xs opacity-90">{{ subtitle }}</div>
+          </slot>
+        </div>
+        <span
+          v-for="edge in handles"
+          :key="edge"
+          :data-edge="edge"
+          aria-hidden="true"
+          :class="
+            cn(
+              'absolute inset-y-0 z-[1] w-2.5 cursor-ew-resize',
+              'after:absolute after:inset-y-3 after:left-1 after:w-0.5 after:rounded-full after:bg-current after:opacity-0 group-hover:after:opacity-70',
+              edge === 'start' ? 'left-0' : 'right-0'
+            )
+          "
+        />
+      </div>
+    </TooltipTrigger>
+    <TooltipContent :title="item.title" :subtitle="subtitle" />
+  </Tooltip>
 </template>

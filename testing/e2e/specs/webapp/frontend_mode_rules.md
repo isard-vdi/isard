@@ -110,14 +110,15 @@ them:
 | Mode | New frontend (`/frontend/*`) | Old frontend (`/*`) | Switch button | Temporary desktops per template |
 | --- | --- | --- | --- | --- |
 | `deprecated` | Redirects to the old one | Reachable | Hidden | One, reused |
-| `actual` | Reachable | Redirects to the new one, except bookings and plannings | Hidden | Several |
+| `actual` | Reachable | Redirects to the new one, except the bookings summary | Hidden | Several |
 | `all` | Reachable | Reachable | Visible | One, reused |
 | `hidden` | Reachable | Reachable | Hidden | One, reused |
 
-Under `actual` the old frontend keeps serving the routes the new one does
-not have yet: `/booking/*` and `/planning` (`VUE2_ONLY_ROUTES` in
+Under `actual` the old frontend keeps serving the route the new one does
+not have yet: `/booking/summary` (`VUE2_ONLY_ROUTES` in
 `old-frontend/src/shared/frontendModeMap.js`). The new frontend links to
-them, so they must not bounce back.
+it, so it must not bounce back. The booking page of an item and the
+planning page redirect to their new versions.
 
 ## Common roles and prerequisites
 
@@ -148,7 +149,7 @@ changing the frontend of any running spec:
 | `fmre2e-user-a` | role `user`, group A | Main target user |
 | `fmre2e-user-b` | role `user`, group B | Same category, other group |
 | `fmre2e-advanced` | role `advanced`, group A, disclaimer acknowledged | Role-scoped rule (C3), group member (C2) |
-| `fmre2e-manager` | role `manager`, group A | Planning page under `actual` (C11); not used by section A |
+| `fmre2e-manager` | role `manager`, group A | Planning page under `actual` (C11); not used by section A. The `fmre2e` category gives its managers the `plannings` permission |
 
 The ids equal the usernames and the password is the one of the other
 e2e accounts. The alloweds selectors search by display name, hence the
@@ -902,14 +903,14 @@ Common mechanics of every scenario:
    (`GET /api/v4/items/bookings`) answers `200`. No switch button.
 2. After step 2 the page also stays on `/booking/summary`.
 3. After step 3 the browser ends on `/frontend/desktops`: only the
-   bookings and plannings routes are exempt from the redirect.
+   bookings summary is exempt from the redirect.
 
 > The scenario checks that the user's bookings are requested and the
 > page renders them; it does not seed a booking (that needs a GPU plan
 > for the category). The listing itself is covered by
 > `tests/vue2/bookings.spec.js`.
 
-#### Scenario C11 — *an `actual` manager reaches the planning in the old frontend*
+#### Scenario C11 — *an `actual` manager opening the old planning lands on the new one*
 
 ##### Given
 
@@ -920,13 +921,16 @@ Common mechanics of every scenario:
 ##### Then
 
 1. The manager logs in and lands on `/frontend/desktops`.
-2. Opening `/planning` stays on `/planning` (old frontend) and the
-   planning page renders, without switch button.
+2. Opening `/planning` ends on `/frontend/planning` (new frontend). The
+   GPU card list answers `200`, and the page shows the planning timeline or
+   its "No GPU cards" state, without switch button.
 3. Opening `/desktops` then ends on `/frontend/desktops`.
 
-> The page only admits the `admin` and `manager` roles, hence the
-> dedicated manager. The scenario checks that the route is reachable,
-> not the planning contents.
+> The page only admits the `admin` and `manager` roles, and a manager
+> needs the `plannings` permission of their category, hence the dedicated
+> manager in a category that grants it. The scenario checks that the route
+> is reachable, not the planning contents: those are covered by
+> `component/frontend/e2e/specs/planning.md`.
 
 #### Scenario C12 — *`hidden` allows both frontends without the switch* (CE-12)
 

@@ -131,6 +131,10 @@
     "deployment-visibility": {
       "title": "Desktop visibility",
       "subtitle": "Choose which desktops each user of this deployment can see"
+    },
+    "planning": {
+      "title": "Planning",
+      "subtitle": "Choose which profile each GPU card offers, and when"
     }
   },
   "views": {
@@ -2264,6 +2268,10 @@
       "template-sources": {
         "title": "No desktops ready to become a template",
         "description": "Only stopped persistent desktops that are not part of a deployment can be turned into a template."
+      },
+      "gpu-cards": {
+        "title": "No GPU cards",
+        "description": "There are no GPU cards you can plan yet."
       }
     },
     "filters": {
@@ -3152,6 +3160,17 @@
         "day": "Day",
         "week": "Week",
         "month": "Month"
+      }
+    },
+    "planning": {
+      "units": "{n} unit | {n} units",
+      "timeline": {
+        "label": "GPU planning",
+        "row-header": "GPU card"
+      },
+      "forbidden": {
+        "title": "You can't manage plans",
+        "description": "Ask an administrator for permission to manage the GPU plans of your category."
       }
     },
     "notification-modal": {
