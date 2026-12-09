@@ -1,0 +1,206 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+
+import { i18n } from '@/lib/i18n'
+import type { BookingEventDraft } from '@/lib/booking/schema'
+import BookingEventModal from './BookingEventModal.vue'
+
+afterEach(() => document.body.replaceChildren())
+enableAutoUnmount(afterEach)
+
+const draft: BookingEventDraft = {
+  title: '',
+  startDate: '2099-01-01',
+  startTime: '10:00',
+  endDate: '2099-01-01',
+  endTime: '11:00'
+}
+
+async function mountModal(props: Partial<InstanceType<typeof BookingEventModal>['$props']> = {}) {
+  const wrapper = mount(BookingEventModal, {
+    props: { open: true, draft, ...props },
+    global: { plugins: [i18n] },
+    attachTo: document.body
+  })
+  await flushPromises()
+  return wrapper
+}
+
+function present<T>(value: T | null | undefined, what: string): T {
+  if (value == null) throw new Error(`missing ${what}`)
+  return value
+}
+
+const dialog = () => present(document.querySelector<HTMLElement>('[role="dialog"]'), 'dialog')
+const form = () => present(dialog().querySelector<HTMLFormElement>('form'), 'form')
+
+function inputLabelled(text: string): HTMLInputElement {
+  const label = Array.from(dialog().querySelectorAll('label')).find((candidate) =>
+    candidate.textContent?.trim().startsWith(text)
+  )
+  if (!label) throw new Error(`no label "${text}"`)
+  const input = document.getElementById(label.htmlFor)
+  if (!(input instanceof HTMLInputElement)) throw new Error(`label "${text}" names no input`)
+  return input
+}
+
+async function type(input: HTMLInputElement, value: string) {
+  input.value = value
+  input.dispatchEvent(new Event('input'))
+  input.dispatchEvent(new Event('blur'))
+  await flushPromises()
+}
+
+async function submit() {
+  form().dispatchEvent(new Event('submit', { cancelable: true }))
+  await flushPromises()
+}
+
+const describedText = (input: HTMLElement) =>
+  (input.getAttribute('aria-describedby') ?? '')
+    .split(' ')
+    .filter(Boolean)
+    .map((id) => document.getElementById(id)?.textContent?.trim())
+    .join(' ')
+
+describe('BookingEventModal', () => {
+  beforeEach(() => {
+    i18n.global.locale.value = 'en-US'
+  })
+
+  it('is a dialog named after its title', async () => {
+    await mountModal()
+
+    const titleId = dialog().getAttribute('aria-labelledby')
+    expect(document.getElementById(present(titleId, 'title id'))?.textContent?.trim()).toBe(
+      'Add booking'
+    )
+  })
+
+  it('names the close button', async () => {
+    await mountModal()
+
+    const close = Array.from(dialog().querySelectorAll('button')).find(
+      (button) => button.getAttribute('aria-label') === 'Close'
+    )
+    expect(close).toBeDefined()
+  })
+
+  it('labels every field and fills it from the draft', async () => {
+    await mountModal()
+
+    expect(inputLabelled('Title').value).toBe('')
+    expect(inputLabelled('Start date').value).toBe('2099-01-01')
+    expect(inputLabelled('Start time').value).toBe('10:00')
+    expect(inputLabelled('End date').value).toBe('2099-01-01')
+    expect(inputLabelled('End time').value).toBe('11:00')
+    for (const label of ['Start date', 'Start time', 'End date', 'End time']) {
+      expect(inputLabelled(label).getAttribute('aria-required')).toBe('true')
+    }
+    expect(inputLabelled('Title').getAttribute('aria-required')).toBeNull()
+  })
+
+  it('emits the corrected dates on submit', async () => {
+    const wrapper = await mountModal()
+
+    await type(inputLabelled('Title'), 'Render')
+    await type(inputLabelled('End time'), '12:30')
+    await submit()
+
+    expect(wrapper.emitted('submit')).toEqual([[{ ...draft, title: 'Render', endTime: '12:30' }]])
+  })
+
+  it('does not accept an end before the start, and says why on the field', async () => {
+    const wrapper = await mountModal()
+
+    await type(inputLabelled('End date'), '2098-12-31')
+    await submit()
+
+    expect(wrapper.emitted('submit')).toBeUndefined()
+    const end = inputLabelled('End date')
+    expect(end.getAttribute('aria-invalid')).toBe('true')
+    expect(describedText(end)).toBe("The booking end time can't be before the start time")
+    expect(dialog().querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+      "The booking end time can't be before the start time"
+    )
+  })
+
+  it('moves the focus to the first wrong field when submit fails', async () => {
+    await mountModal({ draft: { ...draft, endTime: '09:00' } })
+
+    await submit()
+
+    expect(document.activeElement).toBe(inputLabelled('End date'))
+  })
+
+  it('shows no errors before the user touches a field', async () => {
+    await mountModal({ draft: { ...draft, endTime: '09:00' } })
+
+    expect(dialog().querySelector('[aria-invalid="true"]')).toBeNull()
+    expect(dialog().querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it('announces the API error and ties it to the fields', async () => {
+    await mountModal({ apiError: 'The booking does not fit in requested date' })
+
+    const alert = present(dialog().querySelector('[data-slot="booking-api-error"]'), 'API error')
+    expect(alert.getAttribute('role')).toBe('alert')
+    expect(describedText(inputLabelled('Start date'))).toBe(
+      'The booking does not fit in requested date'
+    )
+  })
+
+  it('warns when the range overlaps a slot another booking could be displaced from', async () => {
+    await mountModal({
+      overridableWindows: [
+        { start: new Date('2099-01-01T09:00'), end: new Date('2099-01-01T10:30') }
+      ]
+    })
+
+    const warning = present(
+      dialog().querySelector('[data-slot="booking-overridable-warning"]'),
+      'warning'
+    )
+    expect(warning.getAttribute('role')).toBe('status')
+    expect(warning.textContent).toContain('lower priority')
+  })
+
+  it('follows the times of the form when it warns', async () => {
+    await mountModal({
+      overridableWindows: [
+        { start: new Date('2099-01-01T12:00'), end: new Date('2099-01-01T13:00') }
+      ]
+    })
+    expect(dialog().querySelector('[data-slot="booking-overridable-warning"]')).toBeNull()
+
+    await type(inputLabelled('Start time'), '12:30')
+    await type(inputLabelled('End time'), '12:45')
+
+    expect(dialog().querySelector('[data-slot="booking-overridable-warning"]')).not.toBeNull()
+  })
+
+  it('blocks a second submit while the first is in flight', async () => {
+    await mountModal({ submitting: true })
+
+    const button = present(
+      dialog().querySelector<HTMLButtonElement>('button[type="submit"]'),
+      'submit'
+    )
+    expect(button.disabled).toBe(true)
+    expect(button.getAttribute('aria-busy')).toBe('true')
+  })
+
+  it('emits close from the cancel button', async () => {
+    const wrapper = await mountModal()
+
+    const cancel = present(
+      Array.from(dialog().querySelectorAll('button')).find(
+        (button) => button.textContent?.trim() === 'Cancel'
+      ),
+      'cancel'
+    )
+    cancel.click()
+
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+})

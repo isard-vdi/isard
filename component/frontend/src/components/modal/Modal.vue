@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Icon } from '@/components/icon'
 import { computed, type HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
+import { i18n } from '@/lib/i18n'
 
 interface Props {
   title?: string
@@ -45,6 +46,8 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const emit = defineEmits(['close'])
+
+const closeLabel = computed(() => i18n.global.t('components.modal.close'))
 
 const escapeCloses = computed(() => props.closeOnEscape ?? props.closeOnBackdropClick)
 
@@ -126,9 +129,10 @@ const sizeClasses = {
           v-if="props.showCloseButton"
           hierarchy="link-color"
           class="absolute top-3 right-3 z-20 cursor-pointer"
+          :aria-label="closeLabel"
           @click="emit('close')"
         >
-          <Icon name="x" :stroke-color="props.closeButtonColor" size="md" />
+          <Icon aria-hidden="true" name="x" :stroke-color="props.closeButtonColor" size="md" />
         </Button>
       </DialogHeader>
 

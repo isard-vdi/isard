@@ -4,14 +4,20 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { nextTick, reactive } from 'vue'
 
 import { Scheduler, computeRange, toDate, type SchedulerEvent } from '@/components/scheduler'
+import { toast } from '@/components/ui/toast'
 import { i18n } from '@/lib/i18n'
+import { formatAsDate, formatAsTime } from '@/lib/booking/date-utils'
 
 const PENDING = vi.hoisted(() => Symbol('pending'))
 const route = vi.hoisted(() => ({ params: { type: 'desktop', id: 'd1' } }))
 const api = vi.hoisted(() => ({
   responses: {} as Record<string, unknown>,
-  calls: [] as string[]
+  calls: [] as string[],
+  posts: [] as { url: string; body: unknown }[],
+  postResult: undefined as unknown
 }))
+
+vi.mock('@/components/ui/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
@@ -32,12 +38,18 @@ vi.mock('@/gen/oas/apiv4/client.gen', () => ({
       }
       return { data: response, error: undefined }
     }),
+    post: vi.fn(async ({ url, body }: { url: string; body: unknown }) => {
+      api.posts.push({ url, body })
+      if (api.postResult) throw api.postResult
+      return { data: { id: 'new' }, error: undefined }
+    }),
     getConfig: () => ({ baseUrl: 'http://test' })
   }
 }))
 
 import BookingView from './BookingView.vue'
 
+afterEach(() => document.body.replaceChildren())
 enableAutoUnmount(afterEach)
 
 const URL = {
@@ -143,12 +155,14 @@ describe('BookingView', () => {
     vi.setSystemTime(NOW)
     i18n.global.locale.value = 'en-US'
     api.calls = []
+    vi.mocked(toast.error).mockClear()
+    api.posts = []
+    api.postResult = undefined
     serve()
   })
 
   afterEach(() => {
     vi.useRealTimers()
-    document.body.replaceChildren()
   })
 
   it("shows the desktop's bookings and plan windows at their local times", async () => {
@@ -327,18 +341,185 @@ describe('BookingView', () => {
     expect(eventTexts(wrapper, ':not([data-background])')).toHaveLength(1)
   })
 
-  it('creates nothing when the grid is dragged', async () => {
-    const wrapper = await mountView()
-    const lane = wrapper.find('[data-slot="scheduler-week-lane"]')
+  function present<T>(value: T | null | undefined, what: string): T {
+    if (value == null) throw new Error(`missing ${what}`)
+    return value
+  }
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
+  const openDialog = () => present(dialog(), 'dialog')
+  const field = (label: string) => {
+    const element = present(
+      Array.from(openDialog().querySelectorAll('label')).find((candidate) =>
+        candidate.textContent?.trim().startsWith(label)
+      ),
+      `label ${label}`
+    )
+    return document.getElementById(element.htmlFor) as HTMLInputElement
+  }
+  const submitModal = async () => {
+    present(openDialog().querySelector('form'), 'form').dispatchEvent(
+      new Event('submit', { cancelable: true })
+    )
+    await flushPromises()
+    await nextTick()
+  }
+  const dragLane = async (wrapper: Wrapper) => {
+    const lanes = wrapper.findAll('[data-slot="scheduler-week-lane"]')
+    const lane = present(lanes[lanes.length - 1], 'lane')
     ;(lane.element as HTMLElement).getBoundingClientRect = () =>
       ({ top: 0, height: 240 }) as DOMRect
-
     await lane.trigger('pointerdown', { clientY: 100, pointerId: 1 })
     await lane.trigger('pointermove', { clientY: 140, pointerId: 1 })
     await lane.trigger('pointerup', { clientY: 140, pointerId: 1 })
+    await flushPromises()
+    const [payload] = present(
+      wrapper.findComponent(Scheduler).emitted('dragCreate'),
+      'drag'
+    )[0] as [{ start: Date; end: Date }]
+    return payload
+  }
 
-    const scheduler = wrapper.findComponent(Scheduler)
-    expect(scheduler.emitted('dragCreate')).toBeUndefined()
-    expect(scheduler.emitted('cellClick')).toBeUndefined()
+  it('opens the booking modal with the dragged range', async () => {
+    const wrapper = await mountView()
+
+    const { start, end } = await dragLane(wrapper)
+
+    expect(dialog()).not.toBeNull()
+    expect(field('Start date').value).toBe(formatAsDate(start))
+    expect(field('Start time').value).toBe(formatAsTime(start))
+    expect(field('End date').value).toBe(formatAsDate(end))
+    expect(field('End time').value).toBe(formatAsTime(end))
+  })
+
+  const notice = () => openDialog().querySelector('[data-slot="booking-start-adjusted"]')
+
+  it('opens the dragged range without a notice when it respects the advance time', async () => {
+    const wrapper = await mountView()
+
+    await dragLane(wrapper)
+
+    expect(dialog()).not.toBeNull()
+    expect(notice()).toBeNull()
+  })
+
+  it('tells why the start was moved when a drag begins inside the advance time', async () => {
+    const wrapper = await mountView()
+    const { start } = await dragLane(wrapper)
+    present(
+      Array.from(openDialog().querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Cancel'
+      ),
+      'cancel'
+    ).click()
+    await flushPromises()
+    vi.setSystemTime(new Date(start.getTime() - 10 * 60_000))
+
+    await dragLane(wrapper)
+
+    expect(notice()?.getAttribute('role')).toBe('status')
+    expect(notice()?.textContent?.trim()).toBe(
+      `The start was moved to ${field('Start time').value} because the booking requires 30 minutes' notice.`
+    )
+    const moved = new Date(`${field('Start date').value}T${field('Start time').value}`)
+    expect(moved.getTime()).toBeGreaterThan(Date.now() + 30 * 60_000)
+  })
+
+  it('refuses a drag over an existing booking of the item and says so', async () => {
+    const first = await mountView()
+    const { start, end } = await dragLane(first)
+    first.unmount()
+    document.body.replaceChildren()
+    serve({
+      desktopBookings: [
+        { ...booking, start: start.toISOString(), end: end.toISOString() },
+        morning,
+        noon
+      ]
+    })
+    const wrapper = await mountView()
+
+    await dragLane(wrapper)
+
+    expect(dialog()).toBeNull()
+    expect(toast.error).toHaveBeenCalledWith('There is already a booking at this time.')
+  })
+
+  it('opens the modal when the drag only touches the end of an existing booking', async () => {
+    const first = await mountView()
+    const { start, end } = await dragLane(first)
+    first.unmount()
+    document.body.replaceChildren()
+    serve({
+      desktopBookings: [
+        {
+          ...booking,
+          start: new Date(start.getTime() - 60 * 60_000).toISOString(),
+          end: start.toISOString()
+        },
+        morning,
+        noon
+      ]
+    })
+    const wrapper = await mountView()
+
+    await dragLane(wrapper)
+
+    expect(dialog()).not.toBeNull()
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(field('End time').value).toBe(formatAsTime(end))
+  })
+
+  it('opens the booking modal from the add booking button, starting in the future', async () => {
+    const wrapper = await mountView()
+
+    const add = present(
+      wrapper.findAll('#statusbar button').find((b) => b.text() === 'Add booking'),
+      'add booking'
+    )
+    await add.trigger('click')
+    await flushPromises()
+
+    const start = new Date(`${field('Start date').value}T${field('Start time').value}`)
+    const end = new Date(`${field('End date').value}T${field('End time').value}`)
+    expect(start.getTime()).toBeGreaterThan(NOW.getTime())
+    expect(end.getTime() - start.getTime()).toBe(60 * 60_000)
+  })
+
+  it('creates the booking, closes the modal and reloads the calendar', async () => {
+    const wrapper = await mountView()
+    const { start, end } = await dragLane(wrapper)
+    const loadsBefore = api.calls.filter((url) => url === URL.desktopBookings).length
+
+    await submitModal()
+
+    expect(api.posts).toEqual([
+      {
+        url: '/api/v4/item/booking/event',
+        body: {
+          item_id: 'd1',
+          item_type: 'desktop',
+          title: null,
+          start: start.toISOString(),
+          end: end.toISOString()
+        }
+      }
+    ])
+    expect(dialog()).toBeNull()
+    expect(api.calls.filter((url) => url === URL.desktopBookings).length).toBeGreaterThan(
+      loadsBefore
+    )
+  })
+
+  it("keeps the modal open with the API's reason when the booking is refused", async () => {
+    api.postResult = { error: 'conflict', description_code: 'booking_does_not_fit_date' }
+    const wrapper = await mountView()
+    await dragLane(wrapper)
+
+    await submitModal()
+
+    expect(dialog()).not.toBeNull()
+    expect(openDialog().querySelector('[data-slot="booking-api-error"]')?.textContent?.trim()).toBe(
+      'The booking does not fit in requested date'
+    )
   })
 })

@@ -67,6 +67,7 @@ const AVAILABILITY_VARIANT: Record<string, SchedulerEventVariant> = {
 export type BookingSchedulerEvent = SchedulerEvent & {
   layer: BookingLayer
   full?: boolean
+  overridable?: boolean
   itemId?: string
   itemType?: string
 }
@@ -100,7 +101,8 @@ export function toSchedulerEvent(input: ApiBookingInput): BookingSchedulerEvent 
       variant: AVAILABILITY_VARIANT[eventType] ?? 'success',
       class: windowVariants({ window: eventType === 'overridable' ? 'overridable' : 'available' }),
       background: true,
-      layer: 'availability'
+      layer: 'availability',
+      overridable: eventType === 'overridable'
     }
   }
   return {
@@ -128,6 +130,12 @@ export function availabilityWindows(
     .map((event) => ({ start: toDate(event.start), end: toDate(event.end) }))
     .filter((window) => window.start < range.end && window.end > range.start)
     .sort((a, b) => a.start.getTime() - b.start.getTime())
+}
+
+export function overridableWindows(events: BookingSchedulerEvent[]): { start: Date; end: Date }[] {
+  return events
+    .filter((event) => event.overridable)
+    .map((event) => ({ start: toDate(event.start), end: toDate(event.end) }))
 }
 
 /** Cards for every part of `range` that neither a plan window nor a full slot covers. */

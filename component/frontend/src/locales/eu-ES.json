@@ -3106,7 +3106,30 @@
           "deployment": "Hedapen honek ez du GPU profilik, eta ezin da erreserbatu."
         },
         "nothing-bookable": "Ezin da ezer erreserbatu data hauetan.",
-        "all-booked": "Data hauetan dena erreserbatuta dago."
+        "all-booked": "Data hauetan dena erreserbatuta dago.",
+        "modal": {
+          "title": "Izenburu",
+          "title-placeholder": "Sartu izenburu bat",
+          "start-date": "Hasiera-data",
+          "start-time": "Hasteko ordua",
+          "end-date": "Amaiera-data",
+          "end-time": "Azken ordua",
+          "create": {
+            "button": "Gehitu erreserba",
+            "modal-title": "Gehitu erreserba",
+            "success": "Erreserba sortu da",
+            "description": "Aukeratu noiz hasten eta amaitzen den erreserba.",
+            "overridable-warning": "Ordutegi honek lehentasun txikiagoko erreserbak ditu. Jarraitzen baduzu, kaltetuta gera daitezke.",
+            "start-adjusted": "Hasiera {time}-etara aldatu da, erreserbak {minutes} minutuko aurrerapena behar duelako.",
+            "overlap": "Dagoeneko badago erreserba bat ordutegi horretan."
+          },
+          "cancel": "Utzi"
+        }
+      },
+      "errors": {
+        "past-booking": "Ezin da erreserbarik sortu iraganean",
+        "end-before-start": "Erreserbaren amaiera-ordua ezin da izan hasiera-ordua baino lehenagokoa",
+        "minimum-time": "Erreserbak 5 minutu iraun behar du gutxienez"
       }
     },
     "calendar": {
@@ -3274,6 +3297,9 @@
     },
     "locale-switch": {
       "save-error": "Ezin izan da hizkuntza gorde. Aurrekoa mantentzen da."
+    },
+    "modal": {
+      "close": "Itxi"
     }
   },
   "authentication": {
@@ -3507,7 +3533,14 @@
         "generic": "Errore bat gertatu da",
         "not_found": "Erreserba ez da aurkitu",
         "booking_exceeds_max_time": "Ezin duzu GPUa hainbeste denboraz erreserbatu. Hautatu lehenagoko amaiera-ordu bat.",
-        "deployment_reservables_not_equal": "Hedapen honetako mahaigainek GPU profil desberdinak dituzte, eta ezin da erreserbatu."
+        "deployment_reservables_not_equal": "Hedapen honetako mahaigainek GPU profil desberdinak dituzte, eta ezin da erreserbatu.",
+        "booking_overlaps": "Zure erreserba GPU honetako beste erreserba batekin gainjartzen da",
+        "booking_too_short": "Erreserbak 5 minutu iraun behar du gutxienez",
+        "booking_in_the_past": "Ezin da erreserbarik sortu iraganean",
+        "booking_within_forbid_time": "Denbora gehiago behar duzu erreserba sortzeko",
+        "booking_end_before_start": "Erreserbaren amaiera-ordua ezin da izan hasiera-ordua baino lehenagokoa",
+        "booking_now_deployment": "Hedapen bateko kideak ezin du mahaigain hau orain erreserbatu",
+        "no_reservables": "Mahaigain honek ez du GPU profilik erreserbatzeko."
       }
     },
     "new-media": {

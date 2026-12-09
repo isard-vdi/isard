@@ -3091,7 +3091,30 @@
           "deployment": "This deployment has no GPU profile, so it can't be booked."
         },
         "nothing-bookable": "Nothing can be booked on these dates.",
-        "all-booked": "Everything is booked on these dates."
+        "all-booked": "Everything is booked on these dates.",
+        "modal": {
+          "title": "Title",
+          "title-placeholder": "Enter a title",
+          "start-date": "Start date",
+          "start-time": "Start time",
+          "end-date": "End date",
+          "end-time": "End time",
+          "create": {
+            "modal-title": "Add booking",
+            "button": "Add booking",
+            "success": "Booking created",
+            "description": "Choose when the booking starts and ends.",
+            "overridable-warning": "This time includes bookings with a lower priority. If you continue, they may be affected.",
+            "start-adjusted": "The start was moved to {time} because the booking requires {minutes} minutes' notice.",
+            "overlap": "There is already a booking at this time."
+          },
+          "cancel": "Cancel"
+        }
+      },
+      "errors": {
+        "past-booking": "Can't create a booking in the past",
+        "end-before-start": "The booking end time can't be before the start time",
+        "minimum-time": "The booking must last at least 5 minutes"
       }
     },
     "calendar": {
@@ -3274,6 +3297,9 @@
     },
     "locale-switch": {
       "save-error": "Could not save the language. The previous one is kept."
+    },
+    "modal": {
+      "close": "Close"
     }
   },
   "authentication": {
@@ -3582,7 +3608,14 @@
         "booking_deployment_delete_stop": "The deployment must be stopped to delete this booking",
         "not_found": "Booking not found",
         "booking_exceeds_max_time": "You can't book the GPU for that long. Pick an earlier end time.",
-        "deployment_reservables_not_equal": "The desktops in this deployment have different GPU profiles, so it can't be booked."
+        "deployment_reservables_not_equal": "The desktops in this deployment have different GPU profiles, so it can't be booked.",
+        "booking_overlaps": "Your booking overlaps with another booking on this GPU",
+        "booking_too_short": "The booking must last at least 5 minutes",
+        "booking_in_the_past": "Can't create a booking in the past",
+        "booking_within_forbid_time": "You need more advance time in order to create the booking",
+        "booking_end_before_start": "The booking end time can't be before the start time",
+        "booking_now_deployment": "A deployment member can't book this desktop to start it now",
+        "no_reservables": "This desktop has no GPU profile to book."
       }
     },
     "edit-deployment": {

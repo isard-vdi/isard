@@ -80,7 +80,7 @@ const nextBookingText = computed(() => {
       </span>
     </div>
     <div v-if="showAddBooking" class="ml-auto">
-      <Button hierarchy="secondary-color" size="sm" @click="emit('addBooking')">
+      <Button icon="plus" @click="emit('addBooking')">
         {{ t('components.bookings.item.status-bar.buttons.add-booking') }}
       </Button>
     </div>

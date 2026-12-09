@@ -4,25 +4,37 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 
+import BookingEventModal from '@/components/booking/BookingEventModal.vue'
 import BookingScheduler from '@/components/booking/BookingScheduler.vue'
 import BookingStatusBar, { type NextBooking } from '@/components/booking/BookingStatusBar.vue'
 import { EmptyState, PageContainer } from '@/components/page'
-import { computeRange, type SchedulerView } from '@/components/scheduler'
+import {
+  computeRange,
+  toDate,
+  type SchedulerCreatePayload,
+  type SchedulerView
+} from '@/components/scheduler'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { toast } from '@/components/ui/toast'
 import {
   getAllDeploymentsOptions,
   getUserDesktopsOptions
 } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
 import {
   availabilityWindows,
+  overridableWindows,
   unavailableEvents,
   type BookingLayer,
   type BookingSchedulerEvent
 } from '@/lib/booking/adapter'
+import { describeApiError } from '@/lib/api-errors'
 import type { BookingItemType, BookingReturnType } from '@/lib/booking/constants'
+import { formatAsDate, formatAsTime } from '@/lib/booking/date-utils'
 import { bookingLoadError } from '@/lib/booking/load-error'
+import { toLocalDate, type BookingEventDraft } from '@/lib/booking/schema'
 import { useItemBookings } from '@/composables/useBookingCalendar'
+import { useBookingMutations } from '@/composables/useBookingMutations'
 import { useBookingPriority } from '@/composables/useBookingPriority'
 
 const route = useRoute()
@@ -101,6 +113,9 @@ const showsAvailability = computed(() => returnType.value === 'all' && isSuccess
 const windows = computed(() =>
   showsAvailability.value ? availabilityWindows(events.value, visibleRange.value) : []
 )
+const overridable = computed(() =>
+  showsAvailability.value ? overridableWindows(events.value) : []
+)
 const nothingBookable = computed(() => showsAvailability.value && windows.value.length === 0)
 const allBooked = computed(() => nothingBookable.value && events.value.some((event) => event.full))
 
@@ -111,6 +126,111 @@ const unavailable = computed<BookingSchedulerEvent[]>(() =>
 const visibleEvents = computed<BookingSchedulerEvent[]>(() =>
   [...events.value, ...unavailable.value].filter((event) => layers[event.layer])
 )
+
+const LEAD_MINUTES = 5
+const SNAP_MINUTES = 15
+const DEFAULT_MINUTES = 60
+
+const { createEvent } = useBookingMutations()
+
+const modalOpen = ref(false)
+const apiError = ref('')
+const notice = ref('')
+const draft = ref<BookingEventDraft>({
+  title: '',
+  startDate: '',
+  startTime: '',
+  endDate: '',
+  endTime: ''
+})
+
+// The server refuses a start up to the rule's advance time from now (the limit itself included),
+// so the first quarter hour offered is strictly after it.
+const earliestStart = () => {
+  const lead = Math.max(LEAD_MINUTES, priority.value.forbidTime)
+  const date = new Date(Date.now() + lead * 60_000)
+  const snap = SNAP_MINUTES * 60_000
+  const rounded = Math.ceil(date.getTime() / snap) * snap
+  return new Date(
+    rounded === date.getTime() && lead === priority.value.forbidTime ? rounded + snap : rounded
+  )
+}
+
+const defaultEnd = (start: Date) => {
+  const minutes = priority.value.maxTime > 0 ? priority.value.maxTime : DEFAULT_MINUTES
+  return new Date(start.getTime() + Math.min(DEFAULT_MINUTES, minutes) * 60_000)
+}
+
+function openCreate(start: Date, end: Date, adjustedNotice = '') {
+  apiError.value = ''
+  notice.value = adjustedNotice
+  draft.value = {
+    title: '',
+    startDate: formatAsDate(start),
+    startTime: formatAsTime(start),
+    endDate: formatAsDate(end),
+    endTime: formatAsTime(end)
+  }
+  modalOpen.value = true
+}
+
+const onAddBooking = () => {
+  const start = earliestStart()
+  openCreate(start, defaultEnd(start))
+}
+
+const onDragCreate = ({ start, end }: SchedulerCreatePayload) => {
+  const earliest = earliestStart()
+  const adjusted = start.getTime() < earliest.getTime()
+  const from = adjusted ? earliest : start
+  const to = end.getTime() > from.getTime() ? end : defaultEnd(from)
+  const taken = events.value.some(
+    (event) => event.layer === 'bookings' && toDate(event.start) < to && toDate(event.end) > from
+  )
+  if (taken) {
+    toast.error(t('components.bookings.item.modal.create.overlap'))
+    return
+  }
+  openCreate(
+    from,
+    to,
+    adjusted
+      ? t('components.bookings.item.modal.create.start-adjusted', {
+          time: formatAsTime(from),
+          minutes: Math.max(LEAD_MINUTES, priority.value.forbidTime)
+        })
+      : ''
+  )
+}
+
+const closeModal = () => {
+  modalOpen.value = false
+  apiError.value = ''
+}
+
+const submitBooking = (value: BookingEventDraft) => {
+  apiError.value = ''
+  createEvent.mutate(
+    {
+      body: {
+        item_id: itemId.value,
+        item_type: itemType.value,
+        title: value.title.trim() || null,
+        start: toLocalDate(value.startDate, value.startTime).toISOString(),
+        end: toLocalDate(value.endDate, value.endTime).toISOString()
+      }
+    },
+    {
+      onSuccess: () => {
+        closeModal()
+        toast.success(t('components.bookings.item.modal.create.success'))
+      },
+      onError: (error: unknown) => {
+        apiError.value = describeApiError(error, i18n, 'booking')
+      }
+    }
+  )
+}
 </script>
 
 <template>
@@ -148,7 +268,7 @@ const visibleEvents = computed<BookingSchedulerEvent[]>(() =>
         <BookingStatusBar
           :priority="priority"
           :next-booking="nextBooking"
-          :show-add-booking="false"
+          @add-booking="onAddBooking"
         />
         <p
           v-if="nothingBookable"
@@ -167,7 +287,7 @@ const visibleEvents = computed<BookingSchedulerEvent[]>(() =>
           v-model:view="view"
           v-model:anchor="anchor"
           :events="visibleEvents"
-          readonly
+          @drag-create="onDragCreate"
         >
           <template #toolbar>
             <div class="flex flex-wrap items-center gap-2">
@@ -200,5 +320,15 @@ const visibleEvents = computed<BookingSchedulerEvent[]>(() =>
         </BookingScheduler>
       </template>
     </div>
+    <BookingEventModal
+      :open="modalOpen"
+      :draft="draft"
+      :submitting="createEvent.isPending.value"
+      :api-error="apiError"
+      :notice="notice"
+      :overridable-windows="overridable"
+      @close="closeModal"
+      @submit="submitBooking"
+    />
   </PageContainer>
 </template>
