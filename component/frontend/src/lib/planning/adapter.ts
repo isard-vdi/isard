@@ -1,6 +1,7 @@
 import type { PlanningItem, ReservableItemResponse } from '@/gen/oas/apiv4'
 import type { TimelineItem, TimelineRow } from '@/components/timeline'
-import { parseApiDate } from '@/lib/booking/date-utils'
+import { formatAsDate, formatAsTime, parseApiDate } from '@/lib/booking/date-utils'
+import type { PlanningCardOption, PlanningDraft } from './schema'
 
 export type GpuCard = ReservableItemResponse
 
@@ -64,4 +65,24 @@ export function toTimelineItems(
     description: plan.units != null ? unitsLabel(plan.units) : undefined,
     variant: planState(plan, now) === 'finished' ? 'muted' : 'default'
   }))
+}
+
+export function toCardOptions(cards: GpuCard[]): PlanningCardOption[] {
+  return cards.map((card) => ({ id: card.id, name: card.name, profiles: card.profiles_enabled }))
+}
+
+export function toDraft(
+  cardId: string,
+  subitemId: string,
+  start?: Date,
+  end?: Date
+): PlanningDraft {
+  return {
+    cardId,
+    subitemId,
+    startDate: start ? formatAsDate(start) : '',
+    startTime: start ? formatAsTime(start) : '',
+    endDate: end ? formatAsDate(end) : '',
+    endTime: end ? formatAsTime(end) : ''
+  }
 }

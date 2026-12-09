@@ -3163,6 +3163,22 @@
       }
     },
     "planning": {
+      "modal": {
+        "create-title": "New plan",
+        "create-description": "Make a GPU card available for one profile during a time window.",
+        "card": "GPU card",
+        "select-card": "Select a GPU card",
+        "profile": "Profile",
+        "select-profile": "Select a profile",
+        "start-date": "Start date",
+        "start-time": "Start time",
+        "end-date": "End date",
+        "end-time": "End time",
+        "moved-to-now": "The time you picked has already passed, so the plan now starts at the next available time. Check the dates before creating it.",
+        "cancel": "Cancel",
+        "create": "Create plan"
+      },
+      "new": "New plan",
       "units": "{n} unit | {n} units",
       "timeline": {
         "label": "GPU planning",
@@ -3171,6 +3187,15 @@
       "forbidden": {
         "title": "You can't manage plans",
         "description": "Ask an administrator for permission to manage the GPU plans of your category."
+      },
+      "errors": {
+        "past-start": "A plan can't start in the past.",
+        "end-before-start": "The end must be after the start.",
+        "too-short": "A plan must last at least 5 minutes.",
+        "overlap": "Another plan already uses this GPU card at that time."
+      },
+      "toasts": {
+        "created": "Plan created"
       }
     },
     "notification-modal": {
@@ -3690,6 +3715,23 @@
         "storage_fix_not_needed": "The disk no longer needs this fix.",
         "storage_fix_in_progress": "The disk is already being worked on. Wait until it finishes.",
         "generic": "The disk could not be fixed. Please try again."
+      }
+    },
+    "planning": {
+      "errors": {
+        "generic": "An error has occurred",
+        "conflict": "Another plan already uses this GPU card at that time.",
+        "not_found": "Plan not found",
+        "forbidden": "You don't have permission to manage plans on this GPU card.",
+        "insufficient_permissions": "You don't have permission to manage plans on this GPU card.",
+        "invalid_date_range": "The end must be after the start.",
+        "invalid_start_date": "The start date is not valid.",
+        "invalid_end_date": "The end date is not valid.",
+        "plan_in_the_past": "A plan can't end in the past.",
+        "subitem_not_enabled_on_item": "This GPU card doesn't offer that profile.",
+        "reservable_item_not_found": "GPU card not found",
+        "incorrect_new_plan_body_data": "The plan data is not valid.",
+        "unable_to_insert": "The plan couldn't be saved."
       }
     }
   },

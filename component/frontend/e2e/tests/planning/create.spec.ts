@@ -35,8 +35,6 @@ test.use(USE)
 const isCreate = (url: string) => new URL(url).pathname === '/api/v4/item/planning'
 
 test.describe('Planning: creating', () => {
-  test.fail(true, 'The planning page has no plan creation yet')
-
   test('12. New plan creates a plan from the modal', async ({ page, world, sessionAs, signIn }) => {
     const admin = await sessionAs('admin')
     const now = planningNow()
