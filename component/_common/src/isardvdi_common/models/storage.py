@@ -2217,7 +2217,7 @@ class Storage(RethinkCustomBase):
         return True
 
     #: the transformations prepare_base_change applies to the copy
-    BASE_CHANGES = ("dig_holes",)
+    BASE_CHANGES = ("dig_holes", "repair_leaks", "repair_all")
 
     def _is_base_with_descendants(self, action):
         return disk_actions.is_base(
@@ -2691,6 +2691,11 @@ class Storage(RethinkCustomBase):
                 f"Storage {self.id} is neither damaged nor carrying a repair_leaks "
                 "mark; there is nothing to repair.",
                 description_code="storage_not_repairable",
+            )
+
+        if self._is_base_with_descendants("prepare_base_change"):
+            return self.prepare_base_change(
+                user_id, f"repair_{what}", priority=priority, timeout=timeout
             )
 
         # Captured before set_maintenance flips the row: the result handler

@@ -754,8 +754,11 @@ def handle_base_change_swapped(
             # this swap's own chain is still pending; the delete only touches the copy
             base.discard_base_change(task.user_id, blocking=False)
         return
+    update = {"status": "ready"}
+    if change != "dig_holes":
+        update["damage_reason"] = None
     Storage.update_document_if(
-        storage_id, {"status": "ready"}, field="status", values=("maintenance",)
+        storage_id, update, field="status", values=("maintenance",)
     )
     base.status_logs = list(base.status_logs or []) + [
         {
@@ -764,9 +767,9 @@ def handle_base_change_swapped(
             "note": f"{change} swapped in on a verified copy; chain parked {parked_s}s",
         }
     ]
-    Storage.clear_pending(storage_id, "swap_base")
+    for mark in ("swap_base", change if change == "dig_holes" else "repair_leaks"):
+        Storage.clear_pending(storage_id, mark)
     if change == "dig_holes":
-        Storage.clear_pending(storage_id, "dig_holes")
         Storage.apply_dig_result(storage_id, result.get("after"))
     if result.get("unopenable"):
         Storage.flag_pending(

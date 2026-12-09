@@ -91,6 +91,7 @@ def _stub_task_creation(monkeypatch, storage):
         "maintenance", action
     )
     storage.__dict__["create_task"] = lambda **kw: captured.update(kw) or "task-1"
+    storage.__dict__["_is_base_with_descendants"] = lambda action: False
     monkeypatch.setattr(
         storage_mod.StoragePool,
         "get_best_for_action",

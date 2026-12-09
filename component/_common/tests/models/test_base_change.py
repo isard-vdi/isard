@@ -388,3 +388,17 @@ def test_the_copy_expires_after_the_configured_days():
     ):
         assert not storage_module.base_change_expired(mark, now=1_000_000 + 86400)
         assert storage_module.base_change_expired(mark, now=1_000_000 + 3 * 86400)
+
+
+@pytest.mark.parametrize("what", ["leaks", "all"])
+def test_a_damaged_base_is_repaired_on_a_copy(what):
+    with (
+        patch.object(Storage, "_is_base_with_descendants", return_value=True),
+        patch.object(Storage, "prepare_base_change", return_value="t-prep") as prep,
+        patch.object(Storage, "set_maintenance") as park,
+        patch.object(Storage, "create_task") as create,
+    ):
+        assert _base(status="damaged").repair("admin", what) == "t-prep"
+    assert prep.call_args.args == ("admin", f"repair_{what}")
+    park.assert_not_called()
+    create.assert_not_called()

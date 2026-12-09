@@ -329,3 +329,62 @@ def test_a_filesystem_without_locks_leaves_the_swap_to_the_parked_rows(
     _swap(chain, prepared)
 
     assert _same_view(chain["child"], chain["witness"])
+
+
+@pytest.fixture
+def damaged_chain(tmp_path, monkeypatch, request):
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import _qcow2_fabricate as fab
+
+    base = str(tmp_path / "base.qcow2")
+    getattr(fab, f"fabricate_{request.param}_qcow2")(base)
+    child = str(tmp_path / "child.qcow2")
+    _run("qemu-img", "create", "-q", "-f", "qcow2", "-b", base, "-F", "qcow2", child)
+    _run("qemu-io", "-c", "write -P 0xcd 0 64k", child)
+    witness = str(tmp_path / "witness.qcow2")
+    _run("qemu-img", "convert", "-U", "-O", "qcow2", child, witness)
+    monkeypatch.setattr(task, "_dependent_candidates", lambda: [base, child])
+    monkeypatch.setattr(task, "_redis_connection", lambda: None)
+    return {"base": base, "child": child, "witness": witness, "dir": tmp_path}
+
+
+def _check(path):
+    from storage_lib import qcow
+
+    return qcow.qemu_img_check_report(path)
+
+
+@pytest.mark.parametrize(
+    "damaged_chain, change",
+    [("leaky", "repair_leaks"), ("leaky", "repair_all"), ("corrupt", "repair_all")],
+    indirect=["damaged_chain"],
+)
+def test_a_damaged_base_is_repaired_on_its_copy_and_swapped_in(damaged_chain, change):
+    before = _digest(damaged_chain["base"])
+    assert (
+        not _check(damaged_chain["base"])["ok"]
+        or _check(damaged_chain["base"])["leaks"]
+    )
+
+    prepared = _prepare(damaged_chain, change)
+
+    assert _digest(damaged_chain["base"]) == before
+    clean = _check(prepared["copy_path"])
+    assert clean["ok"] and not clean["leaks"]
+    _swap(damaged_chain, prepared)
+    after = _check(damaged_chain["base"])
+    assert after["ok"] and not after["leaks"]
+    assert _same_view(damaged_chain["child"], damaged_chain["witness"])
+
+
+@pytest.mark.parametrize("damaged_chain", ["corrupt"], indirect=True)
+def test_a_leak_repair_cannot_stand_in_for_a_corrupt_base(damaged_chain):
+    before = _digest(damaged_chain["base"])
+
+    with pytest.raises(RuntimeError, match=BASE_CHANGE_UNVERIFIED):
+        _prepare(damaged_chain, "repair_leaks")
+
+    assert _digest(damaged_chain["base"]) == before
+    assert not os.path.exists(task.pending_copy_path(damaged_chain["base"]))

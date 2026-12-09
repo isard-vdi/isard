@@ -3188,7 +3188,7 @@ def dig_holes(storage_path, verify=False, desktop_disk=False):
 
 
 #: the transformations a base change applies to its copy
-BASE_CHANGES = ("dig_holes",)
+BASE_CHANGES = ("dig_holes", "repair_leaks", "repair_all")
 
 
 def pending_copy_path(storage_path):
@@ -3341,7 +3341,17 @@ def prepare_base_change(storage_path, change, min_free_bytes=None):
                 ),
                 report_progress=False,
             )
-            _punch(copy_path)
+            if change == "dig_holes":
+                _punch(copy_path)
+            else:
+                try:
+                    _run_cancellable(
+                        ["qemu-img", "check", "-r", change[len("repair_") :]]
+                        + ["--output=json", copy_path]
+                    )
+                except CalledProcessError as exc:
+                    if exc.returncode == 130:
+                        raise
             os.utime(
                 copy_path,
                 ns=(os_stat(storage_path).st_atime_ns, int(original["mtime_ns"])),

@@ -112,6 +112,17 @@ def test_a_swap_releases_the_chain_and_settles_the_base():
     assert "parked" in base.status_logs[-1]["note"]
 
 
+def test_a_swapped_repair_clears_the_damage():
+    S, _, _ = _swapped(
+        _task("swap_base", result={"after": 4, "unopenable": []}),
+        change="repair_all",
+        previous="damaged",
+    )
+    update = S.update_document_if.call_args.args[1]
+    assert update == {"status": "ready", "damage_reason": None}
+    S.apply_dig_result.assert_not_called()
+
+
 @pytest.mark.parametrize("status", ["failed", "canceled", "stopped"])
 def test_a_swap_that_did_not_finish_keeps_the_change_pending(status):
     S, base, _ = _swapped(_task("swap_base", status, exc="swap_base refused: open"))
