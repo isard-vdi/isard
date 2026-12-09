@@ -170,6 +170,8 @@ def test_the_chains_that_park_the_row_finalize_as_its_owner():
         patch.object(Storage, "create_task") as mock_create,
         patch("isardvdi_common.models.storage.StoragePool") as mock_pool,
         patch.object(Storage, "set_maintenance"),
+        patch.object(Storage, "_refusal", return_value=None),
+        patch.object(Storage, "_refuse_if_path_backs_disks"),
         patch.object(
             Storage,
             "path",
@@ -194,6 +196,8 @@ def test_set_path_finds_the_file_at_the_new_path():
         patch.object(Storage, "create_task") as mock_create,
         patch("isardvdi_common.models.storage.StoragePool") as mock_pool,
         patch.object(Storage, "set_maintenance"),
+        patch.object(Storage, "_refusal", return_value=None),
+        patch.object(Storage, "_refuse_if_path_backs_disks"),
         patch.object(
             Storage,
             "path",

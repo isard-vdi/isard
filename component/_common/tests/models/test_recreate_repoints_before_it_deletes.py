@@ -106,6 +106,8 @@ def chain(monkeypatch):
                 "type": "qcow2",
                 "directory_path": "/isard/templates",
                 "parent": None,
+                "status": "ready",
+                "perms": ["r"],
             }
         )
 

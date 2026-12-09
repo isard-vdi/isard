@@ -138,10 +138,12 @@ def template_chain_kwargs():
         # fleet; admission has its own tests.
         patch.object(Storage, "_preflight_lane"),
         patch.object(Storage, "exists", return_value=True),
-        # The guard reads the row; the desktop's disk is ready.
+        # The guard reads the row; the desktop's disk is ready and has no children.
         patch.object(
             Storage, "get", return_value={"id": DESKTOP_STORAGE_ID, "status": "ready"}
         ),
+        patch("isardvdi_common.lib.storage.actions.has_dependents", return_value=False),
+        patch.object(Storage, "_blocks_on_header_dependents", return_value=False),
         patch.object(
             Storage,
             "pool",

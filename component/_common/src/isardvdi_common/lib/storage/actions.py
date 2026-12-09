@@ -99,9 +99,7 @@ DISK_ACTIONS = {
         Access.WRITE, statuses=None, domains=None, children_block=False
     ),
     "delete": DiskAction(Access.WRITE, statuses=None),
-    "template_from_desktop": DiskAction(
-        Access.WRITE, domains=None, children_block=False
-    ),
+    "template_from_desktop": DiskAction(Access.WRITE, domains=None),
     "resize": _WRITER,
     "virt_win_reg": _WRITER,
     "sparsify": _COSTLY_WRITER,
@@ -210,6 +208,15 @@ def has_dependents(storage, include_deleted=False):
     if not include_deleted:
         return bool(storage.children)
     return bool(storage.get_children([storage.id], include_deleted=True))
+
+
+def is_template_disk(domain_kinds, perms):
+    """Whether a disk may have derived disks: only templates use it and its ``perms`` lack ``w``."""
+    return (
+        perms is not None
+        and "w" not in perms
+        and all(kind == "template" for kind in domain_kinds)
+    )
 
 
 def status_refusal(action, storage_id, status):

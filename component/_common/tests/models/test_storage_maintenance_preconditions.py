@@ -23,6 +23,13 @@ from isardvdi_common.helpers.error_factory import Error
 from isardvdi_common.models.storage import Storage
 
 
+@pytest.fixture(autouse=True)
+def _restore_storage_properties(monkeypatch):
+    # _bare rebinds these on the class; monkeypatch puts the real ones back
+    monkeypatch.setattr(Storage, "domains", Storage.domains)
+    monkeypatch.setattr(Storage, "children", Storage.children)
+
+
 def _bare(status, domains=(), children=()):
     storage = Storage.__new__(Storage)
     storage.__dict__["id"] = "s-1"

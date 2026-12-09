@@ -116,6 +116,8 @@ def parent_and_child(admin_client: IsardClient, conn) -> Iterator[tuple[str, str
     try:
         parent = _create_disk(admin_client)
         created.insert(0, parent)
+        # only a template disk has children: one nothing uses and nobody may write
+        r.table("storage").get(parent).update({"perms": ["r"]}).run(conn)
         child = _create_disk(admin_client, parent=parent)
         created.insert(0, child)
         yield parent, child

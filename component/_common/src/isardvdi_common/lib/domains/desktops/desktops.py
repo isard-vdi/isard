@@ -1503,23 +1503,9 @@ class DesktopsProcessed(RethinkSharedConnection):
                 description_code="storage_has_recycled_children",
             )
 
-        ## Block conversion if the template's disk still has dependent
-        ## (backing-child) storages. The route already enforces the
-        ## DOMAIN-level ``template_has_no_children`` guard, but that keys on
-        ## ``domains.parents``; if that ever diverges from the real
-        ## ``storage.parent`` chain, the disk move below would trip
-        ## ``set_maintenance('move')``'s ``storage_has_children`` — a plain
-        ## Exception surfaced as a generic 500 *after* the kind flip
-        ## (leaving the domain half-converted). Fail here with a typed 428
-        ## before any mutation so the caller gets an actionable error and
-        ## the template is left untouched.
-        if template.storages and template.storages[0].children:
-            raise Error(
-                "precondition_required",
-                f"Template {data['template_id']} disk has dependent disks; "
-                "cannot convert to desktop",
-                description_code="storage_has_children",
-            )
+        ## every disk the desktop will write passes the move guard before the row changes
+        for storage in template.storages:
+            storage.guard("move")
 
         ## TODO: Delete deployments if any
 
@@ -1549,30 +1535,33 @@ class DesktopsProcessed(RethinkSharedConnection):
         desktop_data = {**desktop_data, **new_desktop_data}
 
         with cls._rdb_context():
+            original = (
+                r.table("domains").get(data["template_id"]).run(cls._rdb_connection)
+            )
             r.table("domains").get(data["template_id"]).update(desktop_data).run(
                 cls._rdb_connection
             )
 
         # move template disk to desktops path
         if len(template.storages) > 0:
+            storage = template.storages[0]
             # the row was born as a template's and nothing else rewrites the marker
-            Storage.update_document(
-                template.storages[0].id, {"perms": ["r", "w"]}, validate=False
-            )
+            Storage.update_document(storage.id, {"perms": ["r", "w"]}, validate=False)
             try:
-                storage = template.storages[0]
                 storage.rsync(
                     template.user,
                     f"{storage.directory_path_as_usage('desktop')}/{storage.id}.{storage.type}",
                     priority="low",
                     method="auto",
                 )
-            except Error:
-                # Already a typed Error — let it propagate so the
-                # original description / status code reach the client
-                # instead of being masked as a generic 500.
-                raise
             except Exception as exc:
+                Storage.update_document(storage.id, {"perms": ["r"]}, validate=False)
+                with cls._rdb_context():
+                    r.table("domains").get(data["template_id"]).replace(original).run(
+                        cls._rdb_connection
+                    )
+                if isinstance(exc, Error):
+                    raise
                 raise Error(
                     "internal_server",
                     f"Unable to move template disk to desktops path: {exc}",
