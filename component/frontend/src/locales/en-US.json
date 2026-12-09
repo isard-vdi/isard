@@ -3641,6 +3641,7 @@
         "service_temporarily_unavailable": "The service is temporarily unavailable. Please try again in a few minutes.",
         "generic": "The desktop could not be started. Please try again.",
         "desktop_storage_not_ready": "The desktop's disk is not ready yet. Wait a few minutes and try again.",
+        "desktop_disk_not_its_own": "The desktop's disk is also a template's disk and cannot be started. Contact your administrator.",
         "storage_not_found": "The desktop's disk could not be found. Contact your administrator.",
         "deployment_start_user_quota_exceeded": "The deployment has reached its maximum of running desktops. Stop one to start another.",
         "desktop_start_group_limit_exceeded": "The group has reached its limit of running desktops.",

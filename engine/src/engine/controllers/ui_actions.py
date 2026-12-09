@@ -361,6 +361,10 @@ class UiActions(object):
             numa_opts=numa_opts,
         )
 
+    @staticmethod
+    def _start_refusal(id_domain):
+        return Domain.exists(id_domain) and Domain(id_domain).start_refusal()
+
     def start_domain_from_xml(
         self,
         xml,
@@ -376,6 +380,11 @@ class UiActions(object):
         viewer_passwd="",
         numa_opts=None,
     ):
+        refused = self._start_refusal(id_domain)
+        if refused:
+            log.error(f"Domain {id_domain} not started: {refused[1]}")
+            update_domain_status("Failed", id_domain, detail=refused[1])
+            return False
         failed = False
         no_hyp_reason = None
         if pool_id in self.manager.pools.keys():

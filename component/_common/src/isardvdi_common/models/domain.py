@@ -150,6 +150,16 @@ class Domain(RethinkCustomBase):
                 return False
         return True
 
+    def start_refusal(self):
+        """``(description_code, detail)`` that keeps this desktop off its disks, or None."""
+        for disk in self.storages:
+            if any(getattr(d, "kind", None) == "template" for d in disk.domains):
+                return (
+                    "desktop_disk_not_its_own",
+                    f"Desktop disk {disk.id} is also a template's disk",
+                )
+        return None
+
     @classmethod
     def get_with_storage(cls, storage):
         """
