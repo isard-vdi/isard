@@ -1,0 +1,36 @@
+# Images built, tagged and scanned by the pipeline; shared with the container scan child pipeline.
+.images:
+  containers:
+    - apiv4
+    - changefeed
+    - change-handler
+    - scheduler
+    - authentication
+    - backupninja
+    - bastion
+    - db
+    - engine
+    - grafana
+    - guac
+    - hypervisor
+    - notifier
+    - openapi
+    - sessions
+    - socketio
+    - squid
+    - static
+    - stats-go
+    - stats-rethinkdb
+    - storage
+    - storage-vdo-stats
+    - webapp
+    - websockify
+  extra:
+    - codegen
+    - check
+    - check-client
+    - vpn
+    - orchestrator
+    - portal
+    - video
+    - monitor-proxy
