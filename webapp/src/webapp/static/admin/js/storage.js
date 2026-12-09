@@ -1764,20 +1764,19 @@ $(document).on('click', '.btn-sparsify-now', function () {
 // row action: give back the zero blocks of a disk (fallocate --dig-holes)
 $(document).on('click', '.btn-dig-holes-now', function () {
   const id = $(this).data('id');
-  // A base its descendants read is always verified: the dig button for a
-  // read-only disk forces verify on and locks the checkbox.
-  const forceVerify = String($(this).data('force-verify')) === '1';
-  const verifyField = forceVerify
-    ? '<label><input type="checkbox" class="dig-holes-verify" checked disabled> Verify the content (always on for a base its descendants read)</label>'
-    : '<label><input type="checkbox" class="dig-holes-verify"> Verify the content (reads the disk twice, about 10 minutes per 100 GiB)</label>';
+  // a read-only disk may be a base other disks read: that one is changed on a copy
+  const maybeBase = String($(this).data('maybe-base')) === '1';
+  const how = maybeBase
+    ? 'If other disks read it, a dug copy is made and verified beside it while they keep running, and it waits as swap_base until it is swapped in with every derived desktop stopped.'
+    : 'Its content does not change; the disk and its desktop are in maintenance while it is dug.';
   new PNotify({
     title: 'Confirmation Needed',
-    text: `Give back the zero blocks of disk ${escapeHtmlText(id)}? Its content does not change; the disk and its desktop are in maintenance while it is dug.<br>${verifyField}`,
+    text: `Give back the zero blocks of disk ${escapeHtmlText(id)}? ${how}<br><label><input type="checkbox" class="dig-holes-verify"> Verify the content of an in-place dig (reads the disk twice, about 10 minutes per 100 GiB)</label>`,
     text_escape: false,
     hide: false, opacity: 0.9, confirm: { confirm: true },
     buttons: { closer: false, sticker: false }, addclass: 'pnotify-center'
   }).get().on('pnotify.confirm', function () {
-    const verify = forceVerify || $(this).find('.dig-holes-verify').is(':checked');
+    const verify = $(this).find('.dig-holes-verify').is(':checked');
     $.ajax({
       type: 'PUT',
       url: `/api/v4/item/storage/${id}/dig-holes/priority/low?verify=${verify}`,
@@ -1787,6 +1786,59 @@ $(document).on('click', '.btn-dig-holes-now', function () {
       },
       error: function (xhr) {
         new PNotify({ title: 'ERROR giving back zero blocks', text: xhr.responseJSON ? xhr.responseJSON.description : 'Something went wrong', type: 'error', hide: true, delay: 5000, opacity: 1 });
+      }
+    });
+  }).on('pnotify.cancel', function () { });
+});
+
+// What a swap of a prepared base copy answered: its task, or the desktops it stopped first.
+function baseChangeApplyNotice (id, data) {
+  if (data && data.stopping && data.stopping.length) {
+    return `Stopping ${data.stopping.length} derived desktop(s) of ${id}; the copy is swapped in once they are stopped.`;
+  }
+  return `Swapping the prepared copy of ${id} in.`;
+}
+
+$(document).on('click', '.btn-base-change-apply', function () {
+  const id = $(this).data('id');
+  new PNotify({
+    title: 'Confirmation Needed',
+    text: `Swap the verified copy of ${escapeHtmlText(id)} in? Every derived disk and desktop is parked for the seconds it takes; it is refused while any derived desktop is running.<br><label><input type="checkbox" class="base-change-force"> Stop the running derived desktops first</label>`,
+    text_escape: false,
+    hide: false, opacity: 0.9, confirm: { confirm: true },
+    buttons: { closer: false, sticker: false }, addclass: 'pnotify-center'
+  }).get().on('pnotify.confirm', function () {
+    const force = $(this).find('.base-change-force').is(':checked');
+    $.ajax({
+      type: 'PUT',
+      url: `/api/v4/item/storage/${id}/base-change/apply?force=${force}`,
+      contentType: 'application/json',
+      success: function (data) {
+        new PNotify({ title: 'Queued', text: baseChangeApplyNotice(id, data), type: 'success', hide: true, delay: 4000, opacity: 1 });
+      },
+      error: function (xhr) {
+        new PNotify({ title: 'ERROR swapping the prepared copy', text: xhr.responseJSON ? xhr.responseJSON.description : 'Something went wrong', type: 'error', hide: true, delay: 6000, opacity: 1 });
+      }
+    });
+  }).on('pnotify.cancel', function () { });
+});
+
+$(document).on('click', '.btn-base-change-discard', function () {
+  const id = $(this).data('id');
+  new PNotify({
+    title: 'Confirmation Needed',
+    text: `Discard the prepared copy of ${escapeHtmlText(id)}? The disk itself was never written.`,
+    hide: false, opacity: 0.9, confirm: { confirm: true },
+    buttons: { closer: false, sticker: false }, addclass: 'pnotify-center'
+  }).get().on('pnotify.confirm', function () {
+    $.ajax({
+      type: 'DELETE',
+      url: `/api/v4/item/storage/${id}/base-change`,
+      success: function () {
+        new PNotify({ title: 'Queued', text: `Discarding the prepared copy of ${id}.`, type: 'success', hide: true, delay: 2500, opacity: 1 });
+      },
+      error: function (xhr) {
+        new PNotify({ title: 'ERROR discarding the prepared copy', text: xhr.responseJSON ? xhr.responseJSON.description : 'Something went wrong', type: 'error', hide: true, delay: 5000, opacity: 1 });
       }
     });
   }).on('pnotify.cancel', function () { });
@@ -2955,10 +3007,13 @@ function storageRowActions (row) {
     buttons.push(`<button type="button" data-id="${id}" class="btn btn-pill-right btn-info btn-xs btn-check-integrity" title="Check integrity (qemu-img check)"><i class="fa fa-stethoscope"></i></button>`);
     buttons.push(`<button type="button" data-id="${id}" class="btn btn-pill-right btn-info btn-xs btn-zero-scan-now" title="Count the zero blocks a dig would give back (reads the whole file)"><i class="fa fa-calculator"></i></button>`);
     buttons.push(`<button type="button" data-id="${id}" class="btn btn-pill-right btn-primary btn-xs btn-sparsify-now" title="Sparsify disk (costly)"><i class="fa fa-compress"></i></button>`);
-    // A read-only disk may be a base its descendants read: offer the dig anyway
-    // (the API refuses a non-base) and force verify, since a base is always verified.
-    const digForceVerify = Array.isArray(row.perms) && !row.perms.includes('w') ? ' data-force-verify="1"' : '';
-    buttons.push(`<button type="button" data-id="${id}"${digForceVerify} class="btn btn-pill-right btn-primary btn-xs btn-dig-holes-now" title="Give back zero blocks of a stopped desktop's disk, or a base its descendants read (costly; the content does not change)"><i class="fa fa-eraser"></i></button>`);
+    // a read-only disk may be a base its descendants read: offer the dig, the API decides
+    const digMaybeBase = Array.isArray(row.perms) && !row.perms.includes('w') ? ' data-maybe-base="1"' : '';
+    buttons.push(`<button type="button" data-id="${id}"${digMaybeBase} class="btn btn-pill-right btn-primary btn-xs btn-dig-holes-now" title="Give back zero blocks of a stopped desktop's disk, or prepare a verified dug copy of a base its descendants read (costly; the content does not change)"><i class="fa fa-eraser"></i></button>`);
+  }
+  if ((row.status === 'ready' || row.status === 'damaged') && row.pending_actions && row.pending_actions.swap_base) {
+    buttons.push(`<button type="button" data-id="${id}" class="btn btn-pill-right btn-success btn-xs btn-base-change-apply" title="Swap the prepared and verified copy in (every derived desktop must be stopped)"><i class="fa fa-exchange"></i></button>`);
+    buttons.push(`<button type="button" data-id="${id}" class="btn btn-pill-right btn-default btn-xs btn-base-change-discard" title="Discard the prepared copy"><i class="fa fa-times"></i></button>`);
   }
   if (row.status === 'ready' && row.pending_actions && row.pending_actions.repair_leaks) {
     buttons.push(`<button type="button" data-id="${id}" class="btn btn-pill-right btn-warning btn-xs btn-repair-leaks" title="Repair leaks (qemu-img check -r leaks)"><i class="fa fa-medkit"></i></button>`);
