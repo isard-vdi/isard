@@ -44,15 +44,16 @@ def run(
     hyper: str = HYPER_CONTAINER,
     timeout: float = 30.0,
     wait: float = 25.0,
+    shell: tuple[str, ...] = ("/bin/sh", "-c"),
 ) -> tuple[int, str, str]:
-    """Run ``sh -c command`` in the guest; return (exit code, stdout, stderr)."""
+    """Run ``command`` through ``shell`` in the guest; return (exit code, stdout, stderr)."""
     pid = _agent(
         domain_id,
         {
             "execute": "guest-exec",
             "arguments": {
-                "path": "/bin/sh",
-                "arg": ["-c", command],
+                "path": shell[0],
+                "arg": [*shell[1:], command],
                 "capture-output": True,
             },
         },

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import time
 import uuid
@@ -34,7 +35,12 @@ POOL = os.environ.get("CHAIN_POOL", "00000000-0000-0000-0000-000000000000")
 WORKER_QUEUE = f"storage.{POOL}.default.maintenance"
 WITNESS_ROOT = "/isard/volatile/chain-matrix"
 SYNTH_ROOT = "/isard/volatile/chain-matrix-synth"
-BASE_MARK = "/var/tmp/chain-base.bin"
+WINDOWS = os.environ.get("CHAIN_GUEST", "linux") == "windows"
+# the IsardVDI test image keeps / read-only and writes only to /data
+MARK_DIR = os.environ.get("CHAIN_MARK_DIR", "/var/tmp")
+MARK_MAX_MIB = int(os.environ.get("CHAIN_MARK_MAX_MIB") or 0)
+SERVICES_CHECK = os.environ.get("CHAIN_SERVICES_CHECK")
+POWERSHELL = ("powershell.exe", "-NoProfile", "-NonInteractive", "-Command")
 REFUSAL_WORDS = (
     "child",
     "depend",
@@ -43,8 +49,6 @@ REFUSAL_WORDS = (
     "backing file of",
     "descendant",
 )
-NEEDS_GUARDS = "needs the worker and registry guards"
-NEEDS_BASE_CHANGE = "needs the two-phase base change"
 NEEDS_IDENTITY = "needs the template identity generalization"
 
 
@@ -121,7 +125,11 @@ def _guest(domain_id, script, timeout=600, tries=5):
     for _ in range(tries):
         try:
             rc, stdout, stderr = guest_agent.run(
-                domain_id, script, timeout=60.0, wait=timeout
+                domain_id,
+                script,
+                timeout=60.0,
+                wait=timeout,
+                shell=POWERSHELL if WINDOWS else ("/bin/sh", "-c"),
             )
             return rc, (stdout + stderr).strip()
         except (RuntimeError, TimeoutError, subprocess.TimeoutExpired) as exc:
@@ -131,7 +139,60 @@ def _guest(domain_id, script, timeout=600, tries=5):
 
 
 def _guest_up(domain_id):
-    return _guest(domain_id, "true", timeout=10, tries=1)[0] == 0
+    return _guest(domain_id, "exit 0", timeout=10, tries=1)[0] == 0
+
+
+def _mark_path(name):
+    return rf"C:\chain-{name}.bin" if WINDOWS else f"{MARK_DIR}/chain-{name}.bin"
+
+
+BASE_MARK = _mark_path("base")
+
+
+def _mib(mib):
+    return min(mib, MARK_MAX_MIB) if MARK_MAX_MIB else mib
+
+
+def _write_script(path, mib, random=True):
+    """A guest script that writes ``mib`` MiB to ``path``, flushes it and prints its sha256."""
+    mib = _mib(mib)
+    if WINDOWS:
+        fill = "(New-Object Random).NextBytes($b); " if random else ""
+        return (
+            '$ErrorActionPreference="Stop"; '
+            f"$b=New-Object byte[] ({mib}MB); {fill}"
+            f'[IO.File]::WriteAllBytes("{path}",$b); Write-VolumeCache -DriveLetter C; '
+            f'(Get-FileHash "{path}" -Algorithm SHA256).Hash.ToLower()'
+        )
+    src = "/dev/urandom" if random else "/dev/zero"
+    return (
+        f"dd if={src} of={path} bs=1048576 count={mib} 2>/dev/null"
+        f" && sync && sha256sum {path}"
+    )
+
+
+def _sums_script(*paths):
+    if WINDOWS:
+        listed = ",".join(f'"{p}"' for p in paths)
+        return f"Get-FileHash {listed} -Algorithm SHA256 | % {{ $_.Hash.ToLower() }}"
+    return "sha256sum " + " ".join(paths)
+
+
+def _trim_script():
+    if WINDOWS:
+        return (
+            '$ErrorActionPreference="Stop"; $p="C:\\chain-trim.bin"; '
+            "$b=New-Object byte[] (64MB); (New-Object Random).NextBytes($b); "
+            "[IO.File]::WriteAllBytes($p,$b); Write-VolumeCache -DriveLetter C; "
+            "Remove-Item $p; Optimize-Volume -DriveLetter C -ReTrim -Verbose 4>&1; "
+            '"rc=$LASTEXITCODE"'
+        )
+    return (
+        f"rm -f {MARK_DIR}/chain-trim; "
+        f"dd if=/dev/urandom of={MARK_DIR}/chain-trim bs=1048576 "
+        f"count={_mib(64)} 2>/dev/null "
+        f"&& sync && rm -f {MARK_DIR}/chain-trim && fstrim -v {MARK_DIR} ; echo rc=$?"
+    )
 
 
 @dataclass
@@ -244,19 +305,21 @@ class Chain:
             )
 
     def write_mark(self, dom: Domain, mark, mib=16):
-        rc, out = _guest(
-            dom.id, f"head -c {mib}M /dev/urandom > {mark} && sync && sha256sum {mark}"
-        )
+        rc, out = _guest(dom.id, _write_script(mark, mib))
         assert rc == 0, out
         dom.mark, dom.mark_sha = mark, out.split()[0]
 
     def read_marks(self, dom: Domain):
         """Problems reading back the desktop's own mark and the base mark."""
         problems = []
-        rc, out = _guest(dom.id, f"sha256sum {dom.mark} {BASE_MARK}")
+        rc, out = _guest(dom.id, _sums_script(dom.mark, BASE_MARK))
         sums = out.split()
         if rc != 0 or dom.mark_sha not in sums or self.base_sha not in sums:
             problems.append(f"{dom.name}: marks read differently: {out[:200]!r}")
+        if SERVICES_CHECK:
+            rc, out = _guest(dom.id, SERVICES_CHECK)
+            if rc != 0:
+                problems.append(f"{dom.name}: services do not answer: {out[:200]!r}")
         return problems
 
     @property
@@ -274,9 +337,7 @@ def chain(admin_client: IsardClient, test_namespace: str):
     c.start(e.id, capture="build-E")
     c.write_mark(e, BASE_MARK, mib=32)
     c.base_sha = e.mark_sha
-    rc, out = _guest(
-        e.id, "head -c 64M /dev/zero > /var/tmp/chain-zeros && sync && echo ok"
-    )
+    rc, out = _guest(e.id, _write_script(_mark_path("zeros"), 64, random=False))
     assert rc == 0, out
     c.stop(e.id)
     t1 = Domain("T1", c.template(e.id, "mx_t1"))
@@ -284,7 +345,7 @@ def chain(admin_client: IsardClient, test_namespace: str):
     for name in ("D1", "D2"):
         dom = Domain(name, c.desktop(t1.id, f"mx_{name.lower()}"))
         c.start(dom.id, capture=f"build-{name}")
-        c.write_mark(dom, f"/var/tmp/chain-{name}.bin")
+        c.write_mark(dom, _mark_path(name))
         c.stop(dom.id)
         c.doms[name] = dom
     for dom in c.doms.values():
@@ -339,9 +400,11 @@ class Witness:
             for layer in self.chains[leaf]
         }
 
-    def problems(self, chain_may_change=()):
+    def problems(self, chain_may_change=(), moved=None):
+        """What reads differently now; ``moved`` maps a leaf to where a migration put it."""
         found = []
         for leaf in self.leaves:
+            now = (moved or {}).get(leaf, leaf)
             rc, out = _storage(
                 "qemu-img",
                 "compare",
@@ -350,17 +413,24 @@ class Witness:
                 "qcow2",
                 "-F",
                 "qcow2",
-                leaf,
+                now,
                 self.copies[leaf],
             )
             if rc != 0:
-                found.append(f"compare {leaf}: {out.splitlines()[-1:]}")
-            layers = _chain(leaf)
-            if leaf not in chain_may_change and layers != self.chains[leaf]:
+                found.append(f"compare {now}: {out.splitlines()[-1:]}")
+            layers = _chain(now)
+            if moved and leaf in moved:
+                if (len(layers), layers[-1]) != (
+                    len(self.chains[leaf]),
+                    self.chains[leaf][-1],
+                ):
+                    found.append(f"chain of {now} changed: {layers}")
+            elif leaf not in chain_may_change and layers != self.chains[leaf]:
                 found.append(f"chain of {leaf} changed: {layers}")
-            for layer in layers:
+            for i, layer in enumerate(layers):
                 rc, out = _storage("qemu-img", "check", "-U", "-q", layer)
-                if rc != 0 and rc != self.checks.get(layer, 0):
+                known = self.checks.get(self.chains[leaf][i], 0) if moved else 0
+                if rc != 0 and rc != self.checks.get(layer, known):
                     found.append(f"check {layer}: rc={rc} {out[-200:]}")
         if _sha(self.chain.t0_path) != self.t0_sha:
             found.append("T0 changed")
@@ -642,6 +712,207 @@ def test_worker_still_runs_a_writer_on_a_lone_disk(test_namespace, action):
         _drop_synth(synth)
 
 
+# the migration cases run before the registry cases, which add disks to the tree
+MIGRATION_POOL = os.environ.get("CHAIN_MIGRATION_POOL")
+MIGRATION_END = ("completed", "completed_with_skips", "failed", "canceled")
+
+
+def _pool_of(chain: Chain, path):
+    pools = list(r.table("storage_pool").run(chain.conn))
+    owning = [p for p in pools if path.startswith(p["mountpoint"].rstrip("/") + "/")]
+    return max(owning, key=lambda p: len(p["mountpoint"]))["id"]
+
+
+def _refresh_paths(chain: Chain):
+    for dom in chain.doms.values():
+        dom.storage_id, dom.path = chain.storage_of(dom.id)
+
+
+def _migration(chain: Chain, src, dst, tree, *, before_start=None):
+    """Run a one-tree migration to its end; ``(job, items)``."""
+    resp = chain.api(
+        "POST",
+        "/admin/storage/migrations",
+        {
+            "selection": {
+                "kind": "pool",
+                "src_pool_id": src,
+                "dst_pool_id": dst,
+                "tree_ids": [tree],
+            },
+            "config": {"verify": True, "min_free_pct": 0, "quarantine_after": 1},
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    mid = resp.json()["id"]
+    if before_start:
+        before_start()
+    resp = chain.api("POST", f"/admin/storage/migrations/{mid}/start")
+    assert resp.status_code == 200, resp.text
+    job = poll_for(
+        lambda: chain.api("GET", f"/admin/storage/migrations/{mid}").json(),
+        accept=lambda j: j.get("status") in MIGRATION_END,
+        timeout=2 * TASK_TIMEOUT,
+        interval=5.0,
+        message=f"migration {mid} did not end",
+    )
+    items = chain.api("GET", f"/admin/storage/migrations/{mid}/items", body=None).json()
+    return job, items.get("items", [])
+
+
+def _tree_rows(chain: Chain):
+    return {
+        d.name: r.table("storage")
+        .get(d.storage_id)
+        .pluck("directory_path", "status")
+        .run(chain.conn)
+        for d in (chain.doms["T1"], *chain.descendants)
+    }
+
+
+def _need_second_pool(case):
+    if not MIGRATION_POOL:
+        reason = (
+            "needs a second storage pool with room for the tree (CHAIN_MIGRATION_POOL)"
+        )
+        _report(case, "migration", "skipped", reason)
+        pytest.skip(reason)
+
+
+def test_migration_round_trip(chain: Chain):
+    """T1's tree to a second pool and back, compared at every hop."""
+    _need_second_pool("migration")
+    t1 = chain.doms["T1"]
+    _discard(chain, t1.storage_id)
+    home = _pool_of(chain, t1.path)
+    for dom in chain.descendants:
+        chain.start(dom.id, capture=f"migration-before-{dom.name}")
+        chain.stop(dom.id)
+    leaves = [d.path for d in chain.descendants] + [t1.path]
+    names = {d.path: d for d in (*chain.descendants, t1)}
+    witness = Witness(chain, "migration", leaves)
+    problems, hops = [], []
+    try:
+        for hop, (src, dst) in enumerate(
+            ((home, MIGRATION_POOL), (MIGRATION_POOL, home))
+        ):
+            job, items = _migration(chain, src, dst, t1.storage_id)
+            _refresh_paths(chain)
+            states = sorted({i["state"] for i in items})
+            hops.append(
+                f"{src[:8]}->{dst[:8]}: {job['status']} {states} T1 at {t1.path}"
+            )
+            if job["status"] != "completed":
+                problems.append(
+                    f"hop {hop}: {job['status']} {states} {[i.get('error') for i in items if i.get('error')]}"
+                )
+                break
+            moved = {leaf: names[leaf].path for leaf in leaves}
+            if _pool_of(chain, t1.path) != dst:
+                problems.append(
+                    f"hop {hop}: T1 is not on the destination pool: {t1.path}"
+                )
+            problems += witness.problems(moved=moved)
+            for dom in chain.descendants:
+                _, status = chain.start(
+                    dom.id, capture=f"migration-hop{hop}-{dom.name}"
+                )
+                if status not in ("Started", "WaitingIP"):
+                    problems.append(f"hop {hop}: {dom.name} does not boot ({status})")
+                    continue
+                problems += chain.read_marks(dom)
+                chain.stop(dom.id)
+            # the boots wrote to D1 and D2: the next hop compares against what they hold now
+            witness.drop()
+            leaves = [d.path for d in chain.descendants] + [t1.path]
+            names = {d.path: d for d in (*chain.descendants, t1)}
+            witness = Witness(chain, f"migration-{hop}", leaves)
+    finally:
+        witness.drop()
+    _report(
+        "migration",
+        "migration",
+        "fail" if problems else "pass",
+        f"{hops}; {problems}",
+    )
+    assert not problems, (hops, problems)
+
+
+@pytest.mark.parametrize("late", ["header_only_child", "child_after_the_plan"])
+def test_migration_refuses_a_child_it_does_not_move(chain: Chain, late):
+    """A header-only child, or a child made after the plan, keeps the tree home."""
+    case = f"migration_refuses_{late}"
+    _need_second_pool(case)
+    t1 = chain.doms["T1"]
+    _discard(chain, t1.storage_id)
+    home = _pool_of(chain, t1.path)
+    rows, sha, inode = _tree_rows(chain), _sha(t1.path), _inode(t1.path)
+    planted = {}
+
+    def plant():
+        if late == "header_only_child":
+            path = f"/isard/groups/{uuid.uuid4()}.qcow2"
+            _ok(
+                "qemu-img",
+                "create",
+                "-q",
+                "-f",
+                "qcow2",
+                "-b",
+                t1.path,
+                "-F",
+                "qcow2",
+                path,
+            )
+            planted["path"] = path
+        else:
+            planted["sid"], planted["path"] = _plant_child(
+                chain, t1.storage_id, t1.path
+            )
+
+    if late == "header_only_child":
+        plant()
+    try:
+        job, items = _migration(
+            chain,
+            home,
+            MIGRATION_POOL,
+            t1.storage_id,
+            before_start=plant if late == "child_after_the_plan" else None,
+        )
+        _refresh_paths(chain)
+        states = sorted({i["state"] for i in items})
+        child_opens = (
+            _storage("qemu-img", "info", "-U", "--backing-chain", planted["path"])[0]
+            == 0
+        )
+        home_again = (
+            _tree_rows(chain) == rows
+            and _sha(t1.path) == sha
+            and _inode(t1.path) == inode
+        )
+        errors = [i.get("error") or "" for i in items if i.get("error")]
+        for_the_child = errors and not any("recycle bin" in e for e in errors)
+        ok = (
+            job["status"] != "completed"
+            and for_the_child
+            and home_again
+            and child_opens
+        )
+        detail = (
+            f"job={job['status']} states={states} errors="
+            f"{[i.get('error') for i in items if i.get('error')][:2]}; tree home={home_again}; "
+            f"child opens={child_opens}"
+        )
+        _report(case, "migration", "pass" if ok else "fail", detail)
+        assert ok, detail
+    finally:
+        if planted.get("sid"):
+            _unplant(chain, planted["sid"])
+        elif planted.get("path"):
+            _storage("rm", "-f", planted["path"])
+
+
 def test_registry_creates_desktops_and_templates_as_ever(chain: Chain):
     """The chain the module built, booted and read back."""
     problems = []
@@ -752,7 +1023,7 @@ def test_registry_refuses_to_derive_from_a_desktop_disk(chain: Chain):
         sid = resp.json()["storage_id"]
         _task(chain.client, resp.json()["task_id"])
         _drop_storage(chain, sid)
-    ok = resp.status_code in (400, 409, 428)
+    ok = _refused(resp, "storage_parent_not_template")
     _report(
         "registry_refuses_derive_from_desktop",
         "registry",
@@ -872,12 +1143,103 @@ def test_registry_refuses_delete_path_of_a_base_with_children(chain: Chain):
         _storage("rm", "-rf", copy_dir)
 
 
-def test_registry_derive_and_park_race():
-    """200 rounds of deriving and parking a base at once never both succeed."""
-    _report("registry_derive_park_race", "registry", "skipped", NEEDS_GUARDS)
-    pytest.skip(
-        f"{NEEDS_GUARDS}: the park and the re-read of children are not atomic today"
-    )
+RACE_ROUNDS = int(os.environ.get("CHAIN_RACE_ROUNDS", "200"))
+
+_RACE = r"""
+import json, random, sys, threading, time
+from isardvdi_common.helpers.error_factory import Error
+from isardvdi_common.models.storage import Storage
+from isardvdi_common.models.task import Task
+from rethinkdb import r
+from isardvdi_common.connections.rethink_connection_factory import RethinkSharedConnection
+
+bid, rounds = sys.argv[1], int(sys.argv[2])
+started = time.monotonic()
+Storage(bid).set_maintenance("sparsify")
+park_s = time.monotonic() - started
+Storage.update_document_if(bid, {"status": "ready"}, field="status", values=("maintenance",))
+counts = {"both": 0, "derived": 0, "parked": 0, "neither": 0}
+children, refusals = [], {}
+for _ in range(rounds):
+    out = {}
+    go = threading.Barrier(2)
+
+    def derive():
+        go.wait()
+        time.sleep(random.uniform(0, 2.5 * park_s))
+        try:
+            child, task_id = Storage.create_new_storage("local-default-admin-admin", "desktop", bid, "1G")
+            out["derived"], out["task"] = child.id, task_id
+        except Error:
+            pass
+
+    def park():
+        go.wait()
+        try:
+            Storage(bid).set_maintenance("sparsify")
+            out["parked"] = True
+        except Error as exc:
+            code = getattr(exc, "description_code", None) or str(exc)[:40]
+            refusals[code] = refusals.get(code, 0) + 1
+
+    threads = [threading.Thread(target=derive), threading.Thread(target=park)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    key = "both" if "derived" in out and "parked" in out else ("derived" if "derived" in out else ("parked" if out else "neither"))
+    counts[key] += 1
+    if out.get("parked"):
+        Storage.update_document_if(bid, {"status": "ready"}, field="status", values=("maintenance",))
+    if out.get("derived"):
+        children.append(out["derived"])
+        # the child's create task holds the parent until it ends
+        end = time.monotonic() + 60
+        while time.monotonic() < end and Task.exists(out["task"]) and Task(out["task"]).job_status not in ("finished", "failed", "canceled", "stopped"):
+            time.sleep(0.5)
+        with RethinkSharedConnection._rdb_context():
+            r.table("storage").get(out["derived"]).delete().run(RethinkSharedConnection._rdb_connection)
+print("RESULT " + json.dumps({"counts": counts, "children": children, "park_s": round(park_s, 2), "park_refusals": refusals}))
+sys.stdout.flush()
+import os
+os._exit(0)
+"""
+
+
+def test_registry_derive_and_park_race(chain: Chain, test_namespace):
+    """Rounds of deriving and parking one template disk at once never both succeed."""
+    synth = _synth(test_namespace, with_child=False)
+    bid = os.path.basename(synth.base).split(".")[0]
+    r.table("storage").insert(
+        {
+            "id": bid,
+            "type": "qcow2",
+            "status": "ready",
+            "user_id": "local-default-admin-admin",
+            "directory_path": "/isard/templates",
+            "perms": ["r"],
+        }
+    ).run(chain.conn)
+    result = {}
+    try:
+        rc, out = _exec(
+            "isard-apiv4", "python3", "-c", _RACE, bid, str(RACE_ROUNDS), timeout=3600
+        )
+        line = [x for x in out.splitlines() if x.startswith("RESULT ")]
+        assert line, out[-1500:]
+        result = json.loads(line[-1][len("RESULT ") :])
+        counts = result["counts"]
+        ok = counts["both"] == 0 and counts["derived"] > 0 and counts["parked"] > 0
+        _report(
+            "registry_derive_park_race",
+            "registry",
+            "pass" if ok else "fail",
+            f"{RACE_ROUNDS} rounds: {counts}; one park alone {result['park_s']}s; park refusals {result['park_refusals']}",
+        )
+        assert ok, counts
+    finally:
+        r.table("storage").get(bid).delete().run(chain.conn)
+        for cid in result.get("children", []):
+            _storage("rm", "-f", f"/isard/groups/{cid}.qcow2")
+        _drop_synth(synth)
 
 
 def test_start_normal_desktops_without_extra_latency(chain: Chain):
@@ -941,16 +1303,6 @@ def test_start_refuses_a_desktop_sharing_a_template_disk(chain: Chain):
         ).run(chain.conn)
 
 
-def test_migration_round_trip_and_late_children(chain: Chain):
-    """Tree to a second pool and back; header-only child; child made after the plan."""
-    pools = r.table("storage_pool").count().run(chain.conn)
-    reason = (
-        f"needs a second storage pool with room for the tree (this stack has {pools})"
-    )
-    _report("migration", "migration", "skipped", reason)
-    pytest.skip(reason)
-
-
 def test_tools_repair_qcow2_refuses_a_base_with_a_child(test_namespace):
     """utils/repair-qcow2 refuses a base something backs onto."""
     synth = _synth(test_namespace)
@@ -1009,10 +1361,81 @@ def test_tools_sparsify_fails_closed_on_an_unreadable_child():
         _storage("rm", "-f", base, child)
 
 
-def test_detection_flags_a_desktop_with_a_child():
-    """The nightly read-only detection flags a desktop with a child and a touched base."""
-    _report("detection", "detection", "skipped", NEEDS_GUARDS)
-    pytest.skip(f"{NEEDS_GUARDS}: the detection does not exist yet")
+_DETECT = r"""
+import json, sys
+from isardvdi_common.lib.storage.storage import StorageProcessed
+res = StorageProcessed.run_integrity_detection()
+print("RESULT " + json.dumps({k: res[k] for k in ("scan_ok", "scanned", "failed_pools")} | {"findings": len(res["findings"])}, default=str))
+sys.stdout.flush()
+import os
+os._exit(0)
+"""
+
+
+def _review_mark(chain: Chain, sid):
+    return (
+        r.table("storage")
+        .get(sid)["pending_actions"]
+        .default({})
+        .run(chain.conn)
+        .get("review_dependents")
+    )
+
+
+@pytest.mark.parametrize("child", ["file_and_row", "row_only", "header_only"])
+def test_detection_flags_a_desktop_with_a_child_and_a_touched_base(
+    chain: Chain, test_namespace, child
+):
+    """The nightly read-only pass flags a desktop with a child, by row or by header, and a base written after it."""
+    w = chain.desktop(chain.doms["T1"].id, f"mx_detect_{child}")
+    w_sid, w_path = chain.storage_of(w)
+    child_sid, child_path = _plant_child(chain, w_sid, w_path)
+    if child == "row_only":
+        _ok("rm", "-f", child_path)
+    elif child == "header_only":
+        r.table("storage").get(child_sid).delete().run(chain.conn)
+    synth = _synth(test_namespace)
+    bid = os.path.basename(synth.base).split(".")[0]
+    cid = os.path.basename(synth.child).split(".")[0]
+    hours_ago = int(time.time()) - 7200
+    row = {"type": "qcow2", "status": "ready", "user_id": "local-default-admin-admin"}
+    r.table("storage").insert(
+        [
+            {**row, "id": bid, "directory_path": "/isard/templates", "perms": ["r"]},
+            {
+                **row,
+                "id": cid,
+                "parent": bid,
+                "directory_path": "/isard/groups",
+                "perms": ["r", "w"],
+                "status_logs": [{"time": hours_ago, "status": "ready"}],
+            },
+        ]
+    ).run(chain.conn)
+    _ok("touch", "-m", synth.base)
+    try:
+        rc, out = _exec("isard-apiv4", "python3", "-c", _DETECT, timeout=1800)
+        line = [x for x in out.splitlines() if x.startswith("RESULT ")]
+        assert line, out[-1500:]
+        res = json.loads(line[-1][len("RESULT ") :])
+        desktop, touched = _review_mark(chain, w_sid), _review_mark(chain, bid)
+        clean = _review_mark(chain, chain.doms["D2"].storage_id)
+        ok = res["scan_ok"] and bool(desktop) and bool(touched) and not clean
+        detail = (
+            f"{res}; desktop with child={desktop}; touched base={touched}; D2={clean}"
+        )
+        _report(
+            f"detection_{child}", "detection", "pass" if ok else "fail", detail[:400]
+        )
+        assert ok, detail
+    finally:
+        _unplant(chain, child_sid)
+        r.table("storage").get_all(bid, cid).delete().run(chain.conn)
+        _drop_synth(synth)
+        r.table("storage").get(w_sid).replace(
+            r.row.without({"pending_actions": {"review_dependents": True}})
+        ).run(chain.conn)
+        _gone(chain, "desktop", w)
 
 
 _LEAK = r"""
@@ -1126,7 +1549,7 @@ def test_base_change_prepare_digs_a_base_while_its_derivatives_run(chain: Chain)
     """Digging T1 with D1 running prepares a copy and leaves the base and D1's marks alone."""
     d1, t1 = chain.doms["D1"], chain.doms["T1"]
     _discard(chain, t1.storage_id)
-    chain.start(d1.id)
+    chain.start(d1.id, capture="base_change_prepare_dig_running-D1")
     sha, inode = _sha(t1.path), _inode(t1.path)
     try:
         resp = chain.api_when_idle(
@@ -1162,7 +1585,7 @@ def test_base_change_prepare_repairs_a_base_while_its_derivatives_run(chain: Cha
     d1, t1 = chain.doms["D1"], chain.doms["T1"]
     _discard(chain, t1.storage_id)
     _flag_leak(chain)
-    chain.start(d1.id)
+    chain.start(d1.id, capture="base_change_prepare_repair_running-D1")
     sha = _sha(t1.path)
     try:
         resp = chain.api_when_idle("PUT", f"/item/storage/{t1.storage_id}/repair/leaks")
@@ -1258,7 +1681,7 @@ def test_base_change_swap_with_d1_running_stays_pending(chain: Chain):
     """With D1 running the change stays pending and nothing is parked."""
     d1, t1 = chain.doms["D1"], chain.doms["T1"]
     _prepare_dig(chain, t1.storage_id)
-    chain.start(d1.id)
+    chain.start(d1.id, capture="base_change_swap_with_D1_running-D1")
     try:
         sha = _sha(t1.path)
         before = _statuses(chain)
@@ -1282,17 +1705,14 @@ def test_base_change_swap_with_d1_running_stays_pending(chain: Chain):
         chain.stop(d1.id)
 
 
-def test_base_change_swap_all_stopped_in_seconds(chain: Chain):
-    """With everything stopped the copy is swapped in within seconds and reads the same."""
+def _swap_prepared(chain: Chain, case):
+    """Swap T1's prepared copy in with everything stopped, verified around; ``(timing, problems)``."""
     t1 = chain.doms["T1"]
-    _discard(chain, t1.storage_id)
-    _prepare_dig(chain, t1.storage_id)
     timing = {}
 
     def swap():
-        copy_inode = _inode(
-            t1.path.rsplit("/", 1)[0] + "/." + t1.path.rsplit("/", 1)[1] + ".pending"
-        )
+        d, n = os.path.split(t1.path)
+        copy_inode = _inode(f"{d}/.{n}.pending")
         started = time.monotonic()
         resp = chain.api_when_idle(
             "PUT", f"/item/storage/{t1.storage_id}/base-change/apply"
@@ -1305,19 +1725,156 @@ def test_base_change_swap_all_stopped_in_seconds(chain: Chain):
         timing["renamed"] = _inode(t1.path) == copy_inode
         return resp
 
-    _, problems = _verify(chain, "base_change_swap_all_stopped_in_seconds", swap)
-    ok = (
-        not problems
-        and timing.get("renamed")
-        and "swapped in" in (timing.get("note") or "")
-    )
+    _, problems = _verify(chain, case, swap)
+    if not timing.get("renamed") or "swapped in" not in (timing.get("note") or ""):
+        problems.append("the copy was not swapped in")
+    return timing, problems
+
+
+def test_base_change_swap_all_stopped_in_seconds(chain: Chain):
+    """With everything stopped the copy is swapped in within seconds and reads the same."""
+    t1 = chain.doms["T1"]
+    _discard(chain, t1.storage_id)
+    _prepare_dig(chain, t1.storage_id)
+    timing, problems = _swap_prepared(chain, "base_change_swap_all_stopped_in_seconds")
     _report(
         "base_change_swap_all_stopped_in_seconds",
         "base change (swap)",
-        "pass" if ok else "fail",
+        "fail" if problems else "pass",
         f"{timing}; {problems}",
     )
-    assert ok, f"{timing} {problems}"
+    assert not problems, f"{timing} {problems}"
+
+
+def _fs_of(path):
+    """``(fstype, nfs version)`` of the mount that holds ``path`` in the storage container."""
+    best = ("", "", "")
+    for line in _ok("cat", "/proc/mounts").splitlines():
+        _, mnt, fstype, opts = line.split()[:4]
+        if (path == mnt or path.startswith(mnt.rstrip("/") + "/")) and len(mnt) > len(
+            best[0]
+        ):
+            best = (mnt, fstype, opts)
+    vers = [o.split("=", 1)[1] for o in best[2].split(",") if o.startswith("vers=")]
+    return best[1], (vers[0] if vers else None)
+
+
+def _prepare_while_running_then_swap(chain: Chain, case):
+    """Dig T1 with D1 running on it, then swap the copy in with everything stopped."""
+    d1, t1 = chain.doms["D1"], chain.doms["T1"]
+    _discard(chain, t1.storage_id)
+    chain.start(d1.id, capture=f"{case}-prepare-D1")
+    sha, inode = _sha(t1.path), _inode(t1.path)
+    try:
+        resp = chain.api_when_idle(
+            "PUT",
+            f"/item/storage/{t1.storage_id}/dig-holes/priority/default?verify=true",
+        )
+        assert resp.status_code == 200, resp.text
+        _task(chain.client, resp.json()["task_id"])
+        problems = chain.read_marks(d1)
+    finally:
+        chain.stop(d1.id)
+    if not (_sha(t1.path) == sha and _inode(t1.path) == inode):
+        problems.append("the base was written while it was prepared")
+    if not _pending(chain, t1.storage_id)[0]:
+        problems.append("no copy was prepared")
+        return {}, problems
+    timing, more = _swap_prepared(chain, case)
+    return timing, problems + more
+
+
+def test_base_change_swap_on_nfs_4_2(chain: Chain):
+    """The same two phases with the chain on NFS 4.2 and a guest running on it."""
+    fstype, vers = _fs_of(chain.doms["T1"].path)
+    if fstype != "nfs4" or vers != "4.2":
+        reason = (
+            f"this run's chain is on {fstype} {vers or ''}; the NFS 4.2 run covers it"
+        )
+        _report("base_change_swap_on_nfs_4_2", "base change (swap)", "skipped", reason)
+        pytest.skip(reason)
+    timing, problems = _prepare_while_running_then_swap(
+        chain, "base_change_swap_on_nfs_4_2"
+    )
+    _report(
+        "base_change_swap_on_nfs_4_2",
+        "base change (swap)",
+        "fail" if problems else "pass",
+        f"{timing}; {problems}",
+    )
+    assert not problems, f"{timing} {problems}"
+
+
+def test_base_change_swap_windows_11_chain(chain: Chain):
+    """The two phases on a Windows 11 chain, derivatives running while it prepares."""
+    if not WINDOWS:
+        reason = "this run's chain is Linux; the Windows 11 run covers it"
+        _report(
+            "base_change_swap_windows_11_chain", "base change (swap)", "skipped", reason
+        )
+        pytest.skip(reason)
+    timing, problems = _prepare_while_running_then_swap(
+        chain, "base_change_swap_windows_11_chain"
+    )
+    _report(
+        "base_change_swap_windows_11_chain",
+        "base change (swap)",
+        "fail" if problems else "pass",
+        f"{timing}; {problems}",
+    )
+    assert not problems, f"{timing} {problems}"
+
+
+NFS41_DIR = os.environ.get("CHAIN_NFS41_DIR", "/isard/storage_pools/nfs41")
+
+
+def test_base_change_swap_on_nfs_4_1_cannot_punch(test_namespace):
+    """On NFS 4.1 the worker refuses before it copies and leaves nothing."""
+    fstype, vers = _fs_of(NFS41_DIR)
+    if fstype != "nfs4" or vers != "4.1":
+        reason = f"no NFS 4.1 mount at {NFS41_DIR} (CHAIN_NFS41_DIR)"
+        _report(
+            "base_change_swap_on_nfs_4_1_cannot_punch",
+            "base change (swap)",
+            "skipped",
+            reason,
+        )
+        pytest.skip(reason)
+    base = f"{NFS41_DIR}/{uuid.uuid4()}.qcow2"
+    child = f"{NFS41_DIR}/{uuid.uuid4()}.qcow2"
+    _ok("qemu-img", "create", "-q", "-f", "qcow2", base, "256M")
+    _ok(
+        "qemu-io",
+        "-f",
+        "qcow2",
+        "-c",
+        "write -q -P 0x5a 0 8M",
+        "-c",
+        "write -q -P 0 8M 32M",
+        base,
+    )
+    _ok("qemu-img", "create", "-q", "-f", "qcow2", "-b", base, "-F", "qcow2", child)
+    sha, before = _sha(base), _ok("ls", "-a", NFS41_DIR)
+    try:
+        status, exc = _rq_run(
+            "prepare_base_change", {"storage_path": base, "change": "dig_holes"}
+        )
+        after = _ok("ls", "-a", NFS41_DIR)
+        ok = (
+            status == "failed"
+            and "cannot punch holes" in exc
+            and _sha(base) == sha
+            and before == after
+        )
+        _report(
+            "base_change_swap_on_nfs_4_1_cannot_punch",
+            "base change (swap)",
+            "pass" if ok else "fail",
+            f"status={status}; new files={sorted(set(after.split()) - set(before.split()))}; exc={exc[-150:]}",
+        )
+        assert ok, exc[-400:]
+    finally:
+        _storage("rm", "-f", base, child)
 
 
 def test_base_change_swap_original_touched_between_phases(chain: Chain):
@@ -1490,14 +2047,8 @@ def _task_status(chain: Chain, task_id):
         ),
         (
             "swap_worker_killed_before_and_after_rename",
-            "the rename is one syscall with the chain parked; the parked rows are released by the reconciler",
+            "the swap runs on the same lane that lists the descendants, so it cannot be held back from outside, and the rename is one syscall; a failed or lost swap releases the parked rows through its dependent (component/change-handler/tests/test_task_results_base_change.py)",
         ),
-        ("swap_on_nfs_4_2", "needs a storage pool on NFS 4.2 in the stack"),
-        (
-            "swap_on_nfs_4_1_cannot_punch",
-            "needs a storage pool on NFS 4.1 in the stack",
-        ),
-        ("swap_windows_11_chain", "the Windows 11 chain is the acceptance run"),
     ],
 )
 def test_base_change_two_phase_swap_needs_more(what, why):
@@ -1506,17 +2057,106 @@ def test_base_change_two_phase_swap_needs_more(what, why):
     pytest.skip(why)
 
 
-@pytest.mark.parametrize(
-    "what",
-    [
-        "linux_template_new_identity",
-        "worker_on_a_parent_with_children",
-    ],
+IDENTITY = (
+    "cat /etc/machine-id; "
+    "cat /etc/ssh/ssh_host_*_key.pub 2>/dev/null | sha256sum | cut -c1-16"
 )
-def test_identity_generalize_identity(what):
-    """Generalizing the identity of a new template, never under a child."""
-    _report(f"identity_{what}", "identity", "skipped", NEEDS_IDENTITY)
-    pytest.skip(NEEDS_IDENTITY)
+
+
+def _identity(chain: Chain, did, capture):
+    _, status = chain.start(did, capture=capture)
+    assert status in ("Started", "WaitingIP"), status
+    rc, out = _guest(did, IDENTITY)
+    chain.stop(did)
+    assert rc == 0, out
+    return tuple(out.split())
+
+
+def _worker_log_since(since):
+    p = subprocess.run(
+        ["docker", "logs", "--since", since, "isard-storage"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    return [
+        line
+        for line in (p.stdout + p.stderr).splitlines()
+        if "generalize-identity of" in line
+    ]
+
+
+def _skip_on_windows(case):
+    if WINDOWS:
+        reason = (
+            "the Linux identity of a template; Windows guests generalize with sysprep"
+        )
+        _report(case, "identity", "skipped", reason)
+        pytest.skip(reason)
+
+
+def test_identity_of_a_linux_template_is_new(chain: Chain):
+    """A template of a Linux desktop gives every derivative its own identity."""
+    _skip_on_windows("identity_of_a_linux_template_is_new")
+    t0_sha = _sha(chain.t0_path)
+    x = chain.desktop(chain.doms["T1"].id, "mx_idx")
+    made = [("desktop", x)]
+    try:
+        before = _identity(chain, x, "identity-X")
+        tx = chain.template(x, "mx_idt")
+        made.insert(0, ("template", tx))
+        ids = {}
+        for name in ("DA", "DB"):
+            did = chain.desktop(tx, f"mx_id{name.lower()}")
+            made.insert(0, ("desktop", did))
+            ids[name] = _identity(chain, did, f"identity-{name}")
+        distinct = len({before, ids["DA"], ids["DB"]}) == 3 and all(
+            len(i) == 2 and i[0].strip() for i in ids.values()
+        )
+        machine_ids = {before[0], ids["DA"][0], ids["DB"][0]}
+        ok = distinct and len(machine_ids) == 3 and _sha(chain.t0_path) == t0_sha
+        detail = f"X={before} DA={ids['DA']} DB={ids['DB']}; T0 same={_sha(chain.t0_path) == t0_sha}"
+        _report(
+            "identity_of_a_linux_template_is_new",
+            "identity",
+            "pass" if ok else "fail",
+            detail,
+        )
+        assert ok, detail
+    finally:
+        for kind, did in made:
+            _gone(chain, kind, did)
+
+
+def test_identity_worker_on_a_parent_with_children(chain: Chain):
+    """The worker refuses to generalize T1, which D1 and D2 read through."""
+    t1 = chain.doms["T1"]
+    _discard(chain, t1.storage_id)
+    since = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
+    func, kwargs = WORKER_WRITERS["generalize"](t1.path)
+    outcome = {}
+
+    def generalize():
+        outcome["status"], outcome["exc"] = _rq_run(func, kwargs)
+        outcome["overlay"] = _storage("test", "-e", kwargs["storage_path"])[0] == 0
+
+    try:
+        _, problems = _verify(chain, "identity_worker_on_t1", generalize)
+    finally:
+        _storage("rm", "-f", kwargs["storage_path"])
+    refused = outcome["status"] == "failed" and any(
+        w in outcome["exc"].lower() for w in REFUSAL_WORDS
+    )
+    generalized = _worker_log_since(since)
+    ok = refused and not outcome["overlay"] and not generalized and not problems
+    detail = f"status={outcome['status']}; overlay={outcome['overlay']}; generalized={generalized[:1]}; exc={outcome['exc'][-160:]}; {problems}"
+    _report(
+        "identity_worker_on_a_parent_with_children",
+        "identity",
+        "pass" if ok else "fail",
+        detail,
+    )
+    assert ok, detail
 
 
 def test_discard_in_a_derivative_never_reaches_the_base(chain: Chain):
@@ -1524,11 +2164,8 @@ def test_discard_in_a_derivative_never_reaches_the_base(chain: Chain):
     d1 = chain.doms["D1"]
 
     def trim():
-        chain.start(d1.id)
-        rc, out = _guest(
-            d1.id,
-            "rm -f /var/tmp/chain-trim; head -c 64M /dev/urandom > /var/tmp/chain-trim && sync && rm -f /var/tmp/chain-trim && fstrim -v / ; echo rc=$?",
-        )
+        chain.start(d1.id, capture="discard-D1")
+        rc, out = _guest(d1.id, _trim_script())
         chain.stop(d1.id)
         return out
 
@@ -1640,8 +2277,15 @@ def test_api_refuses_a_writer_on_a_base_with_children(
     if resp.status_code == 200 and (resp.json() or {}).get("task_id"):
         _task(chain.client, resp.json()["task_id"])
     untouched = _sha(t1.path) == sha and _inode(t1.path) == inode
-    ok = resp.status_code in (400, 403, 428) and untouched
-    detail = f"http={resp.status_code} {resp.text[:160]}; base untouched={untouched}"
+    if action == "repair_leaks":
+        # the two-phase change repairs a base with children on a copy instead
+        prepared = bool(_pending(chain, t1.storage_id)[0])
+        _discard(chain, t1.storage_id)
+        ok = untouched and (_refused(resp) or (resp.status_code == 200 and prepared))
+    else:
+        prepared = False
+        ok = resp.status_code in (400, 403, 428) and untouched
+    detail = f"http={resp.status_code} {resp.text[:160]}; base untouched={untouched}; copy prepared={prepared}"
     _report(
         f"api_refuses_{action}",
         "registry (API)",
