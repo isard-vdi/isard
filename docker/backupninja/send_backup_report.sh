@@ -15,9 +15,11 @@ BACKUP_TYPE_FOR_SESSION="${BACKUP_TYPE:-automated}"
 # Session end marker. The parser reads the timestamp, not the text, so the
 # trailing description is informational only. We still include the type for
 # readability when tailing the log.
-printf '%s Info: BACKUP_SESSION_END: %s backup completed\n' \
+# shellcheck source=backup_session.sh
+. "${BACKUP_SESSION_LIB:-/usr/local/bin/backup_session.sh}"
+printf '%s Info: BACKUP_SESSION_END: %s backup completed %s\n' \
     "$(date '+%Y-%m-%dT%H:%M:%S')" \
-    "$BACKUP_TYPE_FOR_SESSION" >>"$LOG_FILE"
+    "$BACKUP_TYPE_FOR_SESSION" "$(backup_session_tag)" >>"$LOG_FILE"
 
 sync
 
