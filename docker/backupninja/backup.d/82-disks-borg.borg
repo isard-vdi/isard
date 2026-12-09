@@ -7,8 +7,8 @@ $BACKUP_DISKS_TEMPLATES_ENABLED
 $BACKUP_DISKS_GROUPS_ENABLED
 $BACKUP_DISKS_MEDIA_ENABLED
 
-## extra `borg create` options, empty by default (BACKUP_DISKS_CREATE_OPTIONS)
-create_options = $BACKUP_DISKS_CREATE_OPTIONS
+## chunker options the repository takes, set by run.sh setup
+create_options = $DISKS_REPO_CREATE_OPTIONS
 
 ## for more info see : borg prune -h
 keep = 0

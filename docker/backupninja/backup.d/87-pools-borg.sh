@@ -6,7 +6,7 @@ export BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
 
 # backupninja only counts a status that starts at column 0 (^Fatal:/^Warning:)
 LOG_FILE="${LOG_FILE:-/var/log/backupninja.log}"
-REPO="/backup/pools"
+REPO="${BACKUP_POOLS_REPO:-/backup/pools}"
 LOCK="/var/lock/backupninja-pools.lock"
 
 # a first pass can last days: skip, never wait for, a run still in progress
@@ -42,7 +42,14 @@ if [ "$NDIRS" -eq 0 ]; then
     exit 0
 fi
 
-borg init -e none "$REPO" >/dev/null 2>&1 || true
+created=""
+if borg init -e none "$REPO" >/dev/null 2>&1; then
+    created="--created"
+fi
+opts_err=$(mktemp)
+create_options=$(isardvdi-backup-create-options "$REPO" $created 2>"$opts_err") || create_options=""
+cat "$opts_err"
+rm -f "$opts_err"
 
 set --
 while IFS= read -r d; do
@@ -56,9 +63,9 @@ skipped_from() { grep "Resource temporarily unavailable" "$1" | sed 's/: .*//' |
 ts=$(date +%Y-%m-%dT%H:%M:%S)
 out=$(mktemp)
 
-# $BACKUP_POOLS_CREATE_OPTIONS is deliberately unquoted: word-split like the disks handler
+# $create_options is deliberately unquoted: word-split like the disks handler
 ${BACKUP_POOLS_NICE:-ionice -c3 nice -n19} borg create --stats --compression lz4 \
-    $BACKUP_POOLS_CREATE_OPTIONS \
+    $create_options \
     "$REPO::$ts" "$@" >"$out" 2>&1
 rc=$?
 cat "$out" >>"$LOG_FILE"
@@ -82,7 +89,7 @@ $skipped
 EOF
     retry=$(mktemp)
     ${BACKUP_POOLS_NICE:-ionice -c3 nice -n19} borg create --compression lz4 \
-        $BACKUP_POOLS_CREATE_OPTIONS \
+        $create_options \
         "$REPO::$ts-retry" "$@" >"$retry" 2>&1
     rrc=$?
     cat "$retry" >>"$LOG_FILE"

@@ -14,6 +14,7 @@ dependencies = [
 isardvdi-backupninja-report = "isardvdi_backupninja.backup_report:main"
 isardvdi-backupninja-integrity-enabled = "isardvdi_backupninja.get_integrity_enabled:main"
 isardvdi-backup-pool-paths = "isardvdi_backupninja.pool_paths:main"
+isardvdi-backup-create-options = "isardvdi_backupninja.create_options:main"
 
 [dependency-groups]
 test = [

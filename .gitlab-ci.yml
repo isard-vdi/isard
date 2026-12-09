@@ -326,6 +326,7 @@ unit-test-python:
         COVERAGE_DIR: docker/hypervisor
       - COMPONENT: backupninja
         COVERAGE_DIR: docker/backupninja
+        EXTRA_APK_PACKAGES: "borgbackup"
       - COMPONENT: engine
         COVERAGE_DIR: engine
         EXTRA_APK_PACKAGES: "build-base libvirt-dev musl-dev openssl-dev pciutils pkgconfig"
