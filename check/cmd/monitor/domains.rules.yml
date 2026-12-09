@@ -57,7 +57,7 @@ groups:
 
       - alert: NameNotPublished
         expr: |
-          count by (install, name, kind) (isardcheck_domain_dns_status{status=~"nxdomain|servfail"})
+          count by (install, name, kind) (isardcheck_domain_dns_status{status=~"nxdomain|servfail|noanswer"})
             ==
           count by (install, name, kind) (isardcheck_domain_dns_status)
         for: 3m
@@ -67,7 +67,21 @@ groups:
           diagnosi: dns_client
         annotations:
           summary: "{{ $labels.name }} ({{ $labels.install }}) does not resolve on any resolver"
-          description: "Every public resolver answers NXDOMAIN or SERVFAIL for {{ $labels.name }}: the zone is not published. It is not the site that is down: check the registration of the domain and its DNS."
+          description: "Every public resolver answers NXDOMAIN, SERVFAIL or no A record for {{ $labels.name }}: the zone or the record is not published. It is not the site that is down: check the registration of the domain and its DNS."
+
+      - alert: NameUnexpectedAddress
+        expr: |
+          count by (install, name, kind) (isardcheck_domain_dns_status{status="mismatch"})
+            ==
+          count by (install, name, kind) (isardcheck_domain_dns_status)
+        for: 15m
+        labels:
+          severity: critical
+          area: domains
+          diagnosi: dns_client
+        annotations:
+          summary: "{{ $labels.name }} ({{ $labels.install }}) resolves to an unexpected address"
+          description: "Every public resolver answers {{ $labels.name }} with an address that is not one of the expected ones: a wrong record, a migration not finished or a hijacked zone."
 
       - alert: NamePartiallyResolved
         expr: |

@@ -53,7 +53,7 @@ tests:
               kind: bastion_custom
             exp_annotations:
               summary: "desk.example.club (acme) does not resolve on any resolver"
-              description: "Every public resolver answers NXDOMAIN or SERVFAIL for desk.example.club: the zone is not published. It is not the site that is down: check the registration of the domain and its DNS."
+              description: "Every public resolver answers NXDOMAIN, SERVFAIL or no A record for desk.example.club: the zone or the record is not published. It is not the site that is down: check the registration of the domain and its DNS."
       - groupname: isardcheck-domains
         eval_time: 5m
         alertname: NameNotAnswering
@@ -171,3 +171,60 @@ tests:
             exp_annotations:
               summary: "desk.example.com (uni) resolves differently depending on the resolver"
               description: "Some resolvers fail or disagree on desk.example.com: propagation, a stale cache or a wrong record."
+
+  - name: name_without_a_record_and_name_pointing_elsewhere
+    interval: 1m
+    input_series:
+      - series: 'isardcheck_domain_dns_status{install="acme",name="desk.example.com",kind="bastion_custom",resolver="1.1.1.1:53",status="noanswer"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_dns_status{install="acme",name="desk.example.com",kind="bastion_custom",resolver="8.8.8.8:53",status="noanswer"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_dns_consistent{install="acme",name="desk.example.com",kind="bastion_custom"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_tls_status{install="acme",name="desk.example.com",kind="bastion_custom",status="connect_error"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_dns_status{install="acme",name="portal.example.com",kind="portal",resolver="1.1.1.1:53",status="mismatch"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_dns_status{install="acme",name="portal.example.com",kind="portal",resolver="8.8.8.8:53",status="mismatch"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_dns_consistent{install="acme",name="portal.example.com",kind="portal"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_tls_status{install="acme",name="portal.example.com",kind="portal",status="ok"}'
+        values: "1x20"
+    alert_rule_test:
+      - groupname: isardcheck-domains
+        eval_time: 16m
+        alertname: NameNotPublished
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              area: domains
+              diagnosi: dns_client
+              install: acme
+              name: desk.example.com
+              kind: bastion_custom
+            exp_annotations:
+              summary: "desk.example.com (acme) does not resolve on any resolver"
+              description: "Every public resolver answers NXDOMAIN, SERVFAIL or no A record for desk.example.com: the zone or the record is not published. It is not the site that is down: check the registration of the domain and its DNS."
+      - groupname: isardcheck-domains
+        eval_time: 16m
+        alertname: NameUnexpectedAddress
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              area: domains
+              diagnosi: dns_client
+              install: acme
+              name: portal.example.com
+              kind: portal
+            exp_annotations:
+              summary: "portal.example.com (acme) resolves to an unexpected address"
+              description: "Every public resolver answers portal.example.com with an address that is not one of the expected ones: a wrong record, a migration not finished or a hijacked zone."
+      - groupname: isardcheck-domains
+        eval_time: 16m
+        alertname: NameNotAnswering
+        exp_alerts: []
+      - groupname: isardcheck-domains
+        eval_time: 16m
+        alertname: NamePartiallyResolved
+        exp_alerts: []
