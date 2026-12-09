@@ -94,9 +94,12 @@ class MediaProcessed(RethinkSharedConnection):
             return list(
                 r.table("domains")
                 .filter(
-                    lambda dom: dom["create_dict"]["hardware"]["isos"].contains(
-                        lambda media: media["id"].eq(media_id)
-                    )
+                    lambda dom: dom["create_dict"]["hardware"]["isos"]
+                    .default([])
+                    .contains(lambda media: media["id"].eq(media_id))
+                    | dom["create_dict"]["hardware"]["floppies"]
+                    .default([])
+                    .contains(lambda media: media["id"].eq(media_id))
                 )
                 .merge(lambda d: {"user_name": r.table("users").get(d["user"])["name"]})
                 .pluck(
@@ -106,7 +109,7 @@ class MediaProcessed(RethinkSharedConnection):
                     "status",
                     "user",
                     "user_name",
-                    {"create_dict": {"hardware": {"isos"}}},
+                    {"create_dict": {"hardware": {"isos", "floppies"}}},
                 )
                 .run(cls._rdb_connection)
             )
@@ -114,7 +117,8 @@ class MediaProcessed(RethinkSharedConnection):
     @classmethod
     def remove_from_desktops(cls, media_id):
         """From api/libv2/api_media ApiMedia.DeleteDesktops()"""
-        for desktop in cls.get_desktops_with_media(media_id):
+        desktops = cls.get_desktops_with_media(media_id)
+        for desktop in desktops:
             if desktop["status"] in [
                 DesktopStatusEnum.starting.value,
                 DesktopStatusEnum.started.value,
@@ -130,7 +134,7 @@ class MediaProcessed(RethinkSharedConnection):
         DomainsProcessed.unassign_resource_from_desktops_and_deployments(
             "media", {"id": media_id}
         )
-        for desktop in cls.get_desktops_with_media(media_id):
+        for desktop in desktops:
             DesktopEvents.desktop_updating(desktop["id"])
 
     @classmethod

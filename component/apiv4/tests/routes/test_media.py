@@ -458,6 +458,49 @@ def test_get_media_desktops(test_client, media_db_factory):
     assert response.json() == expected_response
 
 
+def test_get_media_desktops_includes_those_carrying_it_as_a_floppy(
+    test_client, media_db_factory
+):
+    jwt = MockJWT()
+    db_data = media_db_factory(jwt)
+
+    def domain(id, kind, isos, floppies, user=jwt.payload["user_id"]):
+        return {
+            "id": id,
+            "kind": kind,
+            "user": user,
+            "group": jwt.payload["group_id"],
+            "category": jwt.payload["category_id"],
+            "create_dict": {"hardware": {"isos": isos, "floppies": floppies}},
+            "name": id,
+            "status": "Stopped",
+        }
+
+    floppy = {"id": "media-fd", "name": "drivers.img"}
+    db_data["domains"] += [
+        domain("desktop-fd", "desktop", [], [floppy], user="another-user"),
+        domain("template-fd", "template", [], [floppy]),
+        domain("desktop-other-fd", "desktop", [], [{"id": "media-x", "name": "x"}]),
+    ]
+    db_data["media"].append(
+        {**db_data["media"][0], "id": "media-fd", "kind": "floppy", "name": "drivers"}
+    )
+
+    response = test_client(
+        db_tables_data=db_data,
+        method="GET",
+        url="/item/media/media-fd/get-desktops",
+        jwt=jwt,
+    )
+
+    assert response.status_code == 200
+    by_id = {d["id"]: d for d in response.json()}
+    assert set(by_id) == {"desktop-fd", "template-fd"}
+    assert by_id["desktop-fd"]["kind"] == "desktop"
+    assert by_id["desktop-fd"]["user_name"] == "Another User"
+    assert by_id["template-fd"]["kind"] == "template"
+
+
 # ─── Routes added when replacing /desktops/media_list, /media/installs
 # and /media/check/{id} shims ─────────────────────────────────────────────
 

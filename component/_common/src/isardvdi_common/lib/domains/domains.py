@@ -261,7 +261,14 @@ class DomainsProcessed(RethinkSharedConnection):
         with cls._rdb_context():
             return list(
                 r.table("domains")
-                .get_all(media_ids, index="media_ids")
+                .filter(
+                    lambda dom: dom["create_dict"]["hardware"]["isos"]
+                    .default([])
+                    .contains(lambda media: media["id"].eq(media_ids))
+                    | dom["create_dict"]["hardware"]["floppies"]
+                    .default([])
+                    .contains(lambda media: media["id"].eq(media_ids))
+                )
                 .eq_join("user", r.table("users"))
                 .pluck(
                     {
@@ -381,14 +388,23 @@ class DomainsProcessed(RethinkSharedConnection):
             not_allowed_deployments = [deployment["id"] for deployment in deployments]
 
         if table == "media":
+
+            def without_media(medias):
+                return medias.default([]).filter(
+                    lambda media: media["id"].ne(item["id"])
+                )
+
             with cls._rdb_context():
                 r.table("domains").get_all(r.args(not_allowed_desktops)).update(
-                    {
+                    lambda domain: {
                         "create_dict": {
                             "hardware": {
-                                "isos": r.row["create_dict"]["hardware"]["isos"].filter(
-                                    lambda media: media["id"].ne(item["id"])
-                                )
+                                "isos": without_media(
+                                    domain["create_dict"]["hardware"]["isos"]
+                                ),
+                                "floppies": without_media(
+                                    domain["create_dict"]["hardware"]["floppies"]
+                                ),
                             }
                         }
                     }
@@ -407,13 +423,12 @@ class DomainsProcessed(RethinkSharedConnection):
                                     {
                                         "hardware": create_item["hardware"].merge(
                                             {
-                                                "isos": create_item["hardware"][
-                                                    "isos"
-                                                ].filter(
-                                                    lambda media: media["id"].ne(
-                                                        item["id"]
-                                                    )
-                                                )
+                                                "isos": without_media(
+                                                    create_item["hardware"]["isos"]
+                                                ),
+                                                "floppies": without_media(
+                                                    create_item["hardware"]["floppies"]
+                                                ),
                                             }
                                         )
                                     }

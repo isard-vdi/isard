@@ -630,12 +630,6 @@
         "unavailable": "Contingut multimedia no disponible. Si us plau, torna-ho a provar més tard.",
         "invalid-format": "El fitxer descarregat no és una imatge ISO/disquet vàlida. L'enllaç ha de descarregar el fitxer directament (per exemple, un enllaç acabat en .iso) i no obrir una pàgina web. Elimina aquesta entrada i prova amb un enllaç de descàrrega directa."
       },
-      "delete-confirmation-modal": {
-        "title": "Esborrar el mitjà '{name}'",
-        "subtitle": "Aquesta acció no es pot desfer i es perdran totes les dades associades.",
-        "cancel": "Cancel·la",
-        "confirm": "Esborrar"
-      },
       "action-error-modal": {
         "abort": "No s'ha pogut cancel·lar la descàrrega.",
         "close": "Tanca",
@@ -2721,6 +2715,19 @@
       }
     },
     "media": {
+      "delete-modal": {
+        "title": "Esborrar el mitjà '{name}'",
+        "warning": "Aquest mitjà s'esborrarà dels següents escriptoris. En cas d'estar iniciats s'aturaran.",
+        "empty": "Cap escriptori fa servir aquest mitjà. Aquesta acció no es pot desfer i es perdran totes les dades associades.",
+        "headers": {
+          "kind": "Tipus",
+          "name": "Nom",
+          "user": "Usuari"
+        },
+        "cancel": "Cancel·la",
+        "confirm": "Esborrar",
+        "load-error": "No s'han pogut carregar els escriptoris que fan servir aquest mitjà, per això ara no es pot esborrar. Tanca aquest diàleg i torna-ho a provar."
+      },
       "media-type": {
         "owned": "Els meus mitjans",
         "shared": "Mitjans compartits"

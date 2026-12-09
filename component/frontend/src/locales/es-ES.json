@@ -630,12 +630,6 @@
         "unavailable": "Contenido multimedia no disponible. Por favor, inténtalo más tarde.",
         "invalid-format": "El archivo descargado no es una imagen ISO/disquete válida. El enlace debe descargar el archivo directamente (por ejemplo, un enlace que termine en .iso) y no abrir una página web. Elimina esta entrada y prueba con un enlace de descarga directa."
       },
-      "delete-confirmation-modal": {
-        "title": "Eliminar el medio '{name}'",
-        "subtitle": "Esta acción no se puede deshacer y se perderán todos los datos asociados.",
-        "cancel": "Cancelar",
-        "confirm": "Eliminar"
-      },
       "action-error-modal": {
         "abort": "No se ha podido cancelar la descarga.",
         "close": "Cerrar",
@@ -2733,6 +2727,19 @@
       }
     },
     "media": {
+      "delete-modal": {
+        "title": "Eliminar el medio '{name}'",
+        "warning": "Este medio se eliminará de los siguientes escritorios. En caso de estar iniciados se pararán.",
+        "empty": "Ningún escritorio usa este medio. Esta acción no se puede deshacer y se perderán todos los datos asociados.",
+        "headers": {
+          "kind": "Tipo",
+          "name": "Nombre",
+          "user": "Usuario"
+        },
+        "cancel": "Cancelar",
+        "confirm": "Eliminar",
+        "load-error": "No se han podido cargar los escritorios que usan este medio, por eso ahora no se puede eliminar. Cierra este diálogo y vuelve a intentarlo."
+      },
       "media-type": {
         "owned": "Mis medios",
         "shared": "Medios compartidos"

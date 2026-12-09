@@ -638,12 +638,6 @@
         "unavailable": "The media is currently unavailable. Please try again later.",
         "invalid-format": "The downloaded file is not a valid ISO/floppy image. The link must download the file directly (for example, a link ending in .iso), not open a web page. Delete this entry and try a direct download link."
       },
-      "delete-confirmation-modal": {
-        "title": "Delete media '{name}'",
-        "subtitle": "This action cannot be undone and all its associated data will be lost.",
-        "cancel": "Cancel",
-        "confirm": "Delete"
-      },
       "action-error-modal": {
         "title": "Action failed",
         "download": "Could not start the media download.",
@@ -2812,6 +2806,19 @@
       "year": "Year"
     },
     "media": {
+      "delete-modal": {
+        "title": "Delete media '{name}'",
+        "warning": "This media will be removed from the following desktops. All of these will be stopped in case they're running",
+        "empty": "No desktop uses this media. This action cannot be undone and all its associated data will be lost.",
+        "headers": {
+          "kind": "Kind",
+          "name": "Name",
+          "user": "User"
+        },
+        "cancel": "Cancel",
+        "confirm": "Delete",
+        "load-error": "The desktops that use this media could not be loaded, so it cannot be deleted right now. Close this dialog and try again."
+      },
       "media-type": {
         "owned": "My media",
         "shared": "Shared media"

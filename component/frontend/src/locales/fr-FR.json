@@ -106,6 +106,21 @@
         "marker": "*",
         "text": "obligatoire"
       }
+    },
+    "media": {
+      "delete-modal": {
+        "title": "Supprimer le média '{name}'",
+        "warning": "Ce média sera retiré des bureaux suivants. Ceux qui sont en cours d'exécution seront arrêtés.",
+        "empty": "Aucun bureau n'utilise ce média. Cette action est irréversible et toutes les données associées seront perdues.",
+        "headers": {
+          "kind": "Type",
+          "name": "Nom",
+          "user": "Utilisateur"
+        },
+        "cancel": "Annuler",
+        "confirm": "Supprimer",
+        "load-error": "Impossible de charger les bureaux qui utilisent ce média ; il ne peut donc pas être supprimé pour le moment. Fermez cette fenêtre et réessayez."
+      }
     }
   },
   "authentication": {
