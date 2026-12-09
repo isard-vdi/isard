@@ -44,8 +44,9 @@ groups:
           summary: "{{ $labels.domain }} expires in less than 7 days"
           description: "{{ $labels.domain }} expires in {{ $value | humanizeDuration }}. Some registries put the domain on hold before the expiry date."
 
+      # The .es registry has no RDAP and whois.nic.es only answers authorised addresses: a .es would alert forever.
       - alert: DomainRegistrationUnknown
-        expr: isardcheck_domain_registration_lookup_ok == 0
+        expr: isardcheck_domain_registration_lookup_ok{domain!~".+\\.es"} == 0
         for: 3d
         labels:
           severity: warning
@@ -53,7 +54,7 @@ groups:
           diagnosi: registre_domini
         annotations:
           summary: "The registration of {{ $labels.domain }} cannot be looked up"
-          description: "Neither RDAP nor WHOIS answer for {{ $labels.domain }} since 3 days. Its expiry is not watched: check it at the registrar."
+          description: "Neither RDAP nor WHOIS answer for {{ $labels.domain }} since 3 days. Its expiry is not watched: check it at the registrar. The .es domains are left out of this alert and watched by hand at the registrar."
 
       - alert: NameNotPublished
         expr: |
