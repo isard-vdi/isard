@@ -1159,6 +1159,24 @@ class Storage(RethinkCustomBase):
     Tasks
     """
 
+    def _mark_desktop_disk_writes(self, task):
+        """Tell the worker which writes of ``task`` land on this disk's file when it is a desktop's."""
+        writes = disk_actions.worker_writes(task)
+        if not writes:
+            return
+        try:
+            path = self.path
+            own = [kwargs for kwargs, target in writes if target == path]
+            if not own or not disk_actions.is_desktop_disk(
+                self.perms, [getattr(d, "kind", None) for d in self.domains]
+            ):
+                return
+        except Exception:
+            log.warning("storage %s: left the worker guard on", self.id, exc_info=True)
+            return
+        for kwargs in own:
+            kwargs["desktop_disk"] = True
+
     def create_task(self, *args, **kwargs):
         """
         Create a Task for this Storage and return its root task id.
@@ -1182,6 +1200,7 @@ class Storage(RethinkCustomBase):
         # chain LOCKS another row names it here too — that relationship has
         # no place in the single-valued meta.
         kwargs.setdefault("index_owners", [self.id])
+        self._mark_desktop_disk_writes(kwargs)
         if "queue" in kwargs:
             kwargs["queue"] = queue_tiers.retier_queue(
                 kwargs["queue"], kwargs.get("task"), category

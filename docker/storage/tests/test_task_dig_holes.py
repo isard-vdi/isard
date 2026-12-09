@@ -226,11 +226,33 @@ def test_a_base_a_descendant_reads_through_is_dug(worker, monkeypatch, tmp_path)
         ["qemu-img", "create", "-f", "qcow2", "-F", "qcow2", "-b", base, child],
         check=True,
     )
+    monkeypatch.setattr(worker, "_dependent_candidates", lambda: [base, child])
+    monkeypatch.setattr(worker, "_redis_connection", lambda: None)
     calls = []
     monkeypatch.setattr(worker, "_run_cancellable", lambda cmd: calls.append(cmd) or 0)
     with _qemu_io_open(child):
         worker.dig_holes(base, verify=True)
     assert calls == [["fallocate", "--dig-holes", base]]
+
+
+@pytest.mark.skipif(not _have("qemu-img"), reason="no qemu-img")
+def test_an_unverified_dig_of_a_base_a_descendant_reads_through_is_refused(
+    worker, monkeypatch, tmp_path
+):
+    base = str(tmp_path / "base.qcow2")
+    child = str(tmp_path / "child.qcow2")
+    subprocess.run(["qemu-img", "create", "-f", "qcow2", base, "64M"], check=True)
+    subprocess.run(
+        ["qemu-img", "create", "-f", "qcow2", "-F", "qcow2", "-b", base, child],
+        check=True,
+    )
+    monkeypatch.setattr(worker, "_dependent_candidates", lambda: [base, child])
+    monkeypatch.setattr(worker, "_redis_connection", lambda: None)
+    calls = []
+    monkeypatch.setattr(worker, "_run_cancellable", lambda cmd: calls.append(cmd) or 0)
+    with pytest.raises(worker.BackingInUseError):
+        worker.dig_holes(base)
+    assert calls == []
 
 
 @pytest.mark.skipif(

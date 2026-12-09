@@ -65,16 +65,23 @@ class TestBackingDependents:
         assert res["dependents"] == []
         assert res["unreadable"] == []
 
-    def test_a_non_qcow2_candidate_is_reported_unreadable(self, tmp_path, monkeypatch):
+    def test_a_non_qcow2_candidate_is_not_reported(self, tmp_path, monkeypatch):
         base = _mk(tmp_path / "base.qcow2")
         junk = tmp_path / "junk.qcow2"
         junk.write_bytes(b"not a qcow2 at all")
         monkeypatch.setattr(task, "_dependent_candidates", lambda: [base, str(junk)])
 
-        res = task.backing_dependents(base)
+        assert task.backing_dependents(base) == {"dependents": [], "unreadable": []}
 
-        assert res["dependents"] == []
-        assert str(junk) in res["unreadable"]
+    def test_a_candidate_that_cannot_be_opened_is_reported_unreadable(
+        self, tmp_path, monkeypatch
+    ):
+        base = _mk(tmp_path / "base.qcow2")
+        gone = tmp_path / "gone.qcow2"
+        gone.mkdir()
+        monkeypatch.setattr(task, "_dependent_candidates", lambda: [base, str(gone)])
+
+        assert task.backing_dependents(base)["unreadable"] == [str(gone)]
 
     def test_matches_a_header_child_by_uuid_when_its_backing_path_is_stale(
         self, tmp_path, monkeypatch

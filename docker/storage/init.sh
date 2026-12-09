@@ -187,9 +187,21 @@ then
     # Graceful shutdown: on TERM/INT stop supervising and forward the signal to
     # every worker so each finishes its current job (rq warm shutdown) and exits.
     shutting_down=0
+    # --- Guard backing index warm-up
+    # a cold index on a large NFS pool takes longer than the model waits for the guard
+    warm_guard_index() {
+        while :; do
+            python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import task; task.warm_backing_index()' "${TASK_IMPORT_PATH}" \
+                || echo "init.sh: warming the guard backing index failed" >&2
+            sleep "${STORAGE_GUARD_WARM_INTERVAL_S:-3600}"
+        done
+    }
+    warm_guard_index &
+    warm_pid=$!
+
     shutdown() {
         shutting_down=1
-        kill -TERM ${worker_pids} 2>/dev/null
+        kill -TERM ${worker_pids} ${warm_pid} 2>/dev/null
     }
     trap shutdown TERM INT
 

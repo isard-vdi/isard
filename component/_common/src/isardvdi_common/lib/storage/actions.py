@@ -172,6 +172,39 @@ def needs_domains(action):
     )
 
 
+#: worker tasks that write a disk file in place, by the kwarg naming that file
+WORKER_WRITE_TARGETS = {
+    "move": "origin_path",
+    "move_delete": "path",
+    "delete": "path",
+    "qemu_img_check_repair": "storage_path",
+    "virt_win_reg": "storage_path",
+    "resize": "storage_path",
+    "sparsify": "storage_path",
+    "dig_holes": "storage_path",
+    "disconnect": "storage_path",
+}
+
+
+def is_desktop_disk(perms, domain_kinds):
+    """Whether a disk is a desktop's: writable, used by a desktop and by no template."""
+    kinds = list(domain_kinds)
+    return "w" in (perms or ()) and "desktop" in kinds and "template" not in kinds
+
+
+def worker_writes(task):
+    """``(kwargs, path)`` of every task in ``task`` and its dependents that writes a disk file in place."""
+    found, pending = [], [task]
+    while pending:
+        current = pending.pop()
+        kwargs = (current.get("job_kwargs") or {}).get("kwargs") or {}
+        target = WORKER_WRITE_TARGETS.get(current.get("task"))
+        if target and kwargs.get(target):
+            found.append((kwargs, kwargs[target]))
+        pending.extend(current.get("dependents") or ())
+    return found
+
+
 def has_dependents(storage, include_deleted=False):
     """Whether any disk row backs onto ``storage``; ``include_deleted`` counts deleted ones too."""
     if not include_deleted:
