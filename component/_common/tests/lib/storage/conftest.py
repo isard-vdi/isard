@@ -33,3 +33,22 @@ def ledger_reads_use_the_stubbed_rows(monkeypatch):
         classmethod(lambda cls, item_id, record: None),
         raising=False,
     )
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "migration_children: exercise the real unplanned-children check at park",
+    )
+
+
+@pytest.fixture(autouse=True)
+def unplanned_children_need_a_worker(request, monkeypatch):
+    """The park re-reads children through the DB and a worker; opt back in with the marker."""
+    if request.node.get_closest_marker("migration_children"):
+        return
+    from isardvdi_common.lib.storage import migration_run as mr
+
+    monkeypatch.setattr(
+        mr.MigrationRunner, "_unplanned_children", lambda self, item: []
+    )

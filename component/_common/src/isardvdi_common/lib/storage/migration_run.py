@@ -1573,7 +1573,47 @@ class MigrationRunner:
         # ...and the domains follow their disk in, as set_maintenance would have
         # done for us.
         self._park_domains(item)
+        # parked, so nothing new derives from it: whatever reads it now is final
+        stray = self._unplanned_children(item) if first_park else []
+        if stray:
+            self._fail(
+                item,
+                reason=f"disks this migration does not move read through it: {stray[:3]}",
+            )
+            return False
         return True
+
+    def _tree_src_paths(self, item):
+        return [
+            it["src_path"] for it in self._items() if it["tree_id"] == item["tree_id"]
+        ]
+
+    def _unplanned_children(self, item):
+        """Children of the disk, in the database or on disk, that the plan does not move."""
+        from isardvdi_common.lib.storage.storage import StorageProcessed
+
+        tree = [it for it in self._items() if it["tree_id"] == item["tree_id"]]
+        planned = {it["storage_id"] for it in tree}
+        try:
+            stray = [
+                child.id
+                for child in Storage.get_children([item["storage_id"]])
+                if child.id not in planned
+            ]
+        except Exception:
+            log.exception(
+                "migration: cannot read the children of %s", item["storage_id"]
+            )
+            return ["children unreadable"]
+        scan = StorageProcessed.scan_on_disk_dependents(item["src_path"])
+        if not scan["ok"]:
+            return [f"on-disk children unverified ({scan.get('reason')})"]
+        moved = {it["src_path"] for it in tree}
+        return stray + [
+            path
+            for path in scan["dependents"] + scan["unreadable"]
+            if path not in moved
+        ]
 
     def _mark_moved(self, item):
         self._record_throughput(item)
@@ -1825,7 +1865,7 @@ class MigrationRunner:
         del_task_id = self._enqueue(
             action,
             queue,
-            {"path": item["src_path"]},
+            {"path": item["src_path"], "covered_paths": self._tree_src_paths(item)},
         )
         self._set(
             item,
@@ -1937,9 +1977,8 @@ class MigrationRunner:
             log.exception("migration: could not mark %s damaged", item["storage_id"])
         self._flag(item, "review_damage", {"reason": reason})
 
-    def _fail(self, item):
-        reason = None
-        if str(item.get("state")) == MigrationItemState.MOVING.value:
+    def _fail(self, item, reason=None):
+        if reason is None and str(item.get("state")) == MigrationItemState.MOVING.value:
             reason = self._failure_reason(item)
             if mig.is_space_floor_refusal(reason):
                 self._defer_for_space(item, reason)

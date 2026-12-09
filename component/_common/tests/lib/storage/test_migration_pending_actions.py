@@ -24,6 +24,7 @@ def _runner(monkeypatch):
     r.migration_id = "m1"
     r.config = {}
     r._set = lambda item, **f: item.update(f)
+    r._snapshot = []
     flags = []
     monkeypatch.setattr(mr, "Task", _Task)
     monkeypatch.setattr(

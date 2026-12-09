@@ -15,6 +15,7 @@ def _runner(config, *, system_action="delete"):
     r = object.__new__(mr.MigrationRunner)
     r.migration_id = "m1"
     r.config = dict(config)
+    r._snapshot = []
     r.user_id = "admin"
     r.lane_is_drainable = lambda conn, queue: True
     caps = {"enqueued": []}
@@ -79,7 +80,7 @@ def test_release_enqueues_the_resolved_source_action(
     assert [(t, q) for t, q, _k in caps["enqueued"]] == [
         (expected, f"storage.p-src.{expected}")
     ]
-    assert caps["enqueued"][0][2] == {"path": SRC}
+    assert caps["enqueued"][0][2] == {"path": SRC, "covered_paths": []}
     assert item["state"] == "released"
     assert item["move_delete_task_id"] == "tid"
     assert item["source_action"] == expected
