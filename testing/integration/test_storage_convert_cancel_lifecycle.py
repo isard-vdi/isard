@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -63,6 +64,15 @@ def _sha256(path: str) -> str:
     return out.stdout.split()[0]
 
 
+def _grow_to_hold_the_fill(path: str) -> None:
+    """Writing past the end of a qcow2 fails with EIO, and a template can be 512 bytes."""
+    out = _in_storage("qemu-img", "info", "-U", "--output=json", path)
+    assert out.returncode == 0, out.stderr
+    if json.loads(out.stdout)["virtual-size"] < FILL_MIB << 20:
+        out = _in_storage("qemu-img", "resize", "-f", "qcow2", path, f"{FILL_MIB}M")
+        assert out.returncode == 0, out.stderr
+
+
 def _fill_with_random(path: str) -> None:
     out = _in_storage(
         "sh",
@@ -72,6 +82,27 @@ def _fill_with_random(path: str) -> None:
         "rc=$?; rm -f /tmp/ci-convert-fill; exit $rc",
     )
     assert out.returncode == 0, out.stderr
+
+
+@pytest.mark.real
+def test_the_fill_fits_a_disk_smaller_than_the_fill():
+    scratch = _in_storage("mktemp", "-d", "/tmp/ci-convert-small.XXXXXX")
+    assert scratch.returncode == 0, scratch.stderr
+    base = scratch.stdout.strip()
+    try:
+        out = _in_storage(
+            "sh",
+            "-c",
+            f"qemu-img create -q -f qcow2 {base}/t.qcow2 512 && "
+            f"qemu-img create -q -f qcow2 -b {base}/t.qcow2 -F qcow2 {base}/d.qcow2",
+        )
+        assert out.returncode == 0, out.stderr
+        _grow_to_hold_the_fill(f"{base}/d.qcow2")
+        _fill_with_random(f"{base}/d.qcow2")
+        check = _in_storage("qemu-img", "check", f"{base}/d.qcow2")
+        assert check.returncode == 0, check.stdout + check.stderr
+    finally:
+        _in_storage("rm", "-rf", base)
 
 
 @pytest.mark.real
@@ -110,6 +141,7 @@ def test_a_convert_cancelled_mid_copy_leaves_nothing_behind(
     try:
         row = r.table("storage").get(storage_id).run(conn)
         source = f"{row['directory_path']}/{storage_id}.qcow2"
+        _grow_to_hold_the_fill(source)
         _fill_with_random(source)
         digest = _sha256(source)
 
