@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { ref } from 'vue'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import {
   Timeline,
   TimelineDatePicker,
@@ -17,7 +18,13 @@ import type {
 
 const meta: Meta<typeof Timeline> = {
   title: 'Calendar/Timeline',
-  component: Timeline
+  component: Timeline,
+  decorators: [
+    () => ({
+      components: { TooltipProvider },
+      template: '<TooltipProvider><story /></TooltipProvider>'
+    })
+  ]
 }
 export default meta
 
