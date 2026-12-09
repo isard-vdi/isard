@@ -3135,6 +3135,17 @@
       "month": "Month",
       "year": "Year"
     },
+    "timeline": {
+      "day": "Day",
+      "week-short": "W{number}",
+      "zoom-label": "Time scale",
+      "zooms": {
+        "hour": "Hour",
+        "day": "Day",
+        "week": "Week",
+        "month": "Month"
+      }
+    },
     "notification-modal": {
       "title": "Notifications"
     },

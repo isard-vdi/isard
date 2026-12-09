@@ -2302,6 +2302,17 @@
       "month": "Mes",
       "year": "Año"
     },
+    "timeline": {
+      "day": "Día",
+      "week-short": "S{number}",
+      "zoom-label": "Escala de tiempo",
+      "zooms": {
+        "hour": "Hora",
+        "day": "Día",
+        "week": "Semana",
+        "month": "Mes"
+      }
+    },
     "notification-modal": {
       "title": "Notificaciones"
     },
