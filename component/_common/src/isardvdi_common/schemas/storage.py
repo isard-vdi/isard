@@ -62,6 +62,8 @@ class StoragePendingAction(str, Enum):
     review_dependents = "review_dependents"
     #: a refresh did not find the file, so a find has to look for it
     find = "find"
+    #: a verified copy waits beside the base for its descendants to stop
+    swap_base = "swap_base"
 
 
 class FormatSpecific(BaseModel):

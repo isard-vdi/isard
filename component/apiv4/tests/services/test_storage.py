@@ -552,11 +552,11 @@ class TestDigHoles:
         assert storage.dig_holes.call_args.kwargs["verify"] is True
 
     @patch("api.services.storage.get_storage")
-    def test_the_button_requires_descendants_stopped(self, mock_get):
+    def test_the_button_leaves_a_base_to_the_copy_the_model_prepares(self, mock_get):
         storage = MagicMock()
         mock_get.return_value = storage
         StorageService.dig_holes(JWT_PAYLOAD_ADMIN, "s1", "low")
-        assert storage.dig_holes.call_args.kwargs["require_descendants_stopped"] is True
+        assert "require_descendants_stopped" not in storage.dig_holes.call_args.kwargs
 
     def test_rejects_an_unknown_priority(self):
         with pytest.raises(Error):
@@ -600,12 +600,30 @@ class TestDigHoles:
         assert storage.dig_holes.call_args.kwargs["verify"] is False
 
     @patch("api.services.storage.get_storage")
-    def test_a_batch_requires_descendants_stopped(self, mock_get):
+    def test_a_batch_leaves_a_base_to_the_copy_the_model_prepares(self, mock_get):
         storage = MagicMock()
         storage.dig_holes.return_value = "task-1"
         mock_get.return_value = storage
         StorageService.batch_dig_holes(JWT_PAYLOAD_ADMIN, ["s1"])
-        assert storage.dig_holes.call_args.kwargs["require_descendants_stopped"] is True
+        assert "require_descendants_stopped" not in storage.dig_holes.call_args.kwargs
+
+
+class TestBaseChange:
+    @patch("api.services.storage.get_storage")
+    def test_apply_forwards_force(self, mock_get):
+        storage = MagicMock()
+        storage.apply_base_change.return_value = {"task_id": "t"}
+        mock_get.return_value = storage
+        out = StorageService.apply_base_change(JWT_PAYLOAD_ADMIN, "b", force=True)
+        assert out == {"task_id": "t"}
+        assert storage.apply_base_change.call_args.kwargs == {"force": True}
+
+    @patch("api.services.storage.get_storage")
+    def test_discard(self, mock_get):
+        storage = MagicMock()
+        storage.discard_base_change.return_value = "t-del"
+        mock_get.return_value = storage
+        assert StorageService.discard_base_change(JWT_PAYLOAD_ADMIN, "b") == "t-del"
 
 
 class TestRepair:

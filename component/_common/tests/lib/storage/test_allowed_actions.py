@@ -88,7 +88,7 @@ class TestDigHolesOnlyDigsAStoppedDesktopsLeafDisk:
 
     def test_no_other_action_digs_through_a_base(self):
         for action in actions.DISK_ACTIONS:
-            if action == "dig_holes":
+            if action in ("dig_holes", "prepare_base_change"):
                 continue
             assert not actions.spec(action).admit_base_with_children, action
             assert not actions.is_base(action, [TEMPLATE], lambda: True), action

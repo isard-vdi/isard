@@ -132,6 +132,18 @@ class DiskEffect(str, Enum):
 #: What the dig_holes task raises when the file reads back differently after the dig.
 DIG_HOLES_MISMATCH = "reads differently after the dig"
 
+
+def base_change_expired(mark, now=None):
+    """Whether a prepared copy has waited longer than the installation lets it."""
+    from isardvdi_common.lib.storage.sweep import SWEEP_DEFAULTS
+    from isardvdi_common.models.config import Config
+
+    days = {**SWEEP_DEFAULTS, **(Config.get_storage_sweep_config() or {})}[
+        "pending_change_max_days"
+    ]
+    return (now or time()) - int(mark.get("since") or 0) > int(days) * 86400
+
+
 #: The reconcile retries exactly these and the engine decides ``Stopped``
 #: against ``Failed`` from them: one list, or the two drift.
 RECOVERABLE_STATUSES = ("maintenance", "creating")
@@ -214,6 +226,10 @@ PENDING_ACTIONS = {
         "flagged_by": ("a storage refresh that did not find the file",),
         "cleared_by": "find",
     },
+    "swap_base": {
+        "flagged_by": ("a base change whose copy was prepared and verified",),
+        "cleared_by": "swap_base, or the discard of the copy",
+    },
 }
 
 
@@ -244,6 +260,10 @@ DISK_EFFECTS = {
     "sparsify": DiskEffect.SIZE,
     "dig_holes": DiskEffect.SIZE,
     "repair": DiskEffect.SIZE,
+    # the base is only read; the copy is a new hidden file
+    "prepare_base_change": DiskEffect.NONE,
+    "apply_base_change": DiskEffect.SIZE,
+    "discard_base_change": DiskEffect.NONE,
     "disconnect_chain": DiskEffect.CHAIN,
     "convert": DiskEffect.CHAIN,
     "recreate": DiskEffect.CHAIN,
@@ -2177,13 +2197,10 @@ class Storage(RethinkCustomBase):
         )
 
     def descendants_all_stopped(self):
-        """Whether every transitive descendant of this disk -- by database parent
-        chain and by on-disk qcow2 header -- has all its domains stopped. Fails
-        closed when the on-disk header children cannot be read, so a dig is never
-        let through on a chain it could not verify."""
-        if any(
-            d.status in disk_actions.RUNNING
-            for d in self.domains_dependents(include_deleted=True)
+        """Whether every transitive descendant, by database chain and by qcow2 header, has
+        only parkable domains; fails closed when the headers cannot be read."""
+        if not all(
+            self._parkable(d) for d in self.domains_dependents(include_deleted=True)
         ):
             return False
         from isardvdi_common.lib.storage.storage import StorageProcessed
@@ -2195,11 +2212,357 @@ class Storage(RethinkCustomBase):
             return False
         for path in scan["dependents"]:
             row = Storage.get_by_path(path)
-            if row is not None and any(
-                d.status in disk_actions.RUNNING for d in row.domains
-            ):
+            if row is not None and not all(self._parkable(d) for d in row.domains):
                 return False
         return True
+
+    #: the transformations prepare_base_change applies to the copy
+    BASE_CHANGES = ("dig_holes",)
+
+    def _is_base_with_descendants(self, action):
+        return disk_actions.is_base(
+            action,
+            [(getattr(d, "kind", None), d.status) for d in self.domains],
+            lambda: self._has_children_for(action, include_deleted=True),
+        )
+
+    def prepare_base_change(self, user_id, change, priority="low", timeout=43200):
+        """Make and verify the changed copy of a base beside it, its descendants still in use."""
+        from isardvdi_common.helpers.error_factory import Error
+
+        if change not in self.BASE_CHANGES:
+            raise Error(
+                "bad_request",
+                f"unknown base change {change!r}",
+                description_code="storage_unknown_base_change",
+            )
+        if (self.type or "qcow2") != "qcow2":
+            raise Error(
+                "precondition_required",
+                f"Storage {self.id} is {self.type}; only a qcow2 base is changed on a copy",
+                description_code="storage_repair_not_qcow2",
+            )
+        if change == "dig_holes" and self.status != "ready":
+            code, message = disk_actions.status_refusal(
+                "dig_holes", self.id, self.status
+            )
+            raise Error("precondition_required", message, description_code=code)
+        if "swap_base" in (self.pending_actions or {}):
+            raise Error(
+                "precondition_required",
+                f"Storage {self.id} already has a prepared change waiting",
+                description_code="storage_base_change_pending",
+            )
+        self.guard("prepare_base_change")
+        if not self._is_base_with_descendants("prepare_base_change"):
+            raise Error(
+                "precondition_required",
+                f"Storage {self.id} is not a base other disks read",
+                description_code="storage_not_a_base",
+            )
+        min_free_bytes = storage_min_free_bytes()
+        pool = StoragePool.get_best_for_action(
+            "prepare_base_change", path=self.directory_path
+        )
+        return self.create_task(
+            user_id=user_id,
+            queue=f"storage.{pool.id}.{priority}",
+            task="prepare_base_change",
+            job_kwargs={
+                "kwargs": {
+                    "storage_path": self.path,
+                    "change": change,
+                    "min_free_bytes": min_free_bytes,
+                },
+                "timeout": timeout,
+            },
+            dependents=[
+                {
+                    "queue": "core",
+                    "task": "base_change_prepared",
+                    "job_kwargs": {"kwargs": {"storage_id": self.id, "change": change}},
+                }
+            ],
+        )
+
+    def _descendant_snapshot(self):
+        """``(rows, unknown_paths)`` of every disk reading this one, by database and by header."""
+        from isardvdi_common.helpers.error_factory import Error
+        from isardvdi_common.lib.storage.storage import StorageProcessed
+
+        rows = {
+            row.id: row
+            for row in self.dependents(include_deleted=True)
+            if row.status != "deleted"
+        }
+        scan = StorageProcessed.scan_on_disk_dependents(
+            self.path, directory_path=self.directory_path, transitive=True
+        )
+        if not scan["ok"] or scan["unreadable"]:
+            raise Error(
+                "precondition_required",
+                f"Storage {self.id}: the disks reading it could not all be read "
+                f"({scan.get('reason') or scan['unreadable'][:3]})",
+                description_code="storage_unknown_dependents",
+            )
+        known = {row.path for row in rows.values()}
+        unknown = []
+        for path in scan["dependents"]:
+            if path in known:
+                continue
+            row = Storage.get_by_path(path)
+            if row is None:
+                unknown.append(path)
+            else:
+                rows[row.id] = row
+        return rows, sorted(unknown)
+
+    def _stable_descendants(self, reads=5):
+        from isardvdi_common.helpers.error_factory import Error
+
+        previous = None
+        for _ in range(reads):
+            rows, unknown = self._descendant_snapshot()
+            current = (frozenset((r.id, r.path) for r in rows.values()), tuple(unknown))
+            if current == previous:
+                return list(rows.values()), unknown
+            previous = current
+        raise Error(
+            "precondition_required",
+            f"Storage {self.id}: its descendants kept changing while they were listed",
+            description_code="storage_descendants_changing",
+        )
+
+    @staticmethod
+    def _parkable(domain_row):
+        return domain_row.status == "Stopped" or (
+            domain_row.status == "Failed"
+            and not getattr(domain_row, "hyp_started", None)
+        )
+
+    @staticmethod
+    def _unpark_descendants(parked_storages, parked_domains):
+        for item in parked_domains:
+            domain.Domain.update_document_if(
+                item["id"],
+                {"status": item["status"], "current_action": None},
+                field="status",
+                values=("Maintenance",),
+                validate=False,
+            )
+        for item in parked_storages:
+            Storage.update_document_if(
+                item["id"],
+                {"status": item["status"]},
+                field="status",
+                values=("maintenance",),
+            )
+
+    def _park_descendants(self, rows):
+        """Park every descendant and its domains, each write conditional on a stopped status; all or none."""
+        from isardvdi_common.helpers.error_factory import Error
+
+        parked_storages, parked_domains = [], []
+        try:
+            for row in rows:
+                if row.status == "ready":
+                    if not Storage.update_document_if(
+                        row.id,
+                        {"status": "maintenance"},
+                        field="status",
+                        values=("ready",),
+                    ):
+                        raise Error(
+                            "precondition_required",
+                            f"Storage {row.id} left ready while it was parked",
+                            description_code="storage_descendants_not_stopped",
+                        )
+                    parked_storages.append({"id": row.id, "status": "ready"})
+                elif row.status not in ("recycled",):
+                    raise Error(
+                        "precondition_required",
+                        f"Storage {row.id}, which reads {self.id}, is {row.status}",
+                        description_code="storage_descendants_not_stopped",
+                    )
+                for item in row.domains:
+                    prior = item.status
+                    if not self._parkable(item) or not domain.Domain.update_document_if(
+                        item.id,
+                        {"status": "Maintenance", "current_action": "swap_base"},
+                        field="status",
+                        values=(prior,),
+                        validate=False,
+                    ):
+                        raise Error(
+                            "precondition_required",
+                            f"Domain {item.id} on {row.id} is {item.status}, not stopped",
+                            description_code="storage_descendants_not_stopped",
+                        )
+                    parked_domains.append({"id": item.id, "status": prior})
+        except BaseException:
+            self._unpark_descendants(parked_storages, parked_domains)
+            raise
+        return parked_storages, parked_domains
+
+    def _request_descendant_stops(self):
+        stopping = []
+        for item in self.domains_dependents(include_deleted=True):
+            if item.status in ("Started", "Paused"):
+                item.status = "Stopping"
+                stopping.append(item.id)
+        return stopping
+
+    def apply_base_change(self, user_id, force=False, priority="high", timeout=900):
+        """Swap the prepared copy in: refused, and left pending, unless every descendant is stopped."""
+        from isardvdi_common.helpers.error_factory import Error
+
+        mark = (self.pending_actions or {}).get("swap_base")
+        if not mark:
+            raise Error(
+                "precondition_required",
+                f"Storage {self.id} has no prepared change",
+                description_code="storage_no_base_change",
+            )
+        detail = mark.get("detail") or {}
+        if base_change_expired(mark):
+            self.discard_base_change(user_id)
+            raise Error(
+                "precondition_required",
+                f"The prepared change of {self.id} expired and is discarded",
+                description_code="storage_base_change_expired",
+            )
+        if force:
+            stopping = self._request_descendant_stops()
+            if stopping:
+                Storage.flag_pending(
+                    self.id,
+                    "swap_base",
+                    mark.get("found_by"),
+                    {**detail, "force_requested_at": int(time())},
+                )
+                return {"stopping": stopping}
+        previous_status = self.status
+        base_domains = [d.id for d in self.domains]
+        self.set_maintenance("swap_base")
+        parked_storages, parked_domains = [], []
+        try:
+            rows, unknown = self._stable_descendants()
+            if unknown:
+                Storage.flag_pending(
+                    self.id,
+                    "review_dependents",
+                    "a base change that found disks reading it without a row",
+                    {"paths": unknown[:20]},
+                )
+                raise Error(
+                    "precondition_required",
+                    f"Storage {self.id} is read by disks without a row: {unknown[:3]}",
+                    description_code="storage_unknown_dependents",
+                )
+            parked_storages, parked_domains = self._park_descendants(rows)
+            parked_at = time()
+            pool = StoragePool.get_best_for_action(
+                "swap_base", path=self.directory_path
+            )
+            measure = f"storage.{StoragePool.get_best_for_action('qemu_img_info_backing_chain', path=self.directory_path).id}.high"
+            return {
+                "task_id": self.create_task(
+                    user_id=user_id,
+                    queue=f"storage.{pool.id}.{priority}",
+                    task="swap_base",
+                    index_owners=[self.id, *(row.id for row in rows)],
+                    job_kwargs={
+                        "kwargs": {
+                            "storage_path": self.path,
+                            "copy_path": detail.get("copy_path"),
+                            "original": detail.get("original"),
+                            "copy": detail.get("copy"),
+                            "parked_paths": sorted(row.path for row in rows),
+                        },
+                        "timeout": timeout,
+                    },
+                    dependents=[
+                        {
+                            "queue": "core",
+                            "task": "base_change_swapped",
+                            "job_kwargs": {
+                                "kwargs": {
+                                    "storage_id": self.id,
+                                    "change": detail.get("change"),
+                                    "previous_status": previous_status,
+                                    "base_domains": base_domains,
+                                    "parked_storages": parked_storages,
+                                    "parked_domains": parked_domains,
+                                    "parked_at": parked_at,
+                                }
+                            },
+                            "dependents": [
+                                {
+                                    "queue": measure,
+                                    "task": "qemu_img_info_backing_chain",
+                                    "job_kwargs": {
+                                        "kwargs": {
+                                            "storage_id": self.id,
+                                            "storage_path": self.path,
+                                        }
+                                    },
+                                    "dependents": [
+                                        {
+                                            "queue": "core",
+                                            "task": "storage_update",
+                                            "job_kwargs": {
+                                                "kwargs": {"observer": True}
+                                            },
+                                        }
+                                    ],
+                                }
+                            ],
+                        }
+                    ],
+                )
+            }
+        except BaseException:
+            self._unpark_descendants(parked_storages, parked_domains)
+            for item in self.domains:
+                if item.id in base_domains and item.status == "Maintenance":
+                    item.status = "Stopped"
+                    item.current_action = None
+            Storage.update_document_if(
+                self.id,
+                {"status": previous_status},
+                field="status",
+                values=("maintenance",),
+            )
+            raise
+
+    def discard_base_change(
+        self, user_id, priority="low", blocking=True, older_than=None
+    ):
+        """Delete the prepared copy and drop the pending change; the base was never touched."""
+        pool = StoragePool.get_best_for_action("delete", path=self.directory_path)
+        return self.create_task(
+            blocking=blocking,
+            user_id=user_id,
+            queue=f"storage.{pool.id}.{priority}",
+            task="discard_base_copy",
+            job_kwargs={
+                "kwargs": {"storage_path": self.path, "older_than": older_than}
+            },
+            # a cleanup after a failed prepare leaves any newer change alone
+            dependents=(
+                []
+                if older_than is not None
+                else [
+                    {
+                        "queue": "core",
+                        "task": "clear_pending_action",
+                        "job_kwargs": {
+                            "kwargs": {"storage_id": self.id, "action": "swap_base"}
+                        },
+                    }
+                ]
+            ),
+        )
 
     def dig_holes(
         self,
@@ -2209,33 +2572,11 @@ class Storage(RethinkCustomBase):
         retry: int = 0,
         timeout=43200,  # (12 hours × 60 minutes/hour × 60 seconds/minute = 43,200 seconds)
         verify=False,
-        require_descendants_stopped=False,
     ):
-        """Give back the all-zero blocks of a stopped desktop's leaf disk, a template's
-        disk, or a base only templates use.
-
-        A base its descendants read is always verified: the worker hashes it before
-        and after, and a mismatch leaves it damaged for an administrator. With
-        ``require_descendants_stopped`` (the disk button and the bulk action, not
-        the nightly sweep) such a base is refused unless every descendant, by
-        database chain and by qcow2 header, is stopped.
-        """
-        base_with_descendants = disk_actions.is_base(
-            "dig_holes",
-            [(getattr(d, "kind", None), d.status) for d in self.domains],
-            lambda: self._has_children_for("dig_holes", include_deleted=True),
-        )
-        if base_with_descendants:
-            verify = True
-            if require_descendants_stopped and not self.descendants_all_stopped():
-                from isardvdi_common.helpers.error_factory import Error
-
-                raise Error(
-                    "precondition_required",
-                    f"Storage {self.id} has descendants that are not stopped; stop "
-                    "every desktop derived from it before giving back its zero blocks",
-                    description_code="storage_descendants_not_stopped",
-                )
+        """Give back the all-zero blocks of a stopped desktop's leaf disk or a template's
+        disk; a base other disks read is changed on a verified copy instead."""
+        if self._is_base_with_descendants("dig_holes"):
+            return self.prepare_base_change(user_id, "dig_holes", timeout=timeout)
         queue_dig_holes = f"storage.{StoragePool.get_best_for_action('dig_holes', path=self.directory_path).id}.{priority}"
         # Use a different queue to avoid having to wait when launching in bulk
         queue_backing_chain = f"storage.{StoragePool.get_best_for_action('qemu_img_info_backing_chain', path=self.directory_path).id}.{secondary_priority}"

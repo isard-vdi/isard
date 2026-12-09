@@ -208,9 +208,30 @@ def _derived_template_disk(admin_client: IsardClient, conn, name: str) -> str:
     return domain["create_dict"]["hardware"]["disks"][0]["storage_id"]
 
 
+def _put_once_free(admin_client: IsardClient, url: str, storage_id: str):
+    return poll_for(
+        lambda: admin_client.raw("PUT", url),
+        accept=lambda x: x.status_code != 428
+        or x.json().get("description_code") != "storage_pending_task",
+        timeout=DIG_TIMEOUT,
+        interval=2.0,
+        message=f"storage {storage_id} kept a pending task",
+    )
+
+
+def _ended(admin_client: IsardClient, task_id: str, message: str) -> dict:
+    return poll_for(
+        lambda: admin_client.get(f"/api/v4/task/{task_id}"),
+        accept=lambda t: (t or {}).get("status") in TASK_DONE,
+        timeout=DIG_TIMEOUT,
+        interval=2.0,
+        message=message,
+    )
+
+
 @pytest.mark.real
 @pytest.mark.slow
-def test_dig_holes_digs_a_template_base_and_verifies_it(
+def test_dig_holes_digs_a_template_base_on_a_verified_copy(
     admin_client: IsardClient, test_namespace: str
 ):
     conn = _connect()
@@ -218,33 +239,64 @@ def test_dig_holes_digs_a_template_base_and_verifies_it(
         storage_id = _derived_template_disk(
             admin_client, conn, f"{test_namespace}dig_base"
         )
-        url = f"/api/v4/item/storage/{storage_id}/dig-holes/priority/low"
-        resp = poll_for(
-            lambda: admin_client.raw("PUT", url),
-            accept=lambda x: x.status_code != 428
-            or x.json().get("description_code") != "storage_pending_task",
-            timeout=DIG_TIMEOUT,
-            interval=2.0,
-            message=f"storage {storage_id} kept a pending task",
+        row = r.table("storage").get(storage_id).run(conn)
+        path = f"{row['directory_path']}/{storage_id}.{row.get('type', 'qcow2')}"
+        digest = _sha256(path)
+
+        resp = _put_once_free(
+            admin_client,
+            f"/api/v4/item/storage/{storage_id}/dig-holes/priority/low",
+            storage_id,
         )
         assert resp.status_code == 200, resp.text
-        task = poll_for(
-            lambda: admin_client.get(f"/api/v4/task/{resp.json()['task_id']}"),
-            accept=lambda t: (t or {}).get("status") in TASK_DONE,
-            timeout=DIG_TIMEOUT,
-            interval=2.0,
-            message="the dig of the template base did not end",
+        task = _ended(
+            admin_client,
+            resp.json()["task_id"],
+            "the dig of the template base did not end",
         )
         assert task["status"] == "finished", task
-        # a base its descendants read is always verified, asked or not
-        assert task["result"]["verified"] is True, task
-        poll_for(
+        # a base its descendants read is dug on a copy, kept only once it verifies
+        prepared = task["result"]
+        assert prepared["change"] == "dig_holes", task
+        assert prepared["compare"] == "Images are identical.", task
+        assert "corruptions" not in prepared["check"], task
+        assert prepared["copy_allocated"] <= prepared["allocated"], task
+        row = poll_for(
             lambda: r.table("storage").get(storage_id).run(conn),
-            accept=lambda s: s["status"] == "ready",
+            accept=lambda s: "swap_base" in (s.get("pending_actions") or {}),
             timeout=DIG_TIMEOUT,
             interval=2.0,
-            message=f"storage {storage_id} did not come back ready",
+            message=f"storage {storage_id} recorded no prepared copy",
         )
+        assert row["status"] == "ready", row
+        if digest is not None:
+            assert _sha256(path) == digest, "preparing the copy wrote the base"
+
+        resp = _put_once_free(
+            admin_client,
+            f"/api/v4/item/storage/{storage_id}/base-change/apply",
+            storage_id,
+        )
+        assert resp.status_code == 200, resp.text
+        task = _ended(
+            admin_client, resp.json()["task_id"], "the swap of the base did not end"
+        )
+        assert task["status"] == "finished", task
+        swapped = task["result"]
+        assert swapped["reclaimed"] == swapped["before"] - swapped["after"], task
+        assert not swapped["unopenable"], task
+        row = poll_for(
+            lambda: r.table("storage").get(storage_id).run(conn),
+            accept=lambda s: s["status"] == "ready"
+            and "swap_base" not in (s.get("pending_actions") or {})
+            and (s.get("qemu-img-info") or {}).get("actual-size") == swapped["after"],
+            timeout=DIG_TIMEOUT,
+            interval=2.0,
+            message=f"storage {storage_id} did not come back swapped and measured",
+        )
+        assert "dig_holes" not in (row.get("pending_actions") or {})
+        if digest is not None:
+            assert _sha256(path) == digest, "the swap changed what the base reads"
     finally:
         conn.close()
 

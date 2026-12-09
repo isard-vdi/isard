@@ -19,6 +19,7 @@
 
 import errno
 import functools
+import glob
 import json
 import logging
 import os
@@ -57,6 +58,10 @@ from isardvdi_common.helpers.task_streams import (
 )
 from isardvdi_common.helpers.task_timeouts import job_timeout_for
 from isardvdi_common.lib.storage import qemu_locks, zeros
+from isardvdi_common.lib.storage.actions import (
+    BASE_CHANGE_STALE,
+    BASE_CHANGE_UNVERIFIED,
+)
 from isardvdi_common.models.task import Task
 from isardvdi_storage import disk_copy
 from rq import get_current_job
@@ -2125,9 +2130,9 @@ def _on_disk_dependents(path, covered_paths, live_uuids=None):
 
 
 def _refuse_if_base(
-    action, path, covered_paths=(), live_uuids=None, desktop_disk=False
+    action, path, covered_paths=(), live_uuids=None, parked=(), desktop_disk=False
 ):
-    """Refuse ``action`` on ``path`` while a qcow2 outside ``covered_paths`` reads through it."""
+    """Refuse ``action`` on ``path`` while a qcow2 outside ``covered_paths`` and ``parked`` reads through it."""
     from isardvdi_common.lib.storage.dependents import uuid_from_path
 
     # a desktop's disk never has children: the enqueuer marks it and the nightly integrity pass audits it
@@ -2136,6 +2141,8 @@ def _refuse_if_base(
     dependents, unreadable = _on_disk_dependents(
         path, list(covered_paths or ()), live_uuids
     )
+    parked = set(parked)
+    dependents = [d for d in dependents if d not in parked]
     if live_uuids is None:
         blocking_unreadable = unreadable
     else:
@@ -3177,6 +3184,277 @@ def dig_holes(storage_path, verify=False, desktop_disk=False):
         "reclaimed": before - after,
         "unwritten_punched": unwritten,
         "verified": bool(verify),
+    }
+
+
+#: the transformations a base change applies to its copy
+BASE_CHANGES = ("dig_holes",)
+
+
+def pending_copy_path(storage_path):
+    """Where a base change keeps its verified copy, beside the base."""
+    directory, name = os.path.split(storage_path)
+    return os.path.join(directory, f".{name}.pending")
+
+
+def _fingerprint(path):
+    st = os_stat(path)
+    # strings: the database keeps numbers as doubles, which cannot hold a nanosecond time
+    return {
+        "inode": str(st.st_ino),
+        "size": str(st.st_size),
+        "mtime_ns": str(st.st_mtime_ns),
+        "ctime_ns": str(st.st_ctime_ns),
+    }
+
+
+def _header(path):
+    info = loads(
+        run(
+            ["qemu-img", "info", "-U", "--output=json", path],
+            stdout=PIPE,
+            stderr=PIPE,
+            text=True,
+            timeout=QEMU_IMG_TIMEOUT,
+            check=True,
+        ).stdout
+    )
+    return {
+        "format": info.get("format"),
+        "virtual-size": info.get("virtual-size"),
+        "cluster-size": info.get("cluster-size"),
+        "backing-filename": info.get("backing-filename"),
+        "backing-filename-format": info.get("backing-filename-format"),
+    }
+
+
+def qemu_img_compare(source_path, copy_path):
+    """``(identical, summary)``: True, False, or None when qemu-img gave no verdict."""
+    try:
+        result = run(
+            ["qemu-img", "compare", "-U", "-f", "qcow2", "-F", "qcow2"]
+            + [source_path, copy_path],
+            stdout=PIPE,
+            stderr=PIPE,
+            text=True,
+            timeout=_qemu_img_write_timeout("prepare_base_change"),
+        )
+    except (TimeoutExpired, OSError) as exc:
+        return None, f"qemu-img compare could not run: {exc}"
+    tail = (result.stdout or result.stderr or "").strip().splitlines()
+    summary = tail[-1] if tail else f"rc={result.returncode}"
+    if result.returncode == 0:
+        return True, summary
+    if result.returncode == 1:
+        return False, summary
+    return None, summary
+
+
+def _fsync_file(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _verify_copy(
+    storage_path, copy_path, change, original, header, check_before, digest
+):
+    """Every reason the copy may not stand in for the original, empty when it may."""
+    problems = []
+    check = _storage_qcow().qemu_img_check_report(copy_path)
+    leaks_allowed = 0 if change != "dig_holes" else int(check_before.get("leaks") or 0)
+    if not check["ok"] or int(check.get("leaks") or 0) > leaks_allowed:
+        problems.append(f"qemu-img check: {check['summary']}")
+    identical, summary = qemu_img_compare(storage_path, copy_path)
+    if identical is not True:
+        problems.append(f"qemu-img compare: {summary}")
+    if digest is not None and _content_digest(copy_path) != digest:
+        problems.append("the copy does not read byte for byte like the original")
+    if _header(copy_path) != header:
+        problems.append("the copy's header differs from the original's")
+    if _fingerprint(storage_path) != original:
+        problems.append("the original changed while the copy was made")
+    return problems, check, summary
+
+
+def _can_punch(directory):
+    fd, probe = tempfile.mkstemp(dir=directory, prefix=".punch-probe.")
+    try:
+        os.write(fd, bytes(1 << 17))
+        return disk_copy.punch(fd, 0, 1 << 16)
+    finally:
+        os.close(fd)
+        _safe_unlink(probe)
+
+
+def discard_base_copy(storage_path, older_than=None):
+    """Remove a base's prepared copy and what a killed copy left beside it; never the base."""
+    copy_path = pending_copy_path(storage_path)
+    removed = []
+    for path in [copy_path] + glob.glob(
+        join(
+            glob.escape(dirname(storage_path)), f".{glob.escape(basename(copy_path))}.*"
+        )
+    ):
+        try:
+            if older_than is not None and os_stat(path).st_ctime >= older_than:
+                continue
+        except FileNotFoundError:
+            continue
+        _safe_unlink(path)
+        removed.append(path)
+    return {"removed": removed}
+
+
+def prepare_base_change(storage_path, change, min_free_bytes=None):
+    """Make, transform and verify a copy of a base beside it; the base is only read."""
+    if change not in BASE_CHANGES:
+        raise ValueError(f"prepare_base_change: unknown change {change!r}")
+    if not isfile(storage_path):
+        raise RuntimeError(f"prepare_base_change: {storage_path} does not exist")
+    copy_path = pending_copy_path(storage_path)
+    directory = dirname(storage_path)
+    discard_base_copy(storage_path)
+    if change == "dig_holes" and not _can_punch(directory):
+        raise RuntimeError(f"dig_holes: {storage_path} {zeros.DIG_HOLES_UNSUPPORTED}")
+    qcow = _storage_qcow()
+    try:
+        with qemu_locks.no_writers(storage_path), task_heartbeat(
+            "prepare_base_change", storage_path=storage_path, change=change
+        ):
+            original = _fingerprint(storage_path)
+            header = _header(storage_path)
+            check_before = qcow.qemu_img_check_report(storage_path)
+            digest = _content_digest(storage_path) if change == "dig_holes" else None
+            copied = copy_disk_file(
+                storage_path,
+                copy_path,
+                before_copy=lambda: _require_free_space(
+                    directory,
+                    storage_path,
+                    min_free_bytes,
+                    "prepare_base_change",
+                    "copy",
+                    sparse_copy=True,
+                ),
+                report_progress=False,
+            )
+            _punch(copy_path)
+            os.utime(
+                copy_path,
+                ns=(os_stat(storage_path).st_atime_ns, int(original["mtime_ns"])),
+            )
+            _fsync_file(copy_path)
+            disk_copy._fsync_dir(directory)
+            problems, check, compare = _verify_copy(
+                storage_path, copy_path, change, original, header, check_before, digest
+            )
+            if problems:
+                raise RuntimeError(
+                    f"prepare_base_change: {BASE_CHANGE_UNVERIFIED} for {storage_path}: "
+                    + "; ".join(problems)
+                )
+    except qemu_locks.WriterPresent as e:
+        _safe_unlink(copy_path)
+        raise RuntimeError(f"prepare_base_change refused: {e}") from None
+    except BaseException:
+        _safe_unlink(copy_path)
+        raise
+    allocated = os_stat(storage_path).st_blocks * 512
+    copy_allocated = os_stat(copy_path).st_blocks * 512
+    log.info(
+        "prepare_base_change %s: %s | copy %s | now %s, after the swap %s",
+        change,
+        storage_path,
+        copied.get("method"),
+        _format_size(allocated // 1024),
+        _format_size(copy_allocated // 1024),
+    )
+    return {
+        "change": change,
+        "copy_path": copy_path,
+        "original": original,
+        "copy": _fingerprint(copy_path),
+        "method": copied.get("method"),
+        "allocated": allocated,
+        "copy_allocated": copy_allocated,
+        "check_before": check_before["summary"],
+        "check": check["summary"],
+        "compare": compare,
+    }
+
+
+def _copy_to_expect(storage_path, copy_path, copy):
+    """The fingerprint the copy must have at the rename: the prepared one, or the current one if only its times moved and it still reads like the base."""
+    now = _fingerprint(copy_path)
+    if now == copy:
+        return copy
+    if (now["inode"], now["size"]) != (copy["inode"], copy["size"]):
+        return None
+    # an NFS 4.2 client holding a write delegation keeps its own times, which the server replaces later
+    log.warning("swap_base %s: the copy's times moved, verifying it again", copy_path)
+    if (
+        qemu_img_compare(storage_path, copy_path)[0] is True
+        and _storage_qcow().qemu_img_check_report(copy_path)["ok"]
+    ):
+        return now
+    return None
+
+
+def swap_base(storage_path, copy_path, original, copy, parked_paths):
+    """Rename a prepared copy over its base while every disk reading the base is parked."""
+    _refuse_if_base("swap_base", storage_path, parked=parked_paths)
+    if copy_path != pending_copy_path(storage_path):
+        raise ValueError(f"swap_base: {copy_path} is not the copy of {storage_path}")
+    if not isfile(copy_path):
+        raise RuntimeError(f"swap_base: {BASE_CHANGE_STALE}: {copy_path} is gone")
+    before = os_stat(storage_path).st_blocks * 512
+    if _header(copy_path) != _header(storage_path):
+        raise RuntimeError(f"swap_base: {BASE_CHANGE_STALE}: the headers differ")
+    expected = _copy_to_expect(storage_path, copy_path, copy)
+    try:
+        with qemu_locks.exclusive([storage_path, copy_path, *parked_paths]):
+            if (
+                expected is None
+                or _fingerprint(storage_path) != original
+                or _fingerprint(copy_path) != expected
+            ):
+                raise RuntimeError(
+                    f"swap_base: {BASE_CHANGE_STALE}: {storage_path} or its copy changed"
+                )
+            rename(copy_path, storage_path)
+            disk_copy._fsync_dir(dirname(storage_path))
+    except qemu_locks.OpenByOther as e:
+        raise RuntimeError(f"swap_base refused: {e}") from None
+    after = os_stat(storage_path).st_blocks * 512
+    unopenable = [
+        path
+        for path in parked_paths
+        if isfile(path)
+        and run(
+            ["qemu-img", "info", "-U", "--backing-chain", path],
+            stdout=PIPE,
+            stderr=PIPE,
+            timeout=QEMU_IMG_TIMEOUT,
+        ).returncode
+        != 0
+    ]
+    if unopenable:
+        log.error("swap_base %s: chains that do not open: %s", storage_path, unopenable)
+    log.info(
+        "swap_base complete: %s | before: %s | after: %s | %d parked",
+        storage_path,
+        _format_size(before // 1024),
+        _format_size(after // 1024),
+        len(parked_paths),
+    )
+    return {
+        "before": before,
+        "after": after,
+        "reclaimed": before - after,
+        "unopenable": unopenable,
     }
 
 

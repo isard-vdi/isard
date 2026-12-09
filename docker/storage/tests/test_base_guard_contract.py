@@ -24,6 +24,7 @@ WRITERS = {
     "resize",
     "sparsify",
     "dig_holes",
+    "swap_base",
     "disconnect",
     "download_url",
     "download_url_for_domain",
@@ -52,6 +53,8 @@ EXEMPT = {
     "create": "returns before qemu-img when the path exists; it only makes new files",
     "rebase": "rewrites only the backing link of a copy (migration, stale pointer); -u keeps the content",
     "touch": "updates only the file's times",
+    "prepare_base_change": "only reads the base; writes a new hidden copy beside it",
+    "discard_base_copy": "removes only the hidden copy beside a base, never the base",
 }
 
 #: public helpers the tasks above call; never enqueued on their own
@@ -61,6 +64,8 @@ HELPERS = {
     "run_with_progress",
     "task_heartbeat",
     "copy_disk_file",
+    "pending_copy_path",
+    "qemu_img_compare",
 }
 
 
@@ -167,6 +172,9 @@ ON_BASE = {
     "resize": lambda c, g: task.resize(c["base"], 1),
     "sparsify": lambda c, g: task.sparsify(c["base"]),
     "dig_holes": lambda c, g: task.dig_holes(c["base"]),
+    "swap_base": lambda c, g: task.swap_base(
+        c["base"], task.pending_copy_path(c["base"]), {}, {}, []
+    ),
     "disconnect": lambda c, g: task.disconnect(c["base"], min_free_bytes=0, **g),
     "download_url": lambda c, g: task.download_url(
         "m-1", "http://127.0.0.1:9/x.iso", c["base"]
@@ -214,7 +222,12 @@ def test_a_writer_on_a_leaf_is_not_refused(case, chain, geo):
 
 
 #: writers the enqueuer marks ``desktop_disk`` when the file is a desktop's own disk
-ON_OWN_DISK = WRITERS - {"convert", "download_url", "download_url_for_domain"}
+ON_OWN_DISK = WRITERS - {
+    "convert",
+    "download_url",
+    "download_url_for_domain",
+    "swap_base",
+}
 
 
 def _guard_keywords(node):

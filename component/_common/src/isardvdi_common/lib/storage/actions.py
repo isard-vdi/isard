@@ -19,6 +19,12 @@ class Access(str, Enum):
 
 STOPPED = ("Stopped",)
 RUNNING = ("Started", "Starting", "Shutting-down", "Stopping", "Paused")
+#: what prepare_base_change raises when the copy does not prove itself; the base is intact
+BASE_CHANGE_UNVERIFIED = "the prepared copy failed its verification"
+#: what swap_base raises when the copy no longer matches the base it was made from
+BASE_CHANGE_STALE = "the prepared copy no longer matches the base"
+#: the only domain statuses a base change may park: any other may hold the file open
+PARKABLE = ("Stopped", "Failed")
 
 
 @dataclass(frozen=True)
@@ -125,6 +131,23 @@ DISK_ACTIONS = {
         statuses=("ready", "damaged"),
         status_refusal="storage_invalid_status_for_repair",
         domains=("Stopped", "Failed"),
+    ),
+    # only reads the base: the change is made on a copy beside it
+    "prepare_base_change": DiskAction(
+        Access.READ,
+        statuses=("ready", "damaged"),
+        domains=None,
+        children_block=False,
+        admit_base_with_children=True,
+        costly=True,
+    ),
+    # the verified copy is renamed over the base with every descendant parked
+    "swap_base": DiskAction(
+        Access.WRITE,
+        statuses=("ready", "damaged"),
+        status_refusal="storage_invalid_status_for_repair",
+        domains=("Stopped", "Failed"),
+        children_block=False,
     ),
     # Without a parent there is nothing to fold; it would only rewrite the file.
     "disconnect": DiskAction(Access.WRITE, refuse_without_parent=True),

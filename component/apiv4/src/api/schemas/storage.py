@@ -88,7 +88,7 @@ class StorageDigHolesBatchRequest(BaseModel):
     )
     verify: bool = Field(
         default=False,
-        description="Hash each disk before and after the dig and leave it damaged on a mismatch; forced on for a base its children read",
+        description="Hash each disk before and after the dig and leave it damaged on a mismatch; a base its children read is changed on a verified copy instead",
     )
 
 
@@ -106,6 +106,13 @@ class StorageDigHolesBatchResponse(BaseModel):
 
     queued: int
     results: list[StorageDigHolesBatchResult]
+
+
+class StorageBaseChangeApplyResponse(BaseModel):
+    """The swap task, or the desktops a forced apply asked to stop first."""
+
+    task_id: Optional[str] = None
+    stopping: Optional[list[str]] = None
 
 
 class StorageBatchResult(BaseModel):
