@@ -158,6 +158,7 @@ class StorageSweepConfigResponse(BaseModel):
     check_max_age_days: int
     dig_bases_with_children: bool = False
     max_bases: int = 2
+    pending_change_max_days: int = 7
     desktop_disk_repairs: bool = False
 
 
@@ -182,6 +183,10 @@ class StorageSweepConfigRequest(BaseModel):
     )
     max_bases: Optional[int] = Field(
         None, description="Bases with descendants one pass may dig"
+    )
+    pending_change_max_days: Optional[int] = Field(
+        None,
+        description="Days a base's prepared copy may wait for its descendants to stop before it is discarded",
     )
     desktop_disk_repairs: Optional[bool] = Field(
         None,

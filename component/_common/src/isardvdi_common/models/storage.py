@@ -2535,6 +2535,55 @@ class Storage(RethinkCustomBase):
             )
             raise
 
+    #: how long a forced swap waits for the desktops it stopped
+    BASE_CHANGE_FORCE_WAIT_S = 900
+
+    @classmethod
+    def settle_base_changes(cls, user_id, swap=False, limit=100, now=None):
+        """Discard the expired or orphaned prepared copies and swap in, when asked or forced, those whose chain is stopped."""
+        now = now or time()
+        counts = dict.fromkeys(("discarded", "swapped", "waiting", "failed"), 0)
+        for storage_id in cls.pending_ids("swap_base", limit=limit):
+            storage = cls.build(storage_id)
+            if storage is None or storage.status == "maintenance":
+                continue
+            mark = (storage.pending_actions or {}).get("swap_base") or {}
+            detail = mark.get("detail") or {}
+            forced_at = detail.get("force_requested_at")
+            try:
+                if base_change_expired(mark, now) or storage.status not in (
+                    "ready",
+                    "damaged",
+                ):
+                    storage.discard_base_change(user_id)
+                    counts["discarded"] += 1
+                elif (swap or forced_at) and storage.descendants_all_stopped():
+                    storage.apply_base_change(user_id)
+                    counts["swapped"] += 1
+                else:
+                    if forced_at and now - forced_at > cls.BASE_CHANGE_FORCE_WAIT_S:
+                        log.warning(
+                            "storage %s: the forced swap gave up waiting for its desktops",
+                            storage_id,
+                        )
+                        cls.flag_pending(
+                            storage_id,
+                            "swap_base",
+                            mark.get("found_by"),
+                            {
+                                k: v
+                                for k, v in detail.items()
+                                if k != "force_requested_at"
+                            },
+                        )
+                    counts["waiting"] += 1
+            except Exception:
+                log.exception(
+                    "storage %s: could not settle its prepared change", storage_id
+                )
+                counts["failed"] += 1
+        return counts
+
     def discard_base_change(
         self, user_id, priority="low", blocking=True, older_than=None
     ):

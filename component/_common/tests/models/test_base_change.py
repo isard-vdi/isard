@@ -402,3 +402,83 @@ def test_a_damaged_base_is_repaired_on_a_copy(what):
     assert prep.call_args.args == ("admin", f"repair_{what}")
     park.assert_not_called()
     create.assert_not_called()
+
+
+def _pending(status="ready", since=1, forced_at=None):
+    detail = {"copy_path": COPY}
+    if forced_at is not None:
+        detail["force_requested_at"] = forced_at
+    row = _base(
+        {"swap_base": {"since": since, "found_by": "prepare", "detail": detail}},
+        status=status,
+    )
+    return row
+
+
+@contextmanager
+def _settle_env(rows, stopped=True, expired=()):
+    with (
+        patch.object(Storage, "pending_ids", return_value=list(rows)),
+        patch.object(Storage, "build", side_effect=lambda sid: rows.get(sid)),
+        patch.object(
+            storage_module,
+            "base_change_expired",
+            side_effect=lambda mark, now=None: mark["since"] in expired,
+        ),
+        patch.object(Storage, "descendants_all_stopped", return_value=stopped),
+        patch.object(Storage, "discard_base_change") as discard,
+        patch.object(Storage, "apply_base_change") as apply,
+        patch.object(Storage, "flag_pending") as flag,
+    ):
+        yield SimpleNamespace(discard=discard, apply=apply, flag=flag)
+
+
+def test_settle_discards_an_expired_copy_and_one_whose_base_is_gone():
+    rows = {"old": _pending(since=1), "binned": _pending(status="recycled", since=2)}
+    with _settle_env(rows, expired=(1,)) as env:
+        out = Storage.settle_base_changes("admin")
+    assert out["discarded"] == 2
+    assert env.discard.call_count == 2
+    env.apply.assert_not_called()
+
+
+def test_settle_leaves_a_swap_in_flight_alone():
+    with _settle_env({"busy": _pending(status="maintenance")}) as env:
+        out = Storage.settle_base_changes("admin", swap=True)
+    assert out == dict.fromkeys(("discarded", "swapped", "waiting", "failed"), 0)
+    env.discard.assert_not_called()
+    env.apply.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "swap, forced_at, stopped, swapped",
+    [
+        (True, None, True, True),
+        (True, None, False, False),
+        (False, None, True, False),
+        (False, 1000, True, True),
+        (False, 1000, False, False),
+    ],
+)
+def test_settle_swaps_only_when_asked_or_forced_and_the_chain_is_stopped(
+    swap, forced_at, stopped, swapped
+):
+    with _settle_env({"b": _pending(forced_at=forced_at)}, stopped=stopped) as env:
+        out = Storage.settle_base_changes("admin", swap=swap, now=1100)
+    assert out["swapped"] == int(swapped)
+    assert env.apply.called is swapped
+
+
+def test_a_forced_swap_stops_waiting_after_a_while():
+    with _settle_env({"b": _pending(forced_at=1000)}, stopped=False) as env:
+        out = Storage.settle_base_changes("admin", now=1000 + 901)
+    assert out["waiting"] == 1
+    assert "force_requested_at" not in env.flag.call_args.args[3]
+
+
+def test_one_base_that_fails_does_not_stop_the_others():
+    rows = {"a": _pending(), "b": _pending()}
+    with _settle_env(rows) as env:
+        env.apply.side_effect = [RuntimeError("boom"), {"task_id": "t"}]
+        out = Storage.settle_base_changes("admin", swap=True)
+    assert out["failed"] == 1 and out["swapped"] == 1

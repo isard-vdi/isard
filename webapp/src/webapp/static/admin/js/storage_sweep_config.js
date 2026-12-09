@@ -53,6 +53,7 @@ function loadSweepConfig() {
         $("#sweep-max-gib").val(Math.floor((c.max_bytes || 0) / GIB));
         $("#sweep-check-age").val(c.check_max_age_days);
         $("#sweep-max-bases").val(c.max_bases);
+        $("#sweep-pending-change-days").val(c.pending_change_max_days);
     });
 }
 
@@ -76,6 +77,7 @@ function saveSweepConfig() {
         check_max_age_days: parseInt($("#sweep-check-age").val()) || 30,
         dig_bases_with_children: $("#sweep-dig-bases-with-children").is(":checked"),
         max_bases: parseInt($("#sweep-max-bases").val()) || 0,
+        pending_change_max_days: parseInt($("#sweep-pending-change-days").val()) || 7,
     };
     $.ajax({
         type: "PUT",

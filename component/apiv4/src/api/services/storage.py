@@ -815,6 +815,11 @@ class StorageService:
                 if value < 0:
                     raise Error("bad_request", f"{key} must be >= 0")
                 clean[key] = value
+        if "pending_change_max_days" in data:
+            value = int(data["pending_change_max_days"])
+            if value < 1:
+                raise Error("bad_request", "pending_change_max_days must be >= 1")
+            clean["pending_change_max_days"] = value
         Config.update_storage_sweep(clean)
         return StorageService.get_sweep_config()
 
@@ -843,6 +848,10 @@ class StorageService:
             )
         }
         summary = {"actions": {}}
+        if config.get("dig_bases_with_children"):
+            summary["actions"]["swap_base"] = Storage.settle_base_changes(
+                payload.get("user_id"), swap=True
+            )
         enabled = [a for a in sweep_order() if config.get(a)]
         for action in enabled:
             if StorageService._sweep_exhausted(budget):

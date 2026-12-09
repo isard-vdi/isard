@@ -925,11 +925,12 @@ class TestSweepGivesBackZeros:
         assert out["skipped_has_descendants"] == 1
         assert pool["left"] == 0
 
+    @patch("api.services.storage.Storage.settle_base_changes")
     @patch("api.services.storage.StorageService._sweep_act")
     @patch("api.services.storage.Storage.pending_ids")
     @patch("api.services.storage.Config")
     def test_bases_are_off_unless_the_config_turns_them_on(
-        self, mock_config, mock_pending, mock_act
+        self, mock_config, mock_pending, mock_act, mock_settle
     ):
         mock_pending.return_value = ["leaf"]
         mock_act.return_value = {"selected": 1}
@@ -941,6 +942,43 @@ class TestSweepGivesBackZeros:
             mock_config.get_storage_sweep_config.return_value = stored
             StorageService.run_sweep_pass(JWT_PAYLOAD_ADMIN)
             assert mock_act.call_args.kwargs["bases"] == {"left": left}, stored
+
+    @patch("api.services.storage.Storage.settle_base_changes")
+    @patch("api.services.storage.StorageService._sweep_act")
+    @patch("api.services.storage.Storage.pending_ids")
+    @patch("api.services.storage.Config")
+    def test_a_pass_swaps_the_prepared_bases_only_when_bases_are_on(
+        self, mock_config, mock_pending, mock_act, mock_settle
+    ):
+        mock_pending.return_value = []
+        mock_settle.return_value = {"swapped": 1}
+        mock_config.get_storage_sweep_config.return_value = {"dig_holes": True}
+        out = StorageService.run_sweep_pass(JWT_PAYLOAD_ADMIN)
+        mock_settle.assert_not_called()
+        assert "swap_base" not in out["actions"]
+        mock_config.get_storage_sweep_config.return_value = {
+            "dig_bases_with_children": True
+        }
+        out = StorageService.run_sweep_pass(JWT_PAYLOAD_ADMIN)
+        assert mock_settle.call_args.kwargs == {"swap": True}
+        assert out["actions"]["swap_base"] == {"swapped": 1}
+
+    @patch("api.services.storage.Config")
+    def test_the_prepared_copy_waits_a_week_unless_the_config_says_otherwise(
+        self, mock_config
+    ):
+        mock_config.get_storage_sweep_config.return_value = {}
+        assert StorageService.get_sweep_config()["pending_change_max_days"] == 7
+        StorageService.set_sweep_config(
+            JWT_PAYLOAD_ADMIN, {"pending_change_max_days": "3"}
+        )
+        mock_config.update_storage_sweep.assert_called_once_with(
+            {"pending_change_max_days": 3}
+        )
+        with pytest.raises(Error):
+            StorageService.set_sweep_config(
+                JWT_PAYLOAD_ADMIN, {"pending_change_max_days": 0}
+            )
 
     @patch("api.services.storage.Config")
     def test_the_config_accepts_the_bases_toggle_and_cap(self, mock_config):

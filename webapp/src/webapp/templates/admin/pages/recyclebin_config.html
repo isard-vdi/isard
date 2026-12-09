@@ -201,11 +201,15 @@
                 <div class="row" style="margin-bottom: 15px;">
                     <div class="col-md-6 col-xs-12">
                         <input id="sweep-dig-bases-with-children" type="checkbox">
-                        <label for="sweep-dig-bases-with-children" title="When giving back zeros, also dig a base its derived disks read; the dig is verified before and after, and at most 'Max bases' of them a pass"> Give back zeros of bases with children</label>
+                        <label for="sweep-dig-bases-with-children" title="When giving back zeros, also prepare a verified dug copy of a base its derived disks read, at most 'Max bases' of them a pass, and swap in the prepared copies whose derived desktops are all stopped"> Give back zeros of bases with children</label>
                     </div>
                     <div class="col-md-3 col-sm-6 col-xs-12">
                         <label for="sweep-max-bases">Max bases with children per pass</label>
                         <input class="form-control" id="sweep-max-bases" type="number" min="0" value="2">
+                    </div>
+                    <div class="col-md-3 col-sm-6 col-xs-12">
+                        <label for="sweep-pending-change-days" title="A prepared copy of a base that could not be swapped in because its derived desktops never were all stopped is discarded after these days">Discard a prepared base copy after (days)</label>
+                        <input class="form-control" id="sweep-pending-change-days" type="number" min="1" value="7">
                     </div>
                 </div>
                 <div class="row">
