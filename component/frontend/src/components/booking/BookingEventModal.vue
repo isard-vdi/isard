@@ -16,6 +16,8 @@ import { bookingEventSchema, toLocalDate, type BookingEventDraft } from '@/lib/b
 interface Props {
   open: boolean
   draft: BookingEventDraft
+  mode?: 'create' | 'details'
+  deleting?: boolean
   submitting?: boolean
   apiError?: string
   notice?: string
@@ -25,6 +27,8 @@ interface Props {
 const {
   open,
   draft,
+  mode = 'create',
+  deleting = false,
   submitting = false,
   apiError = '',
   notice = '',
@@ -34,6 +38,7 @@ const {
 const emit = defineEmits<{
   close: []
   submit: [draft: BookingEventDraft]
+  delete: []
 }>()
 
 const { t } = useI18n()
@@ -62,8 +67,9 @@ watch(
 )
 
 const values = form.useStore((state) => state.values)
+const readonly = computed(() => mode === 'details')
 const touchesOverridable = computed(() => {
-  if (!overridableWindows.length) return false
+  if (readonly.value || !overridableWindows.length) return false
   const start = toLocalDate(values.value.startDate, values.value.startTime)
   const end = toLocalDate(values.value.endDate, values.value.endTime)
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return false
@@ -73,6 +79,7 @@ const touchesOverridable = computed(() => {
 const formElement = useTemplateRef<HTMLFormElement>('formElement')
 
 async function onSubmit() {
+  if (readonly.value) return
   await form.handleSubmit()
   if (form.state.isValid) return
   await nextTick()
@@ -86,7 +93,7 @@ interface FieldMeta {
 }
 
 const showsError = (meta: FieldMeta) =>
-  (meta.isTouched || form.state.submissionAttempts > 0) && !meta.isValid
+  !readonly.value && (meta.isTouched || form.state.submissionAttempts > 0) && !meta.isValid
 
 const boxClass = (meta: FieldMeta) =>
   showsError(meta) ? 'border-error-600 focus-within:border-error-600' : 'border-gray-warm-500'
@@ -130,8 +137,10 @@ const fields: { name: FieldName; type: 'text' | 'date' | 'time'; required: boole
   <Modal
     :open="open"
     size="lg"
-    :title="t('components.bookings.item.modal.create.modal-title')"
-    :description="t('components.bookings.item.modal.create.description')"
+    :title="t(`components.bookings.item.modal.${readonly ? 'details' : 'create'}.modal-title`)"
+    :description="
+      t(`components.bookings.item.modal.${readonly ? 'details' : 'create'}.description`)
+    "
     @close="emit('close')"
   >
     <form
@@ -157,6 +166,7 @@ const fields: { name: FieldName; type: 'text' | 'date' | 'time'; required: boole
               :model-value="field.state.value"
               autocomplete="off"
               maxlength="80"
+              :readonly="readonly"
               :placeholder="t('components.bookings.item.modal.title-placeholder')"
               :aria-invalid="showsError(field.state.meta)"
               :aria-describedby="describedBy('title', field.state.meta)"
@@ -173,7 +183,7 @@ const fields: { name: FieldName; type: 'text' | 'date' | 'time'; required: boole
       </form.Field>
       <form.Field v-for="item in fields" :key="item.name" v-slot="{ field }" :name="item.name">
         <Field :data-invalid="showsError(field.state.meta)">
-          <FieldLabel :for="inputId(item.name)" :required="item.required">
+          <FieldLabel :for="inputId(item.name)" :required="item.required && !readonly">
             {{ fieldLabel(item.name) }}
           </FieldLabel>
           <InputGroup
@@ -185,7 +195,8 @@ const fields: { name: FieldName; type: 'text' | 'date' | 'time'; required: boole
               :name="field.name"
               :type="item.type"
               :model-value="field.state.value"
-              :aria-required="item.required"
+              :readonly="readonly"
+              :aria-required="item.required && !readonly"
               :aria-invalid="showsError(field.state.meta)"
               :aria-describedby="describedBy(item.name, field.state.meta)"
               @blur="field.handleBlur"
@@ -238,6 +249,16 @@ const fields: { name: FieldName; type: 'text' | 'date' | 'time'; required: boole
           {{ t('components.bookings.item.modal.cancel') }}
         </Button>
         <Button
+          v-if="readonly"
+          hierarchy="destructive"
+          :disabled="deleting"
+          :aria-busy="deleting"
+          @click="emit('delete')"
+        >
+          {{ t('components.bookings.item.modal.delete.button') }}
+        </Button>
+        <Button
+          v-else
           hierarchy="primary"
           type="submit"
           :form="formId"

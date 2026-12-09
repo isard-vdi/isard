@@ -1543,6 +1543,8 @@ class Helpers(RethinkSharedConnection):
         - admins always pass
         - the booking owner (``bookings.user_id == payload.user_id``)
           passes
+        - the owner or a co-owner of the deployment a deployment booking
+          belongs to passes
         - a manager whose ``category_id`` matches the booking owner's
           category passes
         """
@@ -1560,6 +1562,16 @@ class Helpers(RethinkSharedConnection):
 
         if booking_user_id == payload["user_id"]:
             return booking_id
+
+        booking_item = Caches.get_document(
+            "bookings", booking_id, ["item_type", "item_id"]
+        )
+        if booking_item["item_type"] == "deployment":
+            try:
+                if cls.owns_deployment_id(payload, booking_item["item_id"]):
+                    return booking_id
+            except Error:
+                pass
 
         if payload.get("role_id", "") == "manager":
             # Single-key get_document returns the unwrapped value, not a dict.

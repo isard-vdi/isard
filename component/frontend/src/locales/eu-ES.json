@@ -3123,6 +3123,14 @@
             "start-adjusted": "Hasiera {time}-etara aldatu da, erreserbak {minutes} minutuko aurrerapena behar duelako.",
             "overlap": "Dagoeneko badago erreserba bat ordutegi horretan."
           },
+          "details": {
+            "modal-title": "Erreserba",
+            "description": "Kontsultatu erreserba hau."
+          },
+          "delete": {
+            "button": "Ezabatu",
+            "success": "Erreserba ezabatu da"
+          },
           "cancel": "Utzi"
         }
       },

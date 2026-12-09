@@ -230,7 +230,8 @@ export class BookingWorld {
     owner: ApiSession,
     name: string,
     allowedUserIds: string[],
-    gpu?: GpuProfile
+    gpu?: GpuProfile,
+    coOwnerIds: string[] = []
   ): Promise<string> {
     const desktop: CreateDesktopRequest = {
       template_id: await this.template(owner),
@@ -251,7 +252,7 @@ export class BookingWorld {
       allowed: { groups: false, users: allowedUserIds },
       create_owner_desktop: true,
       visible: true,
-      co_owners: [],
+      co_owners: coOwnerIds,
       user_permissions: [],
       desktops: [desktop],
       resources: []
@@ -300,14 +301,41 @@ export class BookingWorld {
     end: Date,
     title: string
   ): Promise<string> {
+    return this.createBooking(owner, { type, itemId, start, end, title })
+  }
+
+  /** A desktop booking that starts now: the server ignores the start of the body. */
+  async bookingNow(
+    owner: ApiSession,
+    itemId: string,
+    minutes: number,
+    title: string
+  ): Promise<string> {
+    const start = new Date()
+    const end = new Date(start.getTime() + minutes * 60_000)
+    return this.createBooking(owner, { type: 'desktop', itemId, start, end, title, now: true })
+  }
+
+  private async createBooking(
+    owner: ApiSession,
+    booking: {
+      type: 'desktop' | 'deployment'
+      itemId: string
+      start: Date
+      end: Date
+      title: string
+      now?: boolean
+    }
+  ): Promise<string> {
     const response = await createBookingEvent({
       client: owner.sdk,
       body: {
-        item_id: itemId,
-        item_type: type,
-        start: start.toISOString(),
-        end: end.toISOString(),
-        title: `e2e ${this.tag} ${title}`
+        item_id: booking.itemId,
+        item_type: booking.type,
+        start: booking.start.toISOString(),
+        end: booking.end.toISOString(),
+        title: `e2e ${this.tag} ${booking.title}`,
+        now: booking.now
       }
     })
     const id = idOf(response.data)

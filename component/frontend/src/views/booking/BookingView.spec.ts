@@ -14,8 +14,13 @@ const api = vi.hoisted(() => ({
   responses: {} as Record<string, unknown>,
   calls: [] as string[],
   posts: [] as { url: string; body: unknown }[],
-  postResult: undefined as unknown
+  postResult: undefined as unknown,
+  deletes: [] as { url: string; path: unknown }[],
+  deleteResult: undefined as unknown
 }))
+const me = vi.hoisted(() => ({ user: { user_id: 'me', role_id: 'advanced' } }))
+
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => me }))
 
 vi.mock('@/components/ui/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
@@ -42,6 +47,11 @@ vi.mock('@/gen/oas/apiv4/client.gen', () => ({
       api.posts.push({ url, body })
       if (api.postResult) throw api.postResult
       return { data: { id: 'new' }, error: undefined }
+    }),
+    delete: vi.fn(async ({ url, path }: { url: string; path: unknown }) => {
+      api.deletes.push({ url, path })
+      if (api.deleteResult) throw api.deleteResult
+      return { data: undefined, error: undefined }
     }),
     getConfig: () => ({ baseUrl: 'http://test' })
   }
@@ -73,7 +83,7 @@ const booking = {
   start: '2026-06-15T10:00+0000',
   end: '2026-06-15T11:00+0000',
   event_type: 'event',
-  editable: true,
+  user_id: 'me',
   units: 1
 }
 const morning = {
@@ -154,10 +164,13 @@ describe('BookingView', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(NOW)
     i18n.global.locale.value = 'en-US'
+    me.user = { user_id: 'me', role_id: 'advanced' }
     api.calls = []
     vi.mocked(toast.error).mockClear()
     api.posts = []
     api.postResult = undefined
+    api.deletes = []
+    api.deleteResult = undefined
     serve()
   })
 
@@ -521,5 +534,130 @@ describe('BookingView', () => {
     expect(openDialog().querySelector('[data-slot="booking-api-error"]')?.textContent?.trim()).toBe(
       'The booking does not fit in requested date'
     )
+  })
+
+  describe('deleting a booking', () => {
+    const clickBooking = async (wrapper: Wrapper) => {
+      await wrapper.find('[data-slot="scheduler-event"]:not([data-background])').trigger('click')
+      await flushPromises()
+    }
+    const press = async (text: string) => {
+      present(
+        Array.from(openDialog().querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === text
+        ),
+        `button ${text}`
+      ).click()
+      await flushPromises()
+      await nextTick()
+    }
+
+    it('opens a read only modal with the fields of the clicked booking', async () => {
+      const wrapper = await mountView()
+
+      await clickBooking(wrapper)
+
+      const start = parse(booking.start)
+      const end = parse(booking.end)
+      expect(field('Title').value).toBe(booking.title)
+      expect(field('Start date').value).toBe(formatAsDate(start))
+      expect(field('Start time').value).toBe(formatAsTime(start))
+      expect(field('End date').value).toBe(formatAsDate(end))
+      expect(field('End time').value).toBe(formatAsTime(end))
+      expect(field('Start date').readOnly).toBe(true)
+    })
+
+    it('deletes the booking, closes the modal and reloads the calendar', async () => {
+      const wrapper = await mountView()
+      await clickBooking(wrapper)
+      const loadsBefore = api.calls.filter((url) => url === URL.desktopBookings).length
+
+      await press('Delete')
+
+      expect(api.deletes).toEqual([
+        { url: '/api/v4/item/booking/event/{booking_id}', path: { booking_id: 'bk1' } }
+      ])
+      expect(dialog()).toBeNull()
+      expect(api.calls.filter((url) => url === URL.desktopBookings).length).toBeGreaterThan(
+        loadsBefore
+      )
+    })
+
+    it('closes on cancel without deleting', async () => {
+      const wrapper = await mountView()
+      await clickBooking(wrapper)
+
+      await press('Cancel')
+
+      expect(dialog()).toBeNull()
+      expect(api.deletes).toEqual([])
+    })
+
+    it("keeps the modal open with the API's reason when the delete is refused", async () => {
+      api.deleteResult = { error: 'forbidden', description_code: 'booking_does_not_fit_date' }
+      const wrapper = await mountView()
+      await clickBooking(wrapper)
+
+      await press('Delete')
+
+      expect(dialog()).not.toBeNull()
+      expect(
+        openDialog().querySelector('[data-slot="booking-api-error"]')?.textContent?.trim()
+      ).toBe('The booking does not fit in requested date')
+    })
+
+    it('does not open the modal for a booking of another user', async () => {
+      serve({ desktopBookings: [{ ...booking, user_id: 'someone-else' }, morning, noon] })
+      const wrapper = await mountView()
+
+      await clickBooking(wrapper)
+
+      expect(dialog()).toBeNull()
+    })
+
+    it('opens the modal for a booking of another user in a deployment', async () => {
+      serve({
+        deployments: {
+          deployments: [nextBookingOf('dep1', '2026-06-16T10:00:00Z', '2026-06-16T12:00:00Z')]
+        },
+        deploymentBookings: [{ ...booking, item_id: 'dep1', user_id: 'someone-else' }, morning]
+      })
+      const wrapper = await mountView('deployment', 'dep1')
+
+      await clickBooking(wrapper)
+
+      expect(dialog()).not.toBeNull()
+    })
+
+    it('opens the modal for a booking of another user when the user is an admin or a manager', async () => {
+      serve({ desktopBookings: [{ ...booking, user_id: 'someone-else' }, morning, noon] })
+      for (const role_id of ['admin', 'manager']) {
+        me.user = { user_id: 'me', role_id }
+        const wrapper = await mountView()
+
+        await clickBooking(wrapper)
+
+        expect(dialog(), role_id).not.toBeNull()
+        wrapper.unmount()
+        document.body.replaceChildren()
+      }
+    })
+
+    it('deletes a booking that has already started', async () => {
+      serve({
+        desktopBookings: [
+          { ...booking, start: '2026-06-15T07:00+0000', end: '2026-06-15T09:00+0000' },
+          morning,
+          noon
+        ]
+      })
+      const wrapper = await mountView()
+      await clickBooking(wrapper)
+
+      await press('Delete')
+
+      expect(api.deletes).toHaveLength(1)
+      expect(dialog()).toBeNull()
+    })
   })
 })
