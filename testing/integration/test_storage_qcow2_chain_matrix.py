@@ -35,7 +35,14 @@ WORKER_QUEUE = f"storage.{POOL}.default.maintenance"
 WITNESS_ROOT = "/isard/volatile/chain-matrix"
 SYNTH_ROOT = "/isard/volatile/chain-matrix-synth"
 BASE_MARK = "/var/tmp/chain-base.bin"
-REFUSAL_WORDS = ("child", "depend", "backs onto", "backing file of", "descendant")
+REFUSAL_WORDS = (
+    "child",
+    "depend",
+    "backs onto",
+    "still backs",
+    "backing file of",
+    "descendant",
+)
 NEEDS_GUARDS = "needs the worker and registry guards"
 NEEDS_BASE_CHANGE = "needs the two-phase base change"
 NEEDS_IDENTITY = "needs the template identity generalization"
@@ -681,6 +688,61 @@ def _drop_storage(chain: Chain, sid):
     if row:
         _storage("rm", "-f", f"{row['directory_path']}/{sid}.qcow2")
         r.table("storage").get(sid).delete().run(chain.conn)
+
+
+def _plant_child(chain: Chain, parent_sid, parent_path):
+    """A child of ``parent_path`` put there by hand, file and row, as no product path may make one."""
+    cid = str(uuid.uuid4())
+    path = f"/isard/groups/{cid}.qcow2"
+    _ok(
+        "qemu-img",
+        "create",
+        "-q",
+        "-f",
+        "qcow2",
+        "-b",
+        parent_path,
+        "-F",
+        "qcow2",
+        path,
+    )
+    r.table("storage").insert(
+        {
+            "id": cid,
+            "parent": parent_sid,
+            "status": "ready",
+            "type": "qcow2",
+            "directory_path": "/isard/groups",
+            "user_id": "local-default-admin-admin",
+            "perms": ["r", "w"],
+        }
+    ).run(chain.conn)
+    return cid, path
+
+
+def _unplant(chain: Chain, cid):
+    _storage("rm", "-f", f"/isard/groups/{cid}.qcow2")
+    r.table("storage").get(cid).delete().run(chain.conn)
+
+
+def _gone(chain: Chain, kind, did):
+    """Delete a desktop or template the case made and wait until its disk left the chain."""
+    if r.table("domains").get(did).run(chain.conn) is None:
+        return
+    sid, _ = chain.storage_of(did)
+    if kind == "desktop":
+        chain.client.raw(
+            "DELETE", f"/api/v4/item/desktop/{did}", params={"permanent": "true"}
+        )
+    else:
+        chain.api("DELETE", f"/item/template/{did}")
+    poll_for(
+        lambda: r.table("storage").get(sid)["status"].default("gone").run(chain.conn),
+        accept=lambda s: s in ("deleted", "recycled", "gone"),
+        timeout=TASK_TIMEOUT,
+        interval=3.0,
+        message=f"the disk of {kind} {did} did not leave",
+    )
 
 
 def test_registry_refuses_to_derive_from_a_desktop_disk(chain: Chain):
@@ -1492,27 +1554,62 @@ def test_discard_in_a_derivative_never_reaches_the_base(chain: Chain):
     assert not problems, problems
 
 
-def test_dig_holes_in_place_of_a_base_keeps_every_byte(chain: Chain):
-    """The API dig of T1 with everything stopped reads back the same."""
-    t1 = chain.doms["T1"]
-
-    def dig():
+def test_dig_holes_of_a_base_keeps_every_byte(chain: Chain, test_namespace):
+    """The API dig of a base whose child was put there by hand reads back the same."""
+    synth = _synth(test_namespace)
+    bid = os.path.basename(synth.base).split(".")[0]
+    cid = os.path.basename(synth.child).split(".")[0]
+    row = {
+        "type": "qcow2",
+        "status": "ready",
+        "user_id": "local-default-admin-admin",
+    }
+    r.table("storage").insert(
+        [
+            {**row, "id": bid, "directory_path": "/isard/templates", "perms": ["r"]},
+            {
+                **row,
+                "id": cid,
+                "parent": bid,
+                "directory_path": "/isard/groups",
+                "perms": ["r", "w"],
+            },
+        ]
+    ).run(chain.conn)
+    detail = {}
+    try:
         resp = chain.api_when_idle(
-            "PUT",
-            f"/item/storage/{t1.storage_id}/dig-holes/priority/default?verify=true",
+            "PUT", f"/item/storage/{bid}/dig-holes/priority/default?verify=true"
         )
         assert resp.status_code == 200, resp.text
-        return _task(chain.client, resp.json()["task_id"])
-
-    task, problems = _verify(chain, "dig_holes_of_a_base", dig)
-    ok = task.get("status") == "finished" and not problems
-    _report(
-        "dig_holes_of_a_base_keeps_bytes",
-        "base change (swap)",
-        "pass" if ok else "fail",
-        f"{task.get('result')} {problems}",
-    )
-    assert ok, (task, problems)
+        _task(chain.client, resp.json()["task_id"])
+        detail["prepared"] = bool(_pending(chain, bid)[0])
+        detail["base untouched"] = not synth.problems()
+        d, n = os.path.split(synth.base)
+        copy_inode = _inode(f"{d}/.{n}.pending") if detail["prepared"] else None
+        resp = chain.api_when_idle("PUT", f"/item/storage/{bid}/base-change/apply")
+        assert resp.status_code == 200, resp.text
+        _wait_settled(chain, bid)
+        detail["swapped"] = _inode(synth.base) == copy_inode
+        problems = [
+            p for p in synth.problems() if p != "the base file was written or replaced"
+        ]
+        ok = (
+            detail["prepared"]
+            and detail["base untouched"]
+            and detail["swapped"]
+            and not problems
+        )
+        _report(
+            "dig_holes_of_a_base_keeps_bytes",
+            "base change (swap)",
+            "pass" if ok else "fail",
+            f"{detail} {problems}",
+        )
+        assert ok, (detail, problems)
+    finally:
+        r.table("storage").get_all(bid, cid).delete().run(chain.conn)
+        _drop_synth(synth)
 
 
 @pytest.mark.parametrize(
@@ -1726,3 +1823,4 @@ def test_unreadable_junk_in_the_pool_never_blocks_a_desktop_disk(chain: Chain, a
         assert done, f"an unreadable file in the pool stopped {action}: {detail}"
     finally:
         _storage("rm", "-f", junk)
+        _gone(chain, "desktop", x.id)
