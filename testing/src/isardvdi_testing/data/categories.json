@@ -311,6 +311,12 @@
         "id": "fmre2e",
         "limits": false,
         "maintenance": false,
+        "manager_permissions": {
+            "authentication": false,
+            "branding": false,
+            "login_notification": false,
+            "plannings": true
+        },
         "name": "FrontendModeRules E2E",
         "quota": false,
         "recycle_bin_cutoff_time": null,

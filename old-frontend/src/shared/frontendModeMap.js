@@ -8,13 +8,13 @@ export const VUE2_TO_VUE3 = {
   recycleBins: '/frontend/recycle-bin',
   recycleBin: '/frontend/recycle-bin/:id',
   profile: '/frontend/profile',
-  booking: '/frontend/bookings/:type/:id'
+  booking: '/frontend/bookings/:type/:id',
+  Planning: '/frontend/planning'
 }
 
 // The new frontend sends the user back here for these, so `actual` mode must not redirect them.
 export const VUE2_ONLY_ROUTES = new Set([
-  'bookingsummary',
-  'Planning'
+  'bookingsummary'
 ])
 
 export function isVue2OnlyRoute (name) {
