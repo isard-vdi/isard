@@ -190,3 +190,114 @@ def test_l3_does_not_invent_a_dependent_from_an_unreadable_candidate():
         [("s-base", _p(BASE))], index, live_uuids={CHILD}
     )
     assert findings == []
+
+
+# --- A desktop with children, B base touched after its first child ---------
+
+from isardvdi_common.lib.storage.integrity import (  # noqa: E402
+    combine_findings,
+    creation_time,
+    detect_base_touched_after_child,
+    detect_desktop_with_children,
+)
+
+
+def _row(uuid, parent=None, status="ready", created=None, **extra):
+    row = {"id": uuid, "status": status, "path": _p(uuid), "parent": parent}
+    if created is not None:
+        row["status_logs"] = [{"time": created, "status": "created"}]
+    row.update(extra)
+    return row
+
+
+def _timed(uuid, mtime, backing=None):
+    return {**_entry(uuid, backing), "mtime": mtime}
+
+
+def test_a_flags_a_desktop_disk_with_a_child_row():
+    rows = [_row(BASE), _row(CHILD, parent=BASE)]
+    index = {_p(BASE): _entry(BASE)}
+    findings = detect_desktop_with_children([(BASE, _p(BASE))], rows, index)
+    assert [(f[0], f[1]) for f in findings] == [(BASE, "review_dependents")]
+    assert findings[0][2]["children"] == [CHILD]
+
+
+def test_a_flags_a_desktop_disk_a_qcow2_reads_through_without_a_row():
+    index = {_p(BASE): _entry(BASE), _p(CHILD): _entry(CHILD, BASE)}
+    findings = detect_desktop_with_children([(BASE, _p(BASE))], [_row(BASE)], index)
+    assert findings[0][2]["dependents"] == [_p(CHILD)]
+    assert findings[0][2]["children"] == []
+
+
+def test_a_ignores_a_deleted_child_row_and_a_disk_nothing_reads():
+    rows = [_row(BASE), _row(CHILD, parent=BASE, status="deleted")]
+    index = {_p(BASE): _entry(BASE)}
+    assert detect_desktop_with_children([(BASE, _p(BASE))], rows, index) == []
+
+
+def test_a_does_not_count_a_backing_that_names_another_indexed_file():
+    other = f"/elsewhere/{BASE}.qcow2"
+    child = {**_entry(CHILD, BASE), "backing_raw": other, "backing_path": other}
+    index = {_p(BASE): _entry(BASE), other: _entry(BASE), _p(CHILD): child}
+    assert detect_desktop_with_children([(BASE, _p(BASE))], [_row(BASE)], index) == []
+
+
+def test_a_skips_a_disk_absent_from_the_scan():
+    rows = [_row(BASE), _row(CHILD, parent=BASE)]
+    assert detect_desktop_with_children([(BASE, _p(BASE))], rows, {}) == []
+
+
+def test_b_flags_a_base_modified_after_its_first_child():
+    rows = [_row(BASE), _row(CHILD, parent=BASE, created=1000)]
+    index = {_p(BASE): _timed(BASE, 5000)}
+    findings = detect_base_touched_after_child(rows, index)
+    assert [(f[0], f[1]) for f in findings] == [(BASE, "review_dependents")]
+    assert findings[0][2]["first_child"] == CHILD
+
+
+def test_b_uses_the_earliest_child():
+    rows = [
+        _row(BASE),
+        _row(CHILD, parent=BASE, created=4000),
+        _row(GRAND, parent=BASE, created=1000),
+    ]
+    index = {_p(BASE): _timed(BASE, 3000)}
+    assert detect_base_touched_after_child(rows, index)[0][2]["first_child"] == GRAND
+
+
+def test_b_leaves_a_slack_and_never_flags_older_or_unknown_times():
+    rows = [_row(BASE), _row(CHILD, parent=BASE, created=1000)]
+    assert (
+        detect_base_touched_after_child(rows, {_p(BASE): _timed(BASE, 1000 + 60)}) == []
+    )
+    assert detect_base_touched_after_child(rows, {_p(BASE): _timed(BASE, 500)}) == []
+    assert detect_base_touched_after_child(rows, {_p(BASE): _entry(BASE)}) == []
+    assert detect_base_touched_after_child(rows, {_p(BASE): _timed(BASE, None)}) == []
+    no_time = [_row(BASE), _row(CHILD, parent=BASE)]
+    assert detect_base_touched_after_child(no_time, {_p(BASE): _timed(BASE, 9e9)}) == []
+
+
+def test_b_ignores_deleted_children_and_a_base_absent_from_the_scan():
+    rows = [_row(BASE), _row(CHILD, parent=BASE, status="deleted", created=1)]
+    assert detect_base_touched_after_child(rows, {_p(BASE): _timed(BASE, 9e9)}) == []
+    rows = [_row(BASE), _row(CHILD, parent=BASE, created=1)]
+    assert detect_base_touched_after_child(rows, {}) == []
+
+
+def test_creation_time_prefers_the_first_log_then_status_time():
+    assert (
+        creation_time({"status_logs": [{"time": 7}, {"time": 9}], "status_time": 50})
+        == 7
+    )
+    assert creation_time({"status_logs": [], "status_time": 50.5}) == 50.5
+    assert creation_time({}) is None
+
+
+def test_combine_keeps_both_reasons_of_one_disk_and_action():
+    one = [(BASE, "review_dependents", {"reason": "a"})]
+    two = [(BASE, "review_dependents", {"reason": "b"}), (CHILD, "rebase_backing", {})]
+    merged = dict(((s, a), d) for s, a, d in combine_findings(one, two))
+    assert merged[(BASE, "review_dependents")] == {
+        "reasons": [{"reason": "a"}, {"reason": "b"}]
+    }
+    assert merged[(CHILD, "rebase_backing")] == {}

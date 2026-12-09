@@ -75,21 +75,23 @@ def read_backing(path, _read=4096):
 
 
 def build_backing_index(paths):
-    """Map every qcow2 in *paths* to its uuid, size and backing reference.
+    """Map every qcow2 in *paths* to its uuid, size, mtime and backing reference, from headers only.
 
-    Reads headers only (see :func:`read_backing`) -- no qemu-img. Returns
-    ``{path: {"uuid", "size", "backing_raw", "backing_uuid", "readable", "qcow2"}}``;
-    ``qcow2`` is False only for a file that opens and lacks the qcow2 magic."""
+    Returns ``{path: {"uuid", "size", "mtime", "backing_raw", "backing_path", "backing_uuid",
+    "readable", "qcow2"}}``; ``mtime`` is None when unknown, ``qcow2`` False only for a file
+    that opens without the qcow2 magic."""
     index = {}
     for p in paths:
         backing_raw, readable = read_backing(p)
         try:
-            size = os.stat(p).st_size
+            st = os.stat(p)
+            size, mtime = st.st_size, st.st_mtime
         except OSError:
-            size = 0
+            size, mtime = 0, None
         index[p] = {
             "uuid": uuid_from_path(p),
             "size": size,
+            "mtime": mtime,
             "backing_raw": backing_raw,
             # resolved so a relative pointer compares to an absolute target
             "backing_path": full_backing_filename(p, backing_raw),

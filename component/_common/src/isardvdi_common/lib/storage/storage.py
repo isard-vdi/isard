@@ -216,7 +216,22 @@ class StorageProcessed(RethinkSharedConnection):
         with cls._rdb_context():
             raw = list(
                 r.table(cls._rdb_table)
-                .pluck("id", "status", "user_id", "directory_path", "type")
+                .pluck(
+                    "id",
+                    "status",
+                    "user_id",
+                    "directory_path",
+                    "type",
+                    "parent",
+                    "status_logs",
+                    "status_time",
+                )
+                .run(cls._rdb_connection)
+            )
+            desktops = list(
+                r.table("domains")
+                .get_all("desktop", index="kind")
+                .pluck({"create_dict": {"hardware": {"disks": True}}})
                 .run(cls._rdb_connection)
             )
             live_user_ids = set(
@@ -228,6 +243,9 @@ class StorageProcessed(RethinkSharedConnection):
                 "status": row.get("status"),
                 "user_id": row.get("user_id"),
                 "path": f"{row.get('directory_path')}/{row['id']}.{row.get('type', 'qcow2')}",
+                "parent": row.get("parent"),
+                "status_logs": row.get("status_logs"),
+                "status_time": row.get("status_time"),
             }
             for row in raw
             if row.get("directory_path")
@@ -267,6 +285,29 @@ class StorageProcessed(RethinkSharedConnection):
             findings += integrity.detect_broken_chain(present, index)
             findings += integrity.detect_on_disk_dependents(
                 gone, index, live_uuids=live_uuids
+            )
+            desktop_ids = {
+                disk.get("storage_id")
+                for domain in desktops
+                for disk in (
+                    ((domain.get("create_dict") or {}).get("hardware") or {}).get(
+                        "disks"
+                    )
+                    or []
+                )
+            }
+            findings += integrity.combine_findings(
+                integrity.detect_desktop_with_children(
+                    [
+                        (row["id"], row["path"])
+                        for row in present
+                        if row["id"] in desktop_ids
+                        and row["status"] not in integrity.GONE_STATUSES
+                    ],
+                    rows,
+                    index,
+                ),
+                integrity.detect_base_touched_after_child(rows, index),
             )
             # L5 census: files with no row and rsync debris carry no row to flag,
             # so they are reported, never marked and never turned into a row (D6).

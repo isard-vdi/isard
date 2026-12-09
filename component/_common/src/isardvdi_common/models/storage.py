@@ -203,7 +203,11 @@ PENDING_ACTIONS = {
         "cleared_by": "an admin decision, or a check that finds the file",
     },
     "review_dependents": {
-        "flagged_by": ("the integrity on-disk dependents scan",),
+        "flagged_by": (
+            "the integrity on-disk dependents scan",
+            "the integrity desktop-with-children scan",
+            "the integrity base-modified-after-child scan",
+        ),
         "cleared_by": "an admin decision",
     },
     "find": {

@@ -4,6 +4,7 @@
 "what depends on this disk" query in its direct / transitive / covered / live
 modes."""
 
+import os
 import struct
 
 from isardvdi_common.lib.storage import dependents
@@ -211,3 +212,9 @@ def test_read_backing_still_finds_a_backing_string_past_the_first_4k(tmp_path):
     p = tmp_path / "far.qcow2"
     p.write_bytes(bytes(head))
     assert dependents.read_backing(str(p)) == ("/isard/templates/far.qcow2", True)
+
+
+def test_build_backing_index_records_the_file_mtime(tmp_path):
+    p = _qcow2(tmp_path / f"{LEAF}.qcow2", backing=None)
+    os.utime(p, (1_700_000_000, 1_700_000_000))
+    assert dependents.build_backing_index([p])[p]["mtime"] == 1_700_000_000
