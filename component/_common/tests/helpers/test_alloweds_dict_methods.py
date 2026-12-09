@@ -10,7 +10,8 @@ Migrated from inline rethink queries previously in apiv4's
 
 * update_item_allowed_dict dispatches a partial update to ``allowed``.
 * get_item_allowed_dict reads ``.allowed`` field via pluck; returns
-  empty dict when row is missing.
+  ``None`` when the row is missing and ``{}`` when the row exists
+  without an ``allowed`` field, so callers can tell the two apart.
 * get_bastion_allowed_dict / get_bastion_domains_allowed_dict read
   config[id=1] and use ``.default(...)`` so a fresh deployment without
   bastion config returns ``{}``.
@@ -19,6 +20,7 @@ Migrated from inline rethink queries previously in apiv4's
 from unittest.mock import MagicMock
 
 import pytest
+from rethinkdb.errors import ReqlNonExistenceError
 
 
 @pytest.fixture
@@ -55,22 +57,61 @@ class TestUpdateItemAllowedDict:
         assert update_call.args[0] == {"allowed": {"users": ["u-a"], "roles": False}}
 
 
+_UNSET = object()
+
+
+class _FakeQuery:
+    """ReQL stub: pluck on a missing row raises unless a later default() catches it."""
+
+    def __init__(self, row):
+        self._row = row
+        self._plucked = _UNSET
+        self._default = _UNSET
+
+    def get(self, _item_id):
+        return self
+
+    def pluck(self, *fields):
+        if self._row is None:
+            # Mirrors the server: pluck on `null` is an error, and it is
+            # raised at run() time by the chain built so far.
+            self._plucked = _UNSET
+        else:
+            self._plucked = {f: self._row[f] for f in fields if f in self._row}
+        return self
+
+    def default(self, value):
+        self._default = value
+        return self
+
+    def run(self, _conn):
+        if self._plucked is _UNSET:
+            if self._default is _UNSET:
+                raise ReqlNonExistenceError(
+                    "Cannot perform pluck on a non-object non-sequence `null`."
+                )
+            return self._default
+        return self._plucked
+
+
 class TestGetItemAllowedDict:
     def test_returns_allowed_field(self, stub_rdb):
-        stub_rdb[
-            "mock_table"
-        ].return_value.get.return_value.pluck.return_value.run.return_value = {
-            "allowed": {"users": ["u-a"]}
-        }
+        stub_rdb["mock_table"].return_value = _FakeQuery(
+            {"id": "m-1", "allowed": {"users": ["u-a"]}}
+        )
         assert stub_rdb["Alloweds"].get_item_allowed_dict("media", "m-1") == {
             "users": ["u-a"]
         }
 
-    def test_returns_empty_when_row_missing(self, stub_rdb):
-        stub_rdb[
-            "mock_table"
-        ].return_value.get.return_value.pluck.return_value.run.return_value = None
-        assert stub_rdb["Alloweds"].get_item_allowed_dict("media", "missing") == {}
+    def test_returns_none_when_row_missing(self, stub_rdb):
+        """The row is absent: the read must answer, not raise."""
+        stub_rdb["mock_table"].return_value = _FakeQuery(None)
+        assert stub_rdb["Alloweds"].get_item_allowed_dict("media", "missing") is None
+
+    def test_returns_empty_dict_when_row_has_no_allowed(self, stub_rdb):
+        """Present but unset is not the same as absent, and must not be."""
+        stub_rdb["mock_table"].return_value = _FakeQuery({"id": "m-1"})
+        assert stub_rdb["Alloweds"].get_item_allowed_dict("media", "m-1") == {}
 
 
 class TestBastionAllowedDicts:

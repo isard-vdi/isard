@@ -18,6 +18,7 @@ export default {
   state: {
     providers: [],
     config: {},
+    statusBarNotification: null,
     timeouts: []
   },
   getters: {

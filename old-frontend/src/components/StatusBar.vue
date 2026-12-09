@@ -442,7 +442,7 @@
       </div>
     </div>
     <div
-      v-if="statusBarNotification"
+      v-if="showStatusBarNotification"
       id="notification"
     >
       <b-alert
@@ -450,6 +450,7 @@
         dismissible
         class="justify-content-center d-flex p-2"
         :variant="statusBarNotification.level"
+        @dismissed="dismissStatusBarNotification"
       >
         <!-- eslint-disable -->
         <span class="mt-2" v-html="$sanitize(statusBarNotification.text)" />
@@ -491,7 +492,7 @@ import AllowedModal from '@/components/AllowedModal.vue'
 import DesktopsFilter from '@/components/desktops/DesktopsFilter.vue'
 import DeploymentModal from '@/components/deployments/DeploymentModal.vue'
 import RecycleBinModal from '@/components/recycleBin/RecycleBinModal.vue'
-import { ref, computed, watch } from '@vue/composition-api'
+import { ref, computed, watch, onUnmounted } from '@vue/composition-api'
 import i18n from '@/i18n'
 import { ErrorUtils } from '@/utils/errorUtils'
 
@@ -531,13 +532,28 @@ export default {
     const itemsInRecycleBin = computed(() => $store.getters.getItemsInRecycleBin)
     const isRecreateButtonDisabled = computed(() => $store.getters.isRecreateButtonDisabled)
 
+    const statusBarNotification = ref(null)
+    const statusBarNotificationDismissed = ref(false)
+    const showStatusBarNotification = computed(() => Boolean(statusBarNotification.value) && !statusBarNotificationDismissed.value)
+
+    // the header lives outside <router-view>, so its layout class has to follow the banner instead of being set once
+    const toggleHeaderNotificationClass = (show) => {
+      const header = document.getElementsByClassName('header-wrapper')[0]
+      if (header) {
+        header.classList.toggle('notification', show)
+      }
+    }
+
+    watch(showStatusBarNotification, toggleHeaderNotificationClass, { immediate: true })
+    onUnmounted(() => toggleHeaderNotificationClass(false))
+
+    const dismissStatusBarNotification = () => {
+      statusBarNotificationDismissed.value = true
+    }
+
     $store.dispatch('fetchStatusBarNotification').then(() => {
       statusBarNotification.value = $store.getters.getStatusBarNotification
-      if (statusBarNotification.value) {
-        document.getElementsByClassName('header-wrapper')[0].classList.add('notification')
-      }
     })
-    const statusBarNotification = ref('')
     const goToDeployments = () => {
       context.root.$router.push({ name: 'deployments' })
     }
@@ -841,6 +857,8 @@ export default {
       setDisableRecreateButton,
       isRecreateButtonDisabled,
       statusBarNotification,
+      showStatusBarNotification,
+      dismissStatusBarNotification,
       onClickGoToExportUser,
       showImportUserModal,
       blockDeploymentActions

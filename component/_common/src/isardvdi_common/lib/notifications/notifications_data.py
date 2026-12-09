@@ -86,15 +86,18 @@ class NotificationsDataProcessed(RethinkSharedConnection):
 
         :param data: The data to update.
         :type data: dict
+        :return: The generated id when a single entry was inserted.
+        :rtype: str or None
         """
         if isinstance(data, list):
             for i in range(0, len(data), 200):
                 batch_data = data[i : i + 200]
                 with cls._rdb_context():
                     r.table(cls._rdb_table).insert(batch_data).run(cls._rdb_connection)
-        else:
-            with cls._rdb_context():
-                r.table(cls._rdb_table).insert(data).run(cls._rdb_connection)
+            return None
+        with cls._rdb_context():
+            result = r.table(cls._rdb_table).insert(data).run(cls._rdb_connection)
+        return (result.get("generated_keys") or [data.get("id")])[0]
 
     @classmethod
     def update_notification_data(cls, data):
@@ -160,12 +163,13 @@ class NotificationsDataProcessed(RethinkSharedConnection):
         with cls._rdb_context():
             notifications_data = list(
                 r.table(cls._rdb_table)
-                .filter({"status": status, "user_id": user_id})
+                .get_all(user_id, index="user_id")
+                .filter({"status": status})
                 .merge(
                     lambda doc: {
                         "notification_name": r.table("notifications")
                         .get(doc["notification_id"])
-                        .pluck("name")["name"]
+                        .default({"name": "[DELETED]"})["name"]
                     }
                 )
                 .run(cls._rdb_connection)
@@ -263,4 +267,6 @@ class NotificationsDataProcessed(RethinkSharedConnection):
                     cls._rdb_connection
                 )
 
-                time.sleep(1)  # Sleep for a second to avoid overloading the database
+            # Outside the context: the pooled connection must not be held
+            # across the pause between batches.
+            time.sleep(1)

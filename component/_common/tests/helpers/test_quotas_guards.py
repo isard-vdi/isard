@@ -150,9 +150,11 @@ class TestUserHardwareAllowed:
         assert exc.value.status_code == 400
 
     def test_missing_domain_is_not_found(self, q):
-        # r.table("domains").get(domain_id)["create_dict"].run() -> None
+        # r.table("domains").get(domain_id)["create_dict"].default(None).run() -> None
         table = MagicMock(name="table-domains")
-        table.get.return_value.__getitem__.return_value.run.return_value = None
+        table.get.return_value.__getitem__.return_value.default.return_value.run.return_value = (
+            None
+        )
         q["mp"].setattr(q["mod"].r, "table", MagicMock(return_value=table))
         with pytest.raises(ErrorBase) as exc:
             q["Cls"].user_hardware_allowed(

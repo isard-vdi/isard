@@ -184,10 +184,17 @@ class Scheduler(RethinkSharedConnection):
                 r.table("domains")
                 .get(desktop_id)
                 .pluck("name", "user", "status", "scheduled")
+                .default(None)
                 .run(cls._rdb_connection)
             )
 
-        if not desktop or desktop.get("status") != "Started":
+        if desktop is None:
+            raise Error(
+                "not_found",
+                f"Desktop {desktop_id} not found",
+                description_code="not_found",
+            )
+        if desktop.get("status") != "Started":
             raise Error(
                 "precondition_required",
                 "Desktop is not running",

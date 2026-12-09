@@ -73,7 +73,9 @@ class TestUserHardwareAllowedGuards:
 
     def test_domain_not_found_raises(self, rdb):
         # domain_id set but the row (its create_dict) resolves empty -> not_found.
-        rdb.get.return_value.__getitem__.return_value.run.return_value = None
+        rdb.get.return_value.__getitem__.return_value.default.return_value.run.return_value = (
+            None
+        )
         with pytest.raises(ErrorBase) as exc:
             Q.user_hardware_allowed(
                 _payload(user_id="u-dom"), kind="quota", domain_id="missing"

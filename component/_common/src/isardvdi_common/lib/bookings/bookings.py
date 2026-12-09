@@ -810,14 +810,21 @@ class BookingsProcessed(RethinkSharedConnection):
     @classmethod
     def get_booking_plans(cls, booking_id):
         with cls._rdb_context():
-            plan_ids = [
-                plan["plan_id"]
-                for plan in list(
-                    r.table("bookings")
-                    .get(booking_id)["plans"]
-                    .run(cls._rdb_connection)
-                )
-            ]
+            booking = (
+                r.table("bookings")
+                .get(booking_id)
+                .pluck("plans")
+                .default(None)
+                .run(cls._rdb_connection)
+            )
+        # pluck, not ["plans"]: a booking without plans is [], not a missing booking.
+        if booking is None:
+            raise Error(
+                "not_found",
+                "Booking id not found: " + str(booking_id),
+                description_code="not_found",
+            )
+        plan_ids = [plan["plan_id"] for plan in booking.get("plans", [])]
         with cls._rdb_context():
             return list(
                 r.db("isard")

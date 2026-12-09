@@ -346,7 +346,8 @@ def _stub_update_deps(monkeypatch, target_role="user", target_category="cat-a"):
     monkeypatch.setattr(
         "api.services.admin.users.Caches.get_document",
         staticmethod(
-            lambda table, _id, keys=None, invalidate=False: {
+            # ``keys`` arrives positionally from check_max_role; ``**_kw`` the rest.
+            lambda table, _id, keys=None, **_kw: {
                 "category": target_category,
                 "role": target_role,
                 "name": _id,
@@ -532,7 +533,9 @@ def test_admin_update_users_bulk_runs_after_response(monkeypatch, test_client):
     )
     monkeypatch.setattr(
         "api.services.admin.users.Caches.get_document",
-        staticmethod(lambda table, item_id: {"id": item_id, "category": "default"}),
+        staticmethod(
+            lambda table, item_id, **_kw: {"id": item_id, "category": "default"}
+        ),
     )
     monkeypatch.setattr(
         "api.services.admin.users.CommonMigrations.enable_users_check",

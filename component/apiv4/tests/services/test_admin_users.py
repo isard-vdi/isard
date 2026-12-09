@@ -6,7 +6,7 @@ the admin-list/get methods. Full create/edit-flow tests live in
 the routes/tests/ layer where MockThink is set up.
 """
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from api.services.admin.users import AdminUsersService
@@ -505,3 +505,98 @@ class TestGroupQuotaLimitsMissingGroup:
                 JWT_PAYLOAD, "no-such-group", {"limits": False}
             )
         assert exc.value.args[0] == "not_found"
+
+
+class TestMissingIdAnswersNotFound:
+    """A missing id answers not_found; the stub honours ``get_document(required=)``."""
+
+    MISSING = "00000000-0000-0000-0000-000000000000"
+
+    @staticmethod
+    def _reader(present=None):
+        rows = present or {}
+
+        def _get_document(table, item_id, keys=None, invalidate=False, required=False):
+            row = rows.get((table, item_id))
+            if row is None and required:
+                raise Error(
+                    "not_found",
+                    f"Document {table} {item_id} not found",
+                    description_code="not_found",
+                )
+            return row
+
+        return _get_document
+
+    def _assert_not_found(self, exc_info):
+        assert exc_info.value.error["error"] == "not_found"
+        assert exc_info.value.error["description_code"] == "not_found"
+
+    def test_update_user(self):
+        with patch(
+            "api.services.admin.users.Caches.get_document", self._reader()
+        ), pytest.raises(Error) as exc:
+            AdminUsersService.update_user(JWT_PAYLOAD, self.MISSING, {"name": "x"})
+        self._assert_not_found(exc)
+
+    def test_update_multiple_users(self):
+        with patch(
+            "api.services.admin.users.Caches.get_document", self._reader()
+        ), pytest.raises(Error) as exc:
+            AdminUsersService.update_multiple_users(
+                JWT_PAYLOAD, {"ids": [self.MISSING]}, MagicMock()
+            )
+        self._assert_not_found(exc)
+
+    def test_update_secondary_groups(self):
+        with patch(
+            "api.services.admin.users.Caches.get_document", self._reader()
+        ), pytest.raises(Error) as exc:
+            AdminUsersService.update_secondary_groups(
+                JWT_PAYLOAD, "add", {"ids": [], "secondary_groups": [self.MISSING]}
+            )
+        self._assert_not_found(exc)
+
+    def test_update_group(self):
+        with patch(
+            "api.services.admin.users.Caches.get_document", self._reader()
+        ), pytest.raises(Error) as exc:
+            AdminUsersService.update_group(JWT_PAYLOAD, self.MISSING, {"name": "x"})
+        self._assert_not_found(exc)
+
+    def test_update_group_quota(self):
+        with patch(
+            "api.services.admin.users.Caches.get_document", self._reader()
+        ), pytest.raises(Error) as exc:
+            AdminUsersService.update_group_quota(
+                JWT_PAYLOAD, self.MISSING, {"quota": {}}
+            )
+        self._assert_not_found(exc)
+
+    def test_update_group_limits(self):
+        with patch(
+            "api.services.admin.users.Caches.get_document", self._reader()
+        ), pytest.raises(Error) as exc:
+            AdminUsersService.update_group_limits(
+                JWT_PAYLOAD, self.MISSING, {"limits": {}}
+            )
+        self._assert_not_found(exc)
+
+    def test_group_delete_checks(self):
+        with patch(
+            "api.services.admin.users.Caches.get_document", self._reader()
+        ), pytest.raises(Error) as exc:
+            AdminUsersService.group_delete_checks(JWT_PAYLOAD, [self.MISSING])
+        self._assert_not_found(exc)
+
+    @patch("api.services.admin.users.AdminTablesService.update_table_item")
+    @patch("api.services.admin.users.AdminUsersService._check_duplicate")
+    def test_a_group_that_is_there_still_updates(self, mock_dup, mock_update):
+        """The guard must not swallow rows that exist."""
+        present = {("groups", "g1"): {"id": "g1", "parent_category": "cat-a"}}
+        with patch(
+            "api.services.admin.users.Caches.get_document", self._reader(present)
+        ):
+            AdminUsersService.update_group(JWT_PAYLOAD, "g1", {"name": "x"})
+        mock_dup.assert_called_once()
+        mock_update.assert_called_once()

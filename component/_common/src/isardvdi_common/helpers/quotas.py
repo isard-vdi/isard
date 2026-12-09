@@ -23,7 +23,7 @@ class Quotas(RethinkCustomBase):
     @classmethod
     def get_applied_quota(cls, user_id):
         user = Caches.get_document(
-            "users", user_id, ["id", "category", "group", "quota"]
+            "users", user_id, ["id", "category", "group", "quota"], required=True
         )
         group = Caches.get_document("groups", user["group"], ["name", "quota"])
         category = Caches.get_document(
@@ -1586,6 +1586,7 @@ class Quotas(RethinkCustomBase):
                 domain = (
                     r.table("domains")
                     .get(domain_id)["create_dict"]
+                    .default(None)
                     .run(cls._rdb_connection)
                 )
             if not domain:

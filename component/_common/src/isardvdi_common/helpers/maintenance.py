@@ -27,6 +27,7 @@ from isardvdi_common.connections.redis_base import RedisBase
 from isardvdi_common.connections.rethink_connection_factory import (
     RethinkSharedConnection,
 )
+from isardvdi_common.helpers.error_factory import Error
 from isardvdi_common.helpers.synchronized_cache import SynchronizedTTLCache
 from rethinkdb import r
 
@@ -60,13 +61,20 @@ class _MaintenanceMetaClass:
     def category_enabled(self, category_id):
         """Check if a category is in maintenance mode"""
         with self._rethink._rdb_context():
-            return (
+            category = (
                 r.table("categories")
                 .get(category_id)
                 .pluck("maintenance")
+                .default(None)
                 .run(self._rethink._rdb_connection)
-                .get("maintenance", False)
             )
+        if category is None:
+            raise Error(
+                "not_found",
+                "Category id not found: " + str(category_id),
+                description_code="not_found",
+            )
+        return category.get("maintenance", False)
 
     def initialization(self):
         """Initialize maintenance mode. Check if maintenance file exists.

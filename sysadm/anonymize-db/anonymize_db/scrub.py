@@ -684,15 +684,12 @@ class Scrubber:
         return rows
 
     def notifications_data(self, rows: list[dict]) -> list[dict]:
-        # `vars` carries snapshotted user-content (desktop names, emails, urls).
+        # `vars`: snapshotted user text; keys and non-strings stay so templates format.
         for r in rows:
             v = r.get("vars")
             if isinstance(v, dict):
                 for k in list(v.keys()):
-                    if isinstance(v[k], str) and any(
-                        tok in k.lower()
-                        for tok in ("name", "email", "url", "description", "title")
-                    ):
+                    if isinstance(v[k], str):
                         v[k] = ""
             self._bump("notifications_data")
         return rows

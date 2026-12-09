@@ -450,10 +450,13 @@ async def admin_update_notification(
     data: NotificationUpdateRequest,
 ):
     try:
+        payload = data.model_dump(exclude_unset=True, exclude_none=True)
+        if "ignore_after" in data.model_fields_set and data.ignore_after is None:
+            payload["ignore_after"] = None
         await asyncio.to_thread(
             AdminNotificationService.update_notification,
             notification_id,
-            data.model_dump(exclude_none=True),
+            payload,
         )
         return JSONResponse(
             content=NotificationResponse(id=notification_id).model_dump(mode="json"),

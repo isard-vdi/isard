@@ -608,6 +608,15 @@ class DomainsProcessed(RethinkSharedConnection):
     @classmethod
     def get_domain_details_hardware(cls, domain_id):
         """From api/libv2/api_domains.py ApiDomains.get_domain_details_hardware()"""
+        # The merge below raises on a missing row before it can be checked.
+        with cls._rdb_context():
+            exists = r.table("domains").get(domain_id).ne(None).run(cls._rdb_connection)
+        if not exists:
+            raise Error(
+                "not_found",
+                "Domain id not found: " + str(domain_id),
+                description_code="not_found",
+            )
         with cls._rdb_context():
             hardware = (
                 r.table("domains")

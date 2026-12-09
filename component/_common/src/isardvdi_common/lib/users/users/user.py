@@ -98,6 +98,15 @@ class UsersProcessed(RethinkSharedConnection):
     _rdb_table = "users"
 
     @classmethod
+    def _require_user(cls, user_id, user):
+        if user is None:
+            raise Error(
+                "not_found",
+                "User id not found: " + str(user_id),
+                description_code="not_found",
+            )
+
+    @classmethod
     def ids_by_groups(cls, group_ids: list):
         """
         Get all users from a list of groups
@@ -548,7 +557,7 @@ class UsersProcessed(RethinkSharedConnection):
     @classmethod
     def is_blocked_migration(cls, user_id):
         """_From api/libv2/api_users.py ApiUsers.is_blocked_migration()_"""
-        user = Caches.get_document("users", user_id)
+        user = Caches.get_document("users", user_id, required=True)
         user_migration_forced = (
             Caches.get_config()["auth"][user["provider"]]
             .get("migration", {})
@@ -1993,8 +2002,10 @@ class UsersProcessed(RethinkSharedConnection):
                 r.table("users")
                 .get(user_id)
                 .pluck("category", "role", "password_last_updated", "provider")
+                .default(None)
                 .run(cls._rdb_connection)
             )
+        cls._require_user(user_id, user)
         if user["provider"] != "local":
             return False
         if not user.get("category") or not user.get("role"):
@@ -2043,8 +2054,10 @@ class UsersProcessed(RethinkSharedConnection):
                 r.table("users")
                 .get(user_id)
                 .pluck("email_verified", "category", "role", "provider")
+                .default(None)
                 .run(cls._rdb_connection)
             )
+        cls._require_user(user_id, user)
         if user["provider"] in ["saml", "ldap"]:
             env_var = (
                 f'AUTHENTICATION_AUTHENTICATION_{user["provider"].upper()}_SAVE_EMAIL'
@@ -2072,8 +2085,10 @@ class UsersProcessed(RethinkSharedConnection):
                 .pluck(
                     "role", "category", "provider", "lang", "disclaimer_acknowledged"
                 )
+                .default(None)
                 .run(cls._rdb_connection)
             )
+        cls._require_user(user_id, user)
         if user.get("disclaimer_acknowledged"):
             return False
 

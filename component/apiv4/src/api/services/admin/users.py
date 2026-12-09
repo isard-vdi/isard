@@ -280,7 +280,7 @@ class AdminUsersService:
     @staticmethod
     def update_user(payload: dict, user_id: str, data: dict) -> None:
         """Update a single user."""
-        user = Caches.get_document("users", user_id)
+        user = Caches.get_document("users", user_id, required=True)
         if "active" in data:
             CommonMigrations.enable_users_check(data["active"], payload, user=user)
 
@@ -348,7 +348,7 @@ class AdminUsersService:
         user_ids = data.get("ids", [])
 
         for u_id in user_ids:
-            user = Caches.get_document("users", u_id)
+            user = Caches.get_document("users", u_id, required=True)
             if "active" in data:
                 CommonMigrations.enable_users_check(data["active"], payload, user=user)
             CommonUsers.check_default_admin_update(u_id, data)
@@ -584,7 +584,7 @@ class AdminUsersService:
         for user_id in data["ids"]:
             AdminUsersService.owns_user_id(payload, user_id)
         for group_id in data["secondary_groups"]:
-            group = Caches.get_document("groups", group_id)
+            group = Caches.get_document("groups", group_id, required=True)
             AdminUsersService.owns_category_id(payload, group["parent_category"])
         CommonUsers.update_secondary_groups(action, data)
 
@@ -712,7 +712,7 @@ class AdminUsersService:
     @staticmethod
     def update_group(payload: dict, group_id: str, data: dict) -> None:
         """Update a group. Ownership is enforced by the route dependency."""
-        group = Caches.get_document("groups", group_id)
+        group = Caches.get_document("groups", group_id, required=True)
         AdminUsersService._check_duplicate(
             "groups",
             data["name"],
@@ -729,14 +729,14 @@ class AdminUsersService:
                 "precondition_required",
                 f"Can't delete your own group {group_id}",
             )
-        group = Caches.get_document("groups", group_id)
+        group = Caches.get_document("groups", group_id, required=True)
         AdminUsersService.owns_category_id(payload, group["parent_category"])
         CommonGroups.delete_group(group_id, payload["user_id"])
 
     @staticmethod
     def get_group_users(payload: dict, group_id: str) -> list[dict]:
         """Get users in a group."""
-        group = Caches.get_document("groups", group_id)
+        group = Caches.get_document("groups", group_id, required=True)
         AdminUsersService.owns_category_id(payload, group["parent_category"])
         return CommonGroups.get_users_in_group(group_id)
 
@@ -958,7 +958,7 @@ class AdminUsersService:
     def group_delete_checks(payload: dict, ids: list[str]) -> dict:
         """Check deletion dependencies for groups."""
         for group_id in ids:
-            group = Caches.get_document("groups", group_id)
+            group = Caches.get_document("groups", group_id, required=True)
             AdminUsersService.owns_category_id(payload, group["parent_category"])
         return AdminUsersService._delete_checks_inline(ids, "group")
 

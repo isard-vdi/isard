@@ -18,6 +18,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import logging as log
+import traceback
 from datetime import datetime
 
 import pytz
@@ -26,6 +27,8 @@ from isardvdi_common.connections.rethink_connection_factory import (
     RethinkSharedConnection,
 )
 from isardvdi_common.helpers.alloweds import Alloweds
+from isardvdi_common.helpers.error_factory import Error
+from isardvdi_common.helpers.safe_format import safe_format
 from isardvdi_common.helpers.synchronized_cache import SynchronizedTTLCache
 from isardvdi_common.lib.notifications.compute import NotificationsCompute
 from isardvdi_common.lib.notifications.notifications_data import (
@@ -91,36 +94,167 @@ class NotificationsProcessed(RethinkSharedConnection):
             if Alloweds.is_allowed(payload, notification, "notifications", True):
                 notifications.append(notification)
 
+        user_lang = (
+            UsersProcessed.get_user_language(payload["user_id"])
+            if any(notification.get("compute") for notification in notifications)
+            else None
+        )
+
         displays = []
         # Check if the user has notifications for the trigger
         for notification in notifications:
-            # Check if the notification must be ignored
-            if notification.get(
-                "ignore_after", datetime(1970, 1, 1, tzinfo=pytz.UTC)
-            ) != datetime(1970, 1, 1, tzinfo=pytz.UTC) and notification.get(
-                "ignore_after", datetime(1970, 1, 1, tzinfo=pytz.UTC)
-            ) < datetime.now().astimezone(
-                pytz.UTC
-            ):
-                continue
-            if notification["action_id"] == "custom":
-                notifications_data = (
-                    NotificationsDataProcessed.get_user_notifications_data(
-                        payload["user_id"], "notified", notification["id"]
+            # This endpoint gates the login redirect, so one malformed row
+            # must never take the whole response down: log it and skip.
+            try:
+                # Check if the notification must be ignored
+                if notification.get(
+                    "ignore_after", datetime(1970, 1, 1, tzinfo=pytz.UTC)
+                ) != datetime(1970, 1, 1, tzinfo=pytz.UTC) and notification.get(
+                    "ignore_after", datetime(1970, 1, 1, tzinfo=pytz.UTC)
+                ) < datetime.now().astimezone(
+                    pytz.UTC
+                ):
+                    continue
+                if notification["action_id"] == "custom":
+                    notifications_data = (
+                        NotificationsDataProcessed.get_user_notifications_data(
+                            payload["user_id"], "notified", notification["id"]
+                        )
                     )
-                )
-                if not notifications_data:
-                    displays += notification["display"]
-            else:
-                notifications_data = (
-                    NotificationsDataProcessed.get_user_notifications_data(
-                        payload["user_id"], "pending", notification["id"], True
+                    if not notifications_data:
+                        displays += notification["display"]
+                elif notification.get("compute"):
+                    # Only the compute function knows whether this user has
+                    # anything to be shown, so it decides the display too.
+                    func = cls.computed_functions_mapping.get(notification["compute"])
+                    if func and func(payload, notification, user_lang):
+                        displays += notification["display"]
+                else:
+                    notifications_data = (
+                        NotificationsDataProcessed.get_user_notifications_data(
+                            payload["user_id"], "pending", notification["id"], True
+                        )
                     )
+                    if notifications_data:
+                        displays += notification["display"]
+            except Exception:
+                log.error(
+                    f"Notification {notification.get('id')} could not be resolved "
+                    f"for trigger '{trigger}' and is skipped: {traceback.format_exc()}"
                 )
-                if notifications_data:
-                    displays += notification["display"]
 
         return list(set(displays))
+
+    @staticmethod
+    def _template_in_user_lang(template_id, user_lang):
+        """Template texts in the user language, falling back to the template
+        default, its system entry and finally any language it does have."""
+        template = NotificationTemplatesProcessed.get_notification_template(template_id)
+        default_lang = template["default"]
+        lang_entries = template.get("lang") or {}
+        fallback = (
+            template.get("system")
+            if default_lang == "system"
+            else lang_entries.get(default_lang)
+        )
+        if fallback is None and lang_entries:
+            fallback = next(iter(lang_entries.values()))
+        texts = lang_entries.get(user_lang, fallback)
+        if texts is None:
+            raise ValueError(
+                f"Notification template {template_id} has no usable language entry"
+            )
+        return texts
+
+    @classmethod
+    def _resolve_notification_entry(cls, payload, notification, user_lang):
+        """Resolve one notification into its response entry, or None when the
+        user has nothing to be shown for it."""
+        entry = {
+            "display": notification["display"],
+            "action_id": notification["action_id"],
+            "item_type": notification["item_type"],
+            "template_id": notification["template_id"],
+            "force_accept": notification["force_accept"],
+            "notifications": [],
+        }
+
+        template_lang = None
+        # A custom notification renders straight from its template, so it needs
+        # one resolved even when the row also carries a compute function.
+        if not notification.get("compute") or notification["action_id"] == "custom":
+            template_lang = cls._template_in_user_lang(
+                notification["template_id"], user_lang
+            )
+            entry["template"] = template_lang
+
+        if notification["action_id"] == "custom":
+            if NotificationsDataProcessed.get_user_notifications_data(
+                payload["user_id"], "notified", notification["id"]
+            ):
+                return None
+            notification_data_id = NotificationsDataProcessed.add_notification_data(
+                {
+                    "accepted_at": None,
+                    "created_at": datetime.now().astimezone(pytz.UTC),
+                    "item_id": payload["user_id"],
+                    "item_type": "user",
+                    "notification_id": notification["id"],
+                    "notified_at": datetime.now().astimezone(pytz.UTC),
+                    "status": "notified",
+                    "user_id": payload["user_id"],
+                    "vars": {},
+                    "ignore_after": notification["ignore_after"],
+                }
+            )
+            entry["notifications"].append(
+                {
+                    "id": notification_data_id,
+                    "vars": {
+                        "title": template_lang["title"],
+                        "body": template_lang["body"],
+                    },
+                }
+            )
+        elif notification.get("compute"):
+            func = cls.computed_functions_mapping.get(notification["compute"])
+            if not func:
+                log.error(
+                    f"Notification compute function '{notification['compute']}' is "
+                    "not registered in computed_functions_mapping and is ignored."
+                )
+                return None
+            entry["notifications"] += func(payload, notification, user_lang)
+        else:
+            notifications_data = NotificationsDataProcessed.get_user_notifications_data(
+                payload["user_id"], "pending", notification["id"], True
+            )
+            for notification_data in notifications_data:
+                for key, value in notification_data["vars"].items():
+                    if isinstance(value, (int, float)):
+                        try:
+                            notification_data["vars"][key] = datetime.fromtimestamp(
+                                value
+                            ).strftime("%d/%m/%Y %H:%M")
+                        except ValueError:
+                            pass
+                entry["notifications"].append(
+                    {
+                        "id": notification_data["id"],
+                        "text": safe_format(
+                            template_lang["body"], **notification_data["vars"]
+                        ),
+                    }
+                )
+                NotificationsDataProcessed.update_notification_data(
+                    {
+                        "id": notification_data["id"],
+                        "status": "notified",
+                        "notified_at": datetime.now().astimezone(pytz.UTC),
+                    }
+                )
+
+        return entry if entry["notifications"] else None
 
     @classmethod
     def get_user_trigger_notifications(cls, payload, trigger, display):
@@ -256,152 +390,22 @@ class NotificationsProcessed(RethinkSharedConnection):
                     pytz.UTC
                 ):
                     continue
-                if notification["order"] == order:
-                    # Slot per rule: item_type alone is not unique within an
-                    # order (e.g. unused_desktops and
-                    # unused_deployment_desktops_* all share item_type
-                    # "desktop"). Key on notification id so they don't
-                    # overwrite each other. Port of main 7df258e32.
-                    slot_key = notification["id"]
-                    ordered_notifications[order][slot_key] = {
-                        "display": notification["display"],
-                        "action_id": notification["action_id"],
-                        "item_type": notification["item_type"],
-                        "template_id": notification["template_id"],
-                        "force_accept": notification["force_accept"],
-                        "notifications": [],
-                    }
-                    if not notification.get("compute"):
-                        # Get the notification template in the user language
-                        notification_template_user = (
-                            NotificationTemplatesProcessed.get_notification_template(
-                                notification["template_id"]
-                            )
+                if notification.get("order", 0) == order:
+                    try:
+                        entry = cls._resolve_notification_entry(
+                            payload, notification, user_lang
                         )
-                        default_lang = notification_template_user["default"]
-                        lang_entries = notification_template_user.get("lang") or {}
-                        fallback = (
-                            notification_template_user.get("system")
-                            if default_lang == "system"
-                            else lang_entries.get(default_lang)
+                    except Exception:
+                        log.error(
+                            f"Notification {notification.get('id')} could not be "
+                            f"resolved for trigger '{trigger}' and is skipped: "
+                            f"{traceback.format_exc()}"
                         )
-                        if fallback is None and lang_entries:
-                            fallback = next(iter(lang_entries.values()))
-                        notification_template_user_lang = lang_entries.get(
-                            user_lang, fallback
-                        )
-                        ordered_notifications[order][slot_key][
-                            "template"
-                        ] = notification_template_user_lang
-                    # If the notification is a custom notification then compute the notification
-                    if notification["action_id"] == "custom":
-                        # Check if the notification has already been notified
-                        notifications_data = (
-                            NotificationsDataProcessed.get_user_notifications_data(
-                                payload["user_id"], "notified", notification["id"]
-                            )
-                        )
-                        if notifications_data:
-                            if not ordered_notifications[order][slot_key][
-                                "notifications"
-                            ]:
-                                del ordered_notifications[order][slot_key]
-                            continue
-                        # Generate the notification data entry for the user
-                        NotificationsDataProcessed.add_notification_data(
-                            {
-                                "accepted_at": None,
-                                "created_at": datetime.now().astimezone(pytz.UTC),
-                                "item_id": payload["user_id"],
-                                "item_type": "user",
-                                "notification_id": notification["id"],
-                                "notified_at": datetime.now().astimezone(pytz.UTC),
-                                "status": "notified",
-                                "user_id": payload["user_id"],
-                                "vars": {},
-                                "ignore_after": notification["ignore_after"],
-                            }
-                        )
-                        ordered_notifications[order][slot_key]["notifications"].append(
-                            {
-                                "id": "0000-000",
-                                "vars": {
-                                    "title": notification_template_user_lang["title"],
-                                    "body": notification_template_user_lang["body"],
-                                },
-                            }
-                        )
-                    # If the notification is not a custom notification then fetch the notification data or compute it
-                    else:
-                        if notification.get("compute"):
-                            # Execute the compute function
-                            func = cls.computed_functions_mapping.get(
-                                notification["compute"]
-                            )
-                            if not func:
-                                log.error(
-                                    f"""Notification compute function '{notification["compute"]}' not found.
-                                    Please make sure it is registered in the computed_functions_mapping.
-                                    Meanwhile this notification compute will be ignored."""
-                                )
-                                continue
-                            computed_notifications = func(
-                                payload, notification, user_lang
-                            )
-                            # Add the computed notifications to the array that object that will be returned
-                            ordered_notifications[order][slot_key][
-                                "notifications"
-                            ] += computed_notifications
-                        else:
-                            notifications_data = (
-                                NotificationsDataProcessed.get_user_notifications_data(
-                                    payload["user_id"],
-                                    "pending",
-                                    notification["id"],
-                                    True,
-                                )
-                            )
-                            for notification_data in notifications_data:
-                                # Format any timestamp or date variables
-                                for key, value in notification_data["vars"].items():
-                                    if isinstance(value, (int, float)):
-                                        try:
-                                            notification_data["vars"][key] = (
-                                                datetime.fromtimestamp(value).strftime(
-                                                    "%d/%m/%Y %H:%M"
-                                                )
-                                            )
-                                        except ValueError:
-                                            pass
-
-                                ordered_notifications[order][slot_key][
-                                    "notifications"
-                                ].append(
-                                    {
-                                        "id": notification_data["id"],
-                                        "text": __import__(
-                                            "isardvdi_common.helpers.safe_format",
-                                            fromlist=["safe_format"],
-                                        ).safe_format(
-                                            notification_template_user_lang["body"],
-                                            **notification_data["vars"],
-                                        ),
-                                    }
-                                )
-                                # Update the notification data entry for the user
-                                NotificationsDataProcessed.update_notification_data(
-                                    {
-                                        "id": notification_data["id"],
-                                        "status": "notified",
-                                        "notified_at": datetime.now().astimezone(
-                                            pytz.UTC
-                                        ),
-                                    }
-                                )
-
-                    # If the notification has no notifications_data then remove it from the list
-                    if not ordered_notifications[order][slot_key]["notifications"]:
-                        del ordered_notifications[order][slot_key]
+                        continue
+                    if entry:
+                        # item_type is not unique within an order, so the slot
+                        # must be keyed on the notification id.
+                        ordered_notifications[order][notification["id"]] = entry
             # Remove the order if it is empty
             if not ordered_notifications[order]:
                 del ordered_notifications[order]
@@ -436,7 +440,7 @@ class NotificationsProcessed(RethinkSharedConnection):
                 r.table(cls._rdb_table)
                 .merge(
                     lambda notification: {
-                        "template": r.table(cls._rdb_table)
+                        "template": r.table(NotificationTemplatesProcessed._rdb_table)
                         .get(notification["template_id"])
                         .default({"name": ""})
                         .pluck("name")["name"]
@@ -445,38 +449,70 @@ class NotificationsProcessed(RethinkSharedConnection):
                 .run(cls._rdb_connection)
             )
 
+    @staticmethod
+    def _stored_ignore_after(value):
+        """Epoch 0 is the "never expires" sentinel, and a naive timestamp is
+        read as UTC — rethinkdb rejects timestamps with no timezone."""
+        if not value:
+            return r.epoch_time(0)
+        if isinstance(value, datetime) and value.tzinfo is None:
+            return value.replace(tzinfo=pytz.UTC)
+        return value
+
     @classmethod
     def add_notification(cls, data):
         if not data.get("ignore_after"):
             data["ignore_after"] = r.epoch_time(0)
+        else:
+            data["ignore_after"] = cls._stored_ignore_after(data["ignore_after"])
         if not data.get("keep_time"):
             data["keep_time"] = 0
         with cls._rdb_context():
-            r.table(cls._rdb_table).insert(data).run(cls._rdb_connection)
+            result = r.table(cls._rdb_table).insert(data).run(cls._rdb_connection)
         notifications_cache.clear()
+        return (result.get("generated_keys") or [data.get("id")])[0]
 
     @classmethod
     def delete_notification(cls, notification_id, delete_logs=True):
         with cls._rdb_context():
-            r.table(cls._rdb_table).get(notification_id).delete().run(
-                cls._rdb_connection
+            result = (
+                r.table(cls._rdb_table)
+                .get(notification_id)
+                .delete()
+                .run(cls._rdb_connection)
             )
         if delete_logs:
             with cls._rdb_context():
-                r.table("notifications_data").filter(
-                    {"notification_id": notification_id}
+                r.table("notifications_data").get_all(
+                    notification_id, index="notification_id"
                 ).delete().run(cls._rdb_connection)
         notifications_cache.clear()
+        return result
 
     @classmethod
     def get_notification(cls, notification_id):
         with cls._rdb_context():
-            return r.table(cls._rdb_table).get(notification_id).run(cls._rdb_connection)
+            notification = (
+                r.table(cls._rdb_table).get(notification_id).run(cls._rdb_connection)
+            )
+        if notification is None:
+            raise Error(
+                "not_found",
+                "Notification id not found: " + str(notification_id),
+                description_code="not_found",
+            )
+        return notification
 
     @classmethod
     def update_notification(cls, notification_id, data):
+        if "ignore_after" in data:
+            data["ignore_after"] = cls._stored_ignore_after(data["ignore_after"])
         with cls._rdb_context():
-            r.table(cls._rdb_table).get(notification_id).update(data).run(
-                cls._rdb_connection
+            result = (
+                r.table(cls._rdb_table)
+                .get(notification_id)
+                .update(data)
+                .run(cls._rdb_connection)
             )
         notifications_cache.clear()
+        return result

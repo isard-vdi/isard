@@ -73,7 +73,10 @@ class UserPolicies(RethinkSharedConnection):
         """
         if user_id:
             user = Caches.get_document(
-                cls._rdb_table, user_id, ["category", "role", "provider"]
+                cls._rdb_table,
+                user_id,
+                ["category", "role", "provider"],
+                required=True,
             )
             category_id = user["category"]
             role_id = user["role"]

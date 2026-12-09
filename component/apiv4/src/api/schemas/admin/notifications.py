@@ -18,7 +18,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 from isardvdi_common.schemas.notifications import (
     NotificationDisplayEnum,
@@ -95,21 +95,30 @@ class TemplatePreviewResponse(BaseModel):
 # --- Notification schemas ---
 
 
+class AllowedNotificationUpdate(BaseModel):
+    """Partial ``allowed`` update: a dimension left out keeps its stored value."""
+
+    roles: Optional[Union[bool, List[str]]] = None
+    categories: Optional[Union[bool, List[str]]] = None
+    groups: Optional[Union[bool, List[str]]] = None
+    users: Optional[Union[bool, List[str]]] = None
+
+
 class NotificationCreateRequest(BaseModel):
     """Request to create a notification"""
 
+    trigger: NotificationTriggerEnum
+    display: List[NotificationDisplayEnum]
+    action_id: str
+    item_type: str
+    order: int
     name: Optional[str] = None
     description: Optional[str] = None
-    trigger: Optional[NotificationTriggerEnum] = None
-    display: Optional[List[NotificationDisplayEnum]] = None
     template_id: Optional[str] = None
-    action_id: Optional[str] = None
-    item_type: Optional[str] = None
-    order: Optional[int] = None
     enabled: Optional[bool] = None
-    force_accept: Optional[bool] = None
+    force_accept: bool = False
     compute: Optional[Any] = None
-    ignore_after: Optional[str] = None
+    ignore_after: Optional[datetime] = None
     keep_time: Optional[int] = None
     allowed: Allowed = Field(default_factory=Allowed)
 
@@ -128,9 +137,9 @@ class NotificationUpdateRequest(BaseModel):
     enabled: Optional[bool] = None
     force_accept: Optional[bool] = None
     compute: Optional[Any] = None
-    ignore_after: Optional[str] = None
+    ignore_after: Optional[datetime] = None
     keep_time: Optional[int] = None
-    allowed: Optional[Allowed] = None
+    allowed: Optional[AllowedNotificationUpdate] = None
 
 
 class NotificationDeleteRequest(BaseModel):

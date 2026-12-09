@@ -50,7 +50,11 @@ def stub_rdb(monkeypatch):
 
     def _table(name):
         table = MagicMock(name=f"r.table({name})")
-        table.get.return_value.pluck.return_value.run.return_value = state["peer"]
+        # Answer the row whether or not the accessor asks for a default: the
+        # fixture's job is to supply the peer, not to pin the query's shape.
+        plucked = table.get.return_value.pluck.return_value
+        plucked.run.return_value = state["peer"]
+        plucked.default.return_value.run.return_value = state["peer"]
         return table
 
     def _db(name):

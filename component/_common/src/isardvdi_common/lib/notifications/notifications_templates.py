@@ -178,6 +178,14 @@ class NotificationTemplatesProcessed(RethinkSharedConnection):
             len(data["lang"][language]["body"]) == 0
             and len(data["lang"][language]["title"]) == 0
         ):
+            template = cls.get_notification_template(template_id)
+            languages = list((template.get("lang") or {}).keys())
+            if language == template.get("default") or languages == [language]:
+                raise Error(
+                    "bad_request",
+                    "Unable to remove the default or the last remaining language",
+                    description_code="template_default_lang_required",
+                )
             with cls._rdb_context():
                 r.table(cls._rdb_table).get(template_id).replace(
                     r.row.without({"lang": {language: True}})
@@ -313,15 +321,14 @@ class NotificationTemplatesProcessed(RethinkSharedConnection):
                     .run(cls._rdb_connection)
                 )
 
-            if disclaimer["lang"].get(user.get("lang")):
-                texts = disclaimer["lang"][user["lang"]]
-                return {
-                    "title": texts["title"],
-                    "body": cls.sanitizer.sanitize(texts["body"]),
-                    "footer": cls.sanitizer.sanitize(texts["footer"]),
-                }
-            elif disclaimer["lang"].get(disclaimer["default"]):
-                texts = disclaimer["lang"][disclaimer["default"]]
+            lang_entries = disclaimer.get("lang") or {}
+            texts = (
+                lang_entries.get(user.get("lang"))
+                or lang_entries.get(disclaimer.get("default"))
+                or disclaimer.get("system")
+                or next(iter(lang_entries.values()), None)
+            )
+            if texts:
                 return {
                     "title": texts["title"],
                     "body": cls.sanitizer.sanitize(texts["body"]),

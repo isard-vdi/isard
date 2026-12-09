@@ -27,6 +27,13 @@
       </h5>
       <!-- eslint-disable-next-line vue/no-v-html -->
       <span v-html="$sanitize(notification.body)" />
+      <!-- eslint-disable -->
+      <footer
+        v-if="notification.footer"
+        class="text-right"
+        v-html="$sanitize(notification.footer)"
+      />
+      <!-- eslint-enable -->
       <hr>
     </div>
   </b-modal>

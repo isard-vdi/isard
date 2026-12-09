@@ -17,6 +17,7 @@ import { i18n, setBrowserLocale, setLocale } from './lib/i18n'
 import { VueQueryPlugin, type VueQueryPluginOptions } from '@tanstack/vue-query'
 import { useAuthStore } from './stores/auth'
 import { checkTokenBeforeRequest } from './lib/interceptor'
+import { handleApiResponseNavigation } from './lib/api-response-navigation'
 import { setupZodI18n } from './lib/zod-i18n'
 
 // Configure Authentication OAS client
@@ -100,23 +101,17 @@ apiv4Client.interceptors.request.use(async (config) => {
 
 const SELF_HANDLED_ERROR_ROUTES = ['/item/user-migration/import-user']
 
-apiv4Client.interceptors.response.use(async (response, request) => {
+apiv4Client.interceptors.response.use(async (response, request, options) => {
   if (SELF_HANDLED_ERROR_ROUTES.some((route) => response.url.includes(route))) {
     return response
   }
 
-  if (response.status === 401) {
-    // Handle unauthorized response, e.g., by logging out the user
-    void authStore.logout()
-  }
-  if ([403, 500].includes(response.status)) {
-    // A failed read means the page itself cannot load, so going back to it
-    // would only fail again: the error page takes its place in the history.
-    const navigate = request.method === 'GET' ? router.replace : router.push
-    navigate({ name: 'error', params: { code: String(response.status) } })
-  } else if (response.status === 503) {
-    router.push({ name: 'maintenance' })
-  }
+  const { meta } = options as typeof options & { meta?: Record<string, unknown> }
+  handleApiResponseNavigation(response.status, request.method, meta, {
+    logout: () => void authStore.logout(),
+    navigate: (to) => router.push(to),
+    replace: (to) => router.replace(to)
+  })
   return response
 })
 
