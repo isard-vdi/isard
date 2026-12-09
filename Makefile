@@ -174,6 +174,22 @@ ci-test-python: $(addprefix ci-test-,$(PY_PKG_NAMES))
 # headers it does not carry, and its suite runs in a different image anyway.
 UV_WARM_PKGS := $(filter-out engine,$(PY_PKG_NAMES))
 
+# PACKAGE_PROXY (set by some CI runners) is a package cache; a re-tagged copy of a
+# cached image does not satisfy name:tag@digest, so recipes run the cached reference.
+_pkg_proxy_host := $(patsubst http://%,%,$(PACKAGE_PROXY))
+# $(call _pkg_pull,<cached image>,<upstream image>): leaves the one to run in $$img.
+_pkg_pull = img=$(2); if [ -n "$(PACKAGE_PROXY)" ] && docker pull -q $(1) >/dev/null 2>&1; then img=$(1); fi;
+_uv_ref := astral-sh/uv:0.13.13-python3.14-alpine@sha256:e45332f90ff68d9eacd5b165575c484ef339c139597423bf0b455ba08c6cd331
+_uv_image := ghcr.io/$(_uv_ref)
+_uv_image_cached := $(_pkg_proxy_host)/upstream/ghcr/$(_uv_ref)
+# uv >= 0.13.13 (preview feature): uv.lock keeps the PyPI URLs.
+_uv_proxy_vars := UV_PREVIEW_FEATURES=proxy-index \
+	UV_PROXY_INDEX=gpx=$(PACKAGE_PROXY)/pypi/simple/ \
+	UV_PROXY_INDEX_GPX_PROXY_FOR=https://pypi.org/simple/ \
+	UV_PROXY_INDEX_GPX_ARTIFACT_BASE_URL=$(PACKAGE_PROXY)/pypi/packages/packages/
+_uv_proxy_env := $(addprefix -e ,$(_uv_proxy_vars))
+_uv_pick = $(call _pkg_pull,$(_uv_image_cached),$(_uv_image)) uvenv=; [ "$$img" = "$(_uv_image)" ] || uvenv="$(_uv_proxy_env)";
+
 .PHONY: ci-warm-uv-cache
 ci-warm-uv-cache:
 	uv sync --frozen --no-dev --group test $(addprefix --package isardvdi-,$(UV_WARM_PKGS))
@@ -239,7 +255,7 @@ _stack_rethinkdb_admin := RETHINKDB_PASSWORD="$$(docker exec isard-db printenv R
 
 .PHONY: seed-test-db
 seed-test-db:
-	$(_stack_rethinkdb_admin) docker run $(_docker_tty) --rm \
+	$(_uv_pick) $(_stack_rethinkdb_admin) docker run $(_docker_tty) --rm $$uvenv \
 	--network=isard-network \
 	--volumes-from isard-storage \
 	-e TZ=$(TZ) \
@@ -248,7 +264,7 @@ seed-test-db:
 	-e UV_PROJECT_ENVIRONMENT=/tmp/.venv \
 	-e UV_CACHE_DIR=/tmp/uv-cache \
 	-v "${ISARDVDI_SRC}:/src" -w /src \
-	ghcr.io/astral-sh/uv:0.13.6-python3.14-alpine@sha256:a069b57ec30ef94da43700a7332b162a13adb0b8a1cfba4e0b62c1a9727153c4 \
+	"$$img" \
 	sh -c 'apk add --no-cache git qemu-img && uv run --group test --package isardvdi-testing isardvdi-populate-test-db'
 
 .PHONY: test-integration
@@ -259,22 +275,22 @@ seed-test-db:
 _stack_redis_password := REDIS_PASSWORD="$$(docker exec isard-redis printenv REDIS_PASSWORD 2>/dev/null)"
 
 test-integration: seed-test-db
-	$(_stack_redis_password) $(_stack_rethinkdb_admin) docker run $(_docker_tty) --rm --network=isard-network \
+	$(_uv_pick) $(_stack_redis_password) $(_stack_rethinkdb_admin) docker run $(_docker_tty) --rm --network=isard-network $$uvenv \
 	-e UV_PROJECT_ENVIRONMENT=/tmp/.venv -e REDIS_PASSWORD -e E2E_MEDIA_URL \
 	-e RETHINKDB_USER=admin -e RETHINKDB_PASSWORD \
 	-v "${ISARDVDI_SRC}:/src" -w /src \
 	-v /var/run/docker.sock:/var/run/docker.sock \
-	ghcr.io/astral-sh/uv:0.13.6-python3.14-alpine@sha256:a069b57ec30ef94da43700a7332b162a13adb0b8a1cfba4e0b62c1a9727153c4 \
+	"$$img" \
 	sh -c 'apk add --no-cache docker-cli && uv run --frozen --no-dev --group test --package isardvdi-testing pytest testing/integration/ -v -m real'
 
 .PHONY: ci-test-integration
 ci-test-integration: seed-test-db
-	$(_stack_redis_password) $(_stack_rethinkdb_admin) docker run $(_docker_tty) --rm --network=isard-network \
+	$(_uv_pick) $(_stack_redis_password) $(_stack_rethinkdb_admin) docker run $(_docker_tty) --rm --network=isard-network $$uvenv \
 	-e UV_PROJECT_ENVIRONMENT=/tmp/.venv -e REDIS_PASSWORD -e E2E_MEDIA_URL \
 	-e RETHINKDB_USER=admin -e RETHINKDB_PASSWORD \
 	-v "${ISARDVDI_SRC}:/src" -w /src \
 	-v /var/run/docker.sock:/var/run/docker.sock \
-	ghcr.io/astral-sh/uv:0.13.6-python3.14-alpine@sha256:a069b57ec30ef94da43700a7332b162a13adb0b8a1cfba4e0b62c1a9727153c4 \
+	"$$img" \
 	sh -c 'apk add --no-cache docker-cli && uv run --frozen --no-dev --group test --package isardvdi-testing pytest testing/integration/ -m real --tb=short --junitxml=testing/integration/report.xml'
 
 # What rq's job graph really does, what a Lua script really writes: a mocked
@@ -310,12 +326,14 @@ ci-test-integration-rethinkdb:
 # End to end
 # ---------------------------------------------------------------------------
 
-_playwright_image := mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+_playwright_ref := playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+_playwright_image := mcr.microsoft.com/$(_playwright_ref)
+_playwright_image_cached := $(_pkg_proxy_host)/upstream/mcr/$(_playwright_ref)
 
 .PHONY: test-e2e
 test-e2e: seed-test-db
 	cd ${ISARDVDI_SRC}/testing/e2e && bun ci
-	docker run $(_docker_tty) \
+	$(call _pkg_pull,$(_playwright_image_cached),$(_playwright_image)) docker run $(_docker_tty) \
 	--rm --ipc=host \
 	--network=isard-network \
 	-e DOCKER=1 \
@@ -332,12 +350,12 @@ test-e2e: seed-test-db
 	-e E2E_BROWSER \
 	-v "${ISARDVDI_SRC}/testing/e2e:/e2e" \
 	-w "/e2e" \
-	$(_playwright_image) yarn playwright test $(E2E_ARGS)
+	"$$img" yarn playwright test $(E2E_ARGS)
 
 .PHONY: test-e2e-frontend
 test-e2e-frontend: seed-test-db
 	cd ${ISARDVDI_SRC}/component/frontend && bun install --frozen-lockfile
-	docker run $(_docker_tty) \
+	$(call _pkg_pull,$(_playwright_image_cached),$(_playwright_image)) docker run $(_docker_tty) \
 	--rm --ipc=host \
 	--network=isard-network \
 	-e TZ=$(TZ) \
@@ -347,7 +365,7 @@ test-e2e-frontend: seed-test-db
 	-e E2E_BASE_URL=$${E2E_BASE_URL:-https://isard-portal} \
 	-v "${ISARDVDI_SRC}/component/frontend:/frontend" \
 	-w "/frontend" \
-	$(_playwright_image) sh -c 'yarn run type-check:e2e && yarn playwright test "$$@"' sh $(E2E_ARGS)
+	"$$img" sh -c 'yarn run type-check:e2e && yarn playwright test "$$@"' sh $(E2E_ARGS)
 
 .PHONY: ci-e2e
 ci-e2e: seed-test-db test-e2e
