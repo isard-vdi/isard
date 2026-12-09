@@ -3,7 +3,16 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { cn } from '@/lib/utils'
 
-import type { Viewer } from '.'
+import {
+  type Viewer,
+  ViewerProgressFill,
+  ViewerStatusFlag,
+  viewerFlagBackground,
+  viewerIsErrorLocked,
+  viewerIsFlagged,
+  viewerIsLocked,
+  viewerIsWaiting
+} from '.'
 
 import { Button } from '@/components/ui/button'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
@@ -45,43 +54,34 @@ const handleDismiss = () => {
     >
       <TooltipTrigger as-child>
         <Button
-          class="relative isolate mr-2 w-full justify-start overflow-hidden"
-          hierarchy="link-gray"
-          :icon="
-            props.viewer.tone === 'error'
-              ? 'alert-circle'
-              : props.viewer.tone === 'warn'
-                ? 'alert-triangle'
-                : props.viewer.loading
-                  ? 'loading-02'
-                  : ''
-          "
-          icon-size="md"
-          :icon-class="
+          :class="
             cn(
-              'relative z-10',
-              props.viewer.loading &&
-                props.viewer.tone !== 'error' &&
-                props.viewer.tone !== 'warn' &&
-                'motion-safe:animate-[spin_2s_linear_infinite]'
+              'relative isolate mr-2 w-full justify-start overflow-hidden motion-safe:transition-colors motion-safe:duration-300',
+              // Frames the bar: on the white menu it would float under the label.
+              props.viewer.progress !== undefined && 'bg-gray-warm-100 hover:no-underline',
+              viewerIsLocked(props.viewer) && 'text-gray-warm-400',
+              viewerIsFlagged(props.viewer) && [
+                viewerFlagBackground(props.viewer, 'menu'),
+                'pl-[44px]'
+              ],
+              viewerIsErrorLocked(props.viewer) && 'text-gray-warm-500 hover:no-underline'
             )
           "
+          hierarchy="link-gray"
+          :icon="viewerIsWaiting(props.viewer) ? 'loading-02' : ''"
+          icon-size="md"
+          icon-class="motion-safe:animate-[spin_2s_linear_infinite]"
           :disabled="props.viewer.loading && !props.viewer.status"
           :aria-disabled="props.viewer.loading ? 'true' : undefined"
+          :aria-label="
+            props.viewer.status
+              ? `${t(`viewers.${props.viewer.id}`)}: ${props.viewer.status}`
+              : undefined
+          "
         >
-          <span
-            v-if="props.viewer.progress !== undefined"
-            class="viewer-progress"
-            :class="`viewer-progress--${props.viewer.tone || 'wait'}`"
-            :style="{ width: props.viewer.progress + '%' }"
-            role="progressbar"
-            :aria-valuenow="props.viewer.progress"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            :aria-valuetext="props.viewer.status"
-            :aria-label="props.viewer.status"
-          />
-          <span class="relative z-10">{{ t(`viewers.${props.viewer.id}`) }}</span>
+          <ViewerProgressFill :viewer="props.viewer" surface="menu" dense />
+          <ViewerStatusFlag v-if="viewerIsFlagged(props.viewer)" :viewer="props.viewer" />
+          <span>{{ t(`viewers.${props.viewer.id}`) }}</span>
         </Button>
       </TooltipTrigger>
       <TooltipContent v-if="props.viewer.status" :title="props.viewer.status" side="left" />
@@ -96,25 +96,3 @@ const handleDismiss = () => {
     </Tooltip>
   </DropdownMenuItem>
 </template>
-
-<style scoped>
-/* Same left-to-right readiness fill as the main viewer button. */
-.viewer-progress {
-  position: absolute;
-  inset: 0 auto 0 0;
-  z-index: 0;
-  pointer-events: none;
-  border-radius: inherit;
-  transition: width 0.3s ease;
-}
-.viewer-progress--wait,
-.viewer-progress--info {
-  background-color: rgba(56, 189, 248, 0.4);
-}
-.viewer-progress--warn {
-  background-color: rgba(251, 191, 36, 0.45);
-}
-.viewer-progress--error {
-  background-color: rgba(248, 113, 113, 0.42);
-}
-</style>

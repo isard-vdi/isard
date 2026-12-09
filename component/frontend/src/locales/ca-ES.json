@@ -1814,6 +1814,7 @@
           "unverified": "RDP disponible, credencials sense verificar — pots connectar",
           "last_failed": "L'última connexió RDP ha fallat",
           "waiting_ip": "Esperant que l'escriptori tingui IP",
+          "shutting_down": "L'escriptori s'està apagant",
           "unverified_standard": "RDP disponible amb la seguretat RDP estàndard, sense TLS ni NLA: pots connectar",
           "security_not_allowed": "La seguretat RDP de l'escriptori no és permesa per l'administrador: {reason}",
           "reason": {

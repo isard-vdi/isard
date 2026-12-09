@@ -2552,6 +2552,7 @@
           "unverified": "RDP available, credentials not verified — you may connect",
           "last_failed": "The last RDP connection failed",
           "waiting_ip": "Waiting for the desktop to get an IP",
+          "shutting_down": "The desktop is shutting down",
           "unverified_standard": "RDP available with standard RDP security, without TLS or NLA: you may connect",
           "security_not_allowed": "The desktop RDP security is not allowed by the administrator: {reason}",
           "reason": {

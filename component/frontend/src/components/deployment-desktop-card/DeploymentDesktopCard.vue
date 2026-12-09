@@ -20,8 +20,9 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { desktopActionsData, DesktopActionsEnum } from '@/lib/desktops'
 import { ViewerSelectDropdownItem } from '../viewer-select'
-import { rdpViewerEntry, type DesktopRdp } from '@/lib/rdpViewer'
+import { rdpBypassAllowed, rdpViewerEntry, type DesktopRdp } from '@/lib/rdpViewer'
 import { useAuthStore } from '@/stores/auth'
+import { toast } from '@/components/ui/toast'
 
 const { t, d } = useI18n()
 
@@ -36,6 +37,7 @@ interface Props {
     viewers: string[] // TODO: type this properly
     ip: string | null
     rdp?: DesktopRdp | null
+    category?: string | null
     permissions?: string[]
   }
   selected: boolean
@@ -77,11 +79,28 @@ const handleDesktopAction = (action: DesktopActionsEnum) => {
 }
 
 const authStore = useAuthStore()
-const rdpBypass = computed(() => ['admin', 'manager'].includes(authStore.user?.role_id || ''))
+const rdpBypass = computed(() => rdpBypassAllowed(authStore.user, props.desktop.category))
 
 const desktopViewers = computed(() => {
   return props.desktop.viewers.map((viewer) => viewer.replace(/_/g, '-'))
 })
+
+const selectViewer = (viewer: string) => {
+  const entry = rdpViewerEntry(
+    viewer,
+    props.desktop.ip,
+    props.desktop.rdp,
+    rdpBypass.value,
+    t,
+    authStore.user?.role_id === 'admin',
+    props.desktop.status
+  )
+  if (entry.loading) {
+    if (entry.status) toast.info(entry.status)
+    return
+  }
+  emit('openViewer', viewer.replace(/_/g, '-'))
+}
 
 const canOpenViewer = computed(() => {
   return (
@@ -248,11 +267,12 @@ import DomainImage from '@/components/domain/DomainImage.vue'
                                 props.desktop.rdp,
                                 rdpBypass,
                                 t,
-                                authStore.user?.role_id === 'admin'
+                                authStore.user?.role_id === 'admin',
+                                props.desktop.status
                               )
                             "
                             :tooltip-dismissed="viewerTooltipDismissed"
-                            @select="emit('openViewer', viewer.replace(/_/g, '-'))"
+                            @select="selectViewer(viewer)"
                             @dismiss-tooltip="viewerTooltipDismissed = true"
                           />
                         </DropdownMenuSubContent>

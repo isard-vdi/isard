@@ -2441,6 +2441,7 @@
           "unverified": "RDP erabilgarri, kredentzialak egiaztatu gabe — konekta zaitezke",
           "last_failed": "Azken RDP konexioak huts egin du",
           "waiting_ip": "Mahaigainak IP bat lortu zain",
+          "shutting_down": "Mahaigaina itzaltzen ari da",
           "unverified_standard": "RDP erabilgarri RDP segurtasun estandarrarekin, TLS edo NLA gabe: konekta zaitezke",
           "security_not_allowed": "Mahaigaineko RDP segurtasuna ez du administratzaileak baimentzen: {reason}",
           "reason": {

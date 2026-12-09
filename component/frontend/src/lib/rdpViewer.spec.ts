@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { rdpViewerEntry } from './rdpViewer'
+import { rdpBypassAllowed, rdpViewerEntry, type DesktopRdp } from './rdpViewer'
 
 const t = (key: string) => key.split('.').pop() as string
 
@@ -123,6 +123,43 @@ describe('rdpViewerEntry', () => {
     expect(progress('10.2.0.5', 'auth_failed')).toBeUndefined() // error: no fill
   })
 
+  it('never leaves the fill halfway once the check has ended', () => {
+    const progress = (rdp: DesktopRdp) =>
+      rdpViewerEntry('file-rdpgw', '10.2.0.5', rdp, false, t).progress
+    expect(progress({ state: 'refused' })).toBeUndefined()
+    expect(progress({ state: 'auth_failed' })).toBeUndefined()
+    expect(progress({ state: 'unverified' })).toBeUndefined()
+    expect(progress({ state: 'ready', last: { connected: false } })).toBeUndefined()
+  })
+
+  it('blocks RDP for everybody while the desktop shuts down, whatever its last state', () => {
+    const shuttingDown = (ip: string | null, rdp: DesktopRdp | null, bypass: boolean) =>
+      rdpViewerEntry('browser-rdp', ip, rdp, bypass, t, true, 'Shutting-down')
+    const expected = { id: 'browser-rdp', loading: true, status: 'shutting_down', tone: 'info' }
+    expect(shuttingDown(null, null, false)).toEqual(expected) // the IP is gone: not "waiting IP"
+    expect(shuttingDown('10.2.0.5', { state: 'waiting' }, true)).toEqual(expected)
+    expect(shuttingDown('10.2.0.5', { state: 'refused' }, true)).toEqual(expected)
+    expect(shuttingDown('10.2.0.5', { state: 'ready' }, true)).toEqual(expected)
+  })
+
+  it('leaves non-RDP viewers alone while the desktop shuts down', () => {
+    expect(rdpViewerEntry('browser-vnc', null, null, false, t, false, 'Shutting-down')).toEqual({
+      id: 'browser-vnc',
+      loading: false
+    })
+  })
+
+  it('keeps showing the check on a started desktop', () => {
+    expect(rdpViewerEntry('browser-rdp', null, null, false, t, false, 'WaitingIP')).toMatchObject({
+      loading: true,
+      status: 'waiting_ip',
+      progress: 10
+    })
+    expect(
+      rdpViewerEntry('browser-rdp', '10.2.0.5', { state: 'waiting' }, false, t, false, 'Started')
+    ).toMatchObject({ loading: true, status: 'waiting', progress: 50 })
+  })
+
   it('opens a ready RDP with no status, and flags a failed last connection', () => {
     expect(rdpViewerEntry('browser-rdp', '10.2.0.5', { state: 'ready' }, false, t)).toEqual({
       id: 'browser-rdp',
@@ -200,5 +237,29 @@ describe('rdpViewerEntry', () => {
         tt
       ).status
     ).toBe('components.desktops.desktop-card.rdp.reason.account_blocked')
+  })
+})
+
+describe('rdpBypassAllowed', () => {
+  const user = (role_id: string) => ({ role_id, category_id: 'own' })
+
+  it('lets an admin through in any category', () => {
+    expect(rdpBypassAllowed(user('admin'), 'other')).toBe(true)
+  })
+
+  it('lets a manager through only in their own category', () => {
+    expect(rdpBypassAllowed(user('manager'), 'own')).toBe(true)
+    expect(rdpBypassAllowed(user('manager'), 'other')).toBe(false)
+  })
+
+  it('leaves a manager to the server when the list carries no category', () => {
+    expect(rdpBypassAllowed(user('manager'), undefined)).toBe(true)
+    expect(rdpBypassAllowed(user('manager'), null)).toBe(true)
+  })
+
+  it('never lets a user, an advanced user or nobody through', () => {
+    expect(rdpBypassAllowed(user('user'), 'own')).toBe(false)
+    expect(rdpBypassAllowed(user('advanced'), 'own')).toBe(false)
+    expect(rdpBypassAllowed(null, undefined)).toBe(false)
   })
 })

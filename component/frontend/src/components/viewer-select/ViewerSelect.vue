@@ -15,9 +15,18 @@ import {
   DropdownMenuItem
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
-import { Icon } from '@/components/icon'
 import { toast } from '@/components/ui/toast'
-import { type Viewer, ViewerSelectDropdownItem } from '.'
+import {
+  type Viewer,
+  ViewerProgressFill,
+  ViewerSelectDropdownItem,
+  ViewerStatusFlag,
+  viewerFlagBackground,
+  viewerIsErrorLocked,
+  viewerIsFlagged,
+  viewerIsLocked,
+  viewerIsWaiting
+} from '.'
 
 const { t } = useI18n()
 
@@ -82,25 +91,9 @@ const dismissTooltip = () => {
   viewerTooltipDismissed.value = true
 }
 
-// A refused guest shows a warning, not a spinner: waiting won't fix it.
-const viewerIcon = (viewer: Viewer) => {
-  if (viewer.tone === 'error') return 'alert-circle'
-  if (viewer.tone === 'warn') return 'alert-triangle'
-  if (viewer.loading) return 'loading-02'
-  return ''
-}
-
-// A selected RDP viewer's error is shown below the button; a warning is only the triangle, its text on hover.
-const outsideNotice = computed(
-  () =>
-    props.size !== 'compact' &&
-    !!selectedViewer.value?.id.includes('rdp') &&
-    !!selectedViewer.value.status &&
-    selectedViewer.value.tone === 'error'
-)
-
-// The RDP readiness tone keys the left-to-right background fill.
-const progressTone = (viewer: Viewer) => `viewer-progress--${viewer.tone || 'wait'}`
+// Only a running check spins: a refused guest shows its flag and a desktop
+// shutting down nothing, since waiting won't open either of them.
+const viewerIcon = (viewer: Viewer) => (viewerIsWaiting(viewer) ? 'loading-02' : '')
 
 const selectViewer = (viewer: Viewer) => {
   // A blocked viewer with a status stays tappable so touch screens, where the
@@ -128,60 +121,45 @@ const selectViewer = (viewer: Viewer) => {
       <Tooltip
         v-if="props.size !== 'compact'"
         :open="tooltipOpen"
-        :disabled="viewerTooltipDismissed && (!selectedViewer.status || outsideNotice)"
+        :disabled="viewerTooltipDismissed && !selectedViewer.status"
         @update:open="tooltipOpen = $event"
       >
         <TooltipTrigger as-child>
           <Button
             :class="
               cn(
-                'relative isolate min-w-0 overflow-hidden',
+                'relative isolate min-w-0 overflow-hidden motion-safe:transition-colors motion-safe:duration-300',
                 props.dense && 'h-7 flex-1 gap-1 px-2 py-0 text-xs',
-                selectedViewer.loading && selectedViewer.status && 'opacity-60 cursor-not-allowed'
+                selectedViewer.loading && selectedViewer.status && 'cursor-not-allowed',
+                viewerIsLocked(selectedViewer)
+                  ? 'bg-gray-warm-100 text-gray-warm-400 hover:bg-gray-warm-100'
+                  : viewerIsErrorLocked(selectedViewer) && 'text-gray-warm-500',
+                viewerIsFlagged(selectedViewer) && [
+                  viewerFlagBackground(selectedViewer, 'button'),
+                  props.dense ? 'pl-[34px]' : 'pl-[44px]'
+                ]
               )
             "
             :size="props.buttonSize"
-            :icon="selectedViewer.tone === 'warn' ? '' : viewerIcon(selectedViewer)"
-            :icon-stroke-color="selectedViewer.tone === 'error' ? 'error-600' : undefined"
+            :icon="viewerIcon(selectedViewer)"
             :icon-size="props.dense ? 'xs' : undefined"
-            :icon-class="
-              cn(
-                'relative z-10',
-                selectedViewer.loading &&
-                  selectedViewer.tone !== 'error' &&
-                  selectedViewer.tone !== 'warn' &&
-                  'motion-safe:animate-[spin_2s_linear_infinite]'
-              )
-            "
+            icon-class="motion-safe:animate-[spin_2s_linear_infinite]"
             :disabled="selectedViewer.loading && !selectedViewer.status"
             :aria-disabled="selectedViewer.loading ? 'true' : undefined"
-            :data-viewer-status="
-              selectedViewer.status && !outsideNotice ? selectedViewer.tone || 'info' : undefined
+            :aria-label="
+              selectedViewer.status ? `${selectedViewerLabel}: ${selectedViewer.status}` : undefined
             "
+            :data-viewer-status="selectedViewer.status ? selectedViewer.tone || 'info' : undefined"
             @click="selectViewer(selectedViewer)"
-            ><span
-              v-if="selectedViewer.progress !== undefined"
-              class="viewer-progress"
-              :class="progressTone(selectedViewer)"
-              :style="{ width: selectedViewer.progress + '%' }"
-              role="progressbar"
-              :aria-valuenow="selectedViewer.progress"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              :aria-valuetext="selectedViewer.status"
-              :aria-label="selectedViewer.status" /><span class="relative z-10 min-w-0 truncate">{{
-              selectedViewerLabel
-            }}</span
-            ><Icon
-              v-if="selectedViewer.tone === 'warn'"
-              name="alert-triangle"
-              :size="props.dense ? 'xs' : undefined"
-              stroke-color="warning-600"
-              class="relative z-10 shrink-0"
-          /></Button>
+            ><ViewerProgressFill :viewer="selectedViewer" :dense="props.dense" /><ViewerStatusFlag
+              v-if="viewerIsFlagged(selectedViewer)"
+              :viewer="selectedViewer"
+              :dense="props.dense"
+            /><span class="min-w-0 truncate">{{ selectedViewerLabel }}</span></Button
+          >
         </TooltipTrigger>
         <TooltipContent
-          v-if="selectedViewer.status && !outsideNotice"
+          v-if="selectedViewer.status"
           :title="selectedViewer.status"
           data-testid="viewer-status-tooltip"
         />
@@ -256,53 +234,5 @@ const selectViewer = (viewer: Viewer) => {
         </DropdownMenu>
       </template>
     </ButtonGroup>
-    <Tooltip v-if="outsideNotice">
-      <TooltipTrigger as-child>
-        <p
-          :class="
-            cn(
-              'flex w-0 min-w-full items-center gap-1 text-xs',
-              selectedViewer.tone === 'error' ? 'text-error-700' : 'text-warning-800'
-            )
-          "
-          role="status"
-          :data-viewer-status="selectedViewer.tone"
-          data-testid="viewer-status-notice"
-        >
-          <Icon
-            :name="selectedViewer.tone === 'error' ? 'alert-circle' : 'alert-triangle'"
-            size="xs"
-            stroke-color=""
-            class="shrink-0"
-          /><span class="min-w-0 truncate">{{ selectedViewer.status }}</span>
-        </p>
-      </TooltipTrigger>
-      <TooltipContent :title="selectedViewer.status" />
-    </Tooltip>
   </div>
 </template>
-
-<style scoped>
-/* Left-to-right readiness fill behind the viewer label. Tone colours are
-   translucent so they read on the button's own background in both themes. */
-.viewer-progress {
-  position: absolute;
-  inset: 0 auto 0 0;
-  z-index: 0;
-  pointer-events: none;
-  border-radius: inherit;
-  transition: width 0.3s ease;
-}
-.viewer-progress--wait {
-  background-color: rgba(56, 189, 248, 0.4);
-}
-.viewer-progress--warn {
-  background-color: rgba(251, 191, 36, 0.45);
-}
-.viewer-progress--error {
-  background-color: rgba(248, 113, 113, 0.42);
-}
-.viewer-progress--info {
-  background-color: rgba(56, 189, 248, 0.4);
-}
-</style>

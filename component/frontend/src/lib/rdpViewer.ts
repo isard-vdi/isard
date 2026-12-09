@@ -1,4 +1,5 @@
 import type { Viewer } from '@/components/viewer-select'
+import { DesktopStatusEnum } from '@/gen/oas/apiv4'
 
 export interface DesktopRdp {
   state: string
@@ -38,16 +39,25 @@ const reasonKey = (reason?: string | null) =>
 const RDP_OPEN_STATES = ['ready', 'unverified']
 const RDP_CHECKING_STATES = ['pending', 'waiting', 'verifying']
 
-// How far the check has got (IP -> RDP port -> credentials), to fill the button; open is full.
+// How far a running check has got (IP -> RDP port -> credentials), to fill the
+// button. Only running steps are here: a check that has ended has no fill.
 const RDP_PROGRESS: Record<string, number> = {
   pending: 25,
   waiting: 50,
-  refused: 50,
-  verifying: 80,
-  auth_failed: 80,
-  unverified: 100,
-  ready: 100
+  verifying: 80
 }
+
+/**
+ * Whether the user may open an RDP in error, as the server rules it: an admin, or
+ * a manager of the desktop's own category. Some lists carry no category: there a
+ * manager is let through and the server has the last word.
+ */
+export const rdpBypassAllowed = (
+  user: { role_id?: string; category_id?: string } | null | undefined,
+  category: string | null | undefined
+) =>
+  user?.role_id === 'admin' ||
+  (user?.role_id === 'manager' && (!category || category === user.category_id))
 
 type Translate = (key: string, named?: Record<string, unknown>) => string
 
@@ -56,10 +66,12 @@ type Translate = (key: string, named?: Record<string, unknown>) => string
  * viewer buttons render: an RDP viewer is "loading" (blocked) until the guest
  * has an IP and its RDP has been verified -- unless the user may bypass the
  * check -- and carries the step it is in as ``status`` plus how far the check
- * has got as ``progress``, so the card can show it on the button instead of
+ * has got as ``progress`` while it runs, so the card can show it on the button instead of
  * growing a line of text. ``unverified`` (no NLA, no stored credentials or a
  * check that could not run) opens with a warning, never a hard block: a probe
- * that fails must not cut the service.
+ * that fails must not cut the service. A desktop shutting down is no longer
+ * checked, so its last RDP state is stale: the viewer is blocked for everybody
+ * and says the desktop is shutting down, with nothing to wait for.
  */
 export function rdpViewerEntry(
   viewer: string,
@@ -67,9 +79,18 @@ export function rdpViewerEntry(
   rdp: DesktopRdp | null | undefined,
   bypass: boolean,
   t: Translate,
-  showUnverified = false
+  showUnverified = false,
+  desktopStatus?: string
 ): Viewer {
   if (!viewer.includes('rdp')) return { id: viewer, loading: false }
+  if (desktopStatus === DesktopStatusEnum.SHUTTING_DOWN) {
+    return {
+      id: viewer,
+      loading: true,
+      status: t('components.desktops.desktop-card.rdp.shutting_down'),
+      tone: 'info'
+    }
+  }
   if (!ip) {
     return {
       id: viewer,
@@ -126,8 +147,7 @@ export function rdpViewerEntry(
     loading: checking || (blocked && !bypass),
     status: status || undefined,
     tone: status ? tone : undefined,
-    // a warning or an error is not a step in progress: no fill
-    progress:
-      status && tone === 'wait' ? (RDP_PROGRESS[rdp.state] ?? (blocked ? 50 : 100)) : undefined
+    // a warning or an error is not a step in progress, and neither is an ended check: no fill
+    progress: status ? RDP_PROGRESS[rdp.state] : undefined
   }
 }
