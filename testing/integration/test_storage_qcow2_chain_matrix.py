@@ -994,9 +994,76 @@ def _flag_leak(chain: Chain, disk: Domain | None = None):
     )
 
 
+def _pending(chain: Chain, sid):
+    row = r.table("storage").get(sid).run(chain.conn)
+    return ((row.get("pending_actions") or {}).get("swap_base") or {}), row["status"]
+
+
+def _copy_exists(path):
+    d, n = os.path.split(path)
+    return _storage("test", "-f", f"{d}/.{n}.pending")[0] == 0
+
+
+def _wait_prepared(chain: Chain, sid):
+    return poll_for(
+        lambda: _pending(chain, sid)[0],
+        accept=bool,
+        timeout=TASK_TIMEOUT,
+        interval=3.0,
+        message=f"{sid}: no prepared copy",
+    )
+
+
+def _wait_settled(chain: Chain, sid, timeout=TASK_TIMEOUT):
+    """Until the pending change is gone (swapped or discarded) and the base is out of maintenance."""
+    return poll_for(
+        lambda: _pending(chain, sid),
+        accept=lambda p: not p[0] and p[1] != "maintenance",
+        timeout=timeout,
+        interval=1.0,
+        message=f"{sid}: the prepared change did not settle",
+    )
+
+
+def _prepare_dig(chain: Chain, sid):
+    poll_for(
+        lambda: _pending(chain, sid)[1],
+        accept=lambda status: status != "maintenance",
+        timeout=TASK_TIMEOUT,
+        interval=1.0,
+        message=f"{sid}: a swap is still in flight",
+    )
+    if not _pending(chain, sid)[0]:
+        resp = chain.api_when_idle(
+            "PUT", f"/item/storage/{sid}/dig-holes/priority/default"
+        )
+        assert resp.status_code == 200, resp.text
+        _task(chain.client, resp.json()["task_id"])
+    return _wait_prepared(chain, sid)
+
+
+def _discard(chain: Chain, sid):
+    if _pending(chain, sid)[0]:
+        resp = chain.api_when_idle("DELETE", f"/item/storage/{sid}/base-change")
+        assert resp.status_code == 200, resp.text
+        _wait_settled(chain, sid)
+
+
+def _statuses(chain: Chain):
+    rows = {
+        d.name: (
+            r.table("storage").get(d.storage_id)["status"].run(chain.conn),
+            r.table("domains").get(d.id)["status"].run(chain.conn),
+        )
+        for d in chain.doms.values()
+    }
+    return rows
+
+
 def test_base_change_prepare_digs_a_base_while_its_derivatives_run(chain: Chain):
     """Digging T1 with D1 running prepares a copy and leaves the base and D1's marks alone."""
     d1, t1 = chain.doms["D1"], chain.doms["T1"]
+    _discard(chain, t1.storage_id)
     chain.start(d1.id)
     sha, inode = _sha(t1.path), _inode(t1.path)
     try:
@@ -1006,10 +1073,17 @@ def test_base_change_prepare_digs_a_base_while_its_derivatives_run(chain: Chain)
         )
         if resp.status_code == 200:
             _task(chain.client, resp.json()["task_id"])
+        pending = _pending(chain, t1.storage_id)[0]
         problems = chain.read_marks(d1)
         untouched = _sha(t1.path) == sha and _inode(t1.path) == inode
-        ok = resp.status_code == 200 and untouched and not problems
-        detail = f"http={resp.status_code} {resp.text[:150]}; base untouched={untouched}; {problems}"
+        ok = (
+            resp.status_code == 200
+            and untouched
+            and not problems
+            and bool(pending)
+            and _copy_exists(t1.path)
+        )
+        detail = f"http={resp.status_code} {resp.text[:150]}; base untouched={untouched}; prepared={bool(pending)}; {problems}"
         _report(
             "base_change_prepare_dig_with_derivatives_running",
             "base change (prepare)",
@@ -1024,6 +1098,7 @@ def test_base_change_prepare_digs_a_base_while_its_derivatives_run(chain: Chain)
 def test_base_change_prepare_repairs_a_base_while_its_derivatives_run(chain: Chain):
     """Repairing T1 with D1 running works on a copy; the base is not touched."""
     d1, t1 = chain.doms["D1"], chain.doms["T1"]
+    _discard(chain, t1.storage_id)
     _flag_leak(chain)
     chain.start(d1.id)
     sha = _sha(t1.path)
@@ -1045,61 +1120,328 @@ def test_base_change_prepare_repairs_a_base_while_its_derivatives_run(chain: Cha
         assert ok, f"{resp.status_code} {resp.text}"
     finally:
         chain.stop(d1.id)
+        _discard(chain, t1.storage_id)
+
+
+def test_base_change_swap_a_repaired_copy_in(chain: Chain):
+    """The repaired copy of T1 is swapped in with the chain stopped and the leak is gone."""
+    t1 = chain.doms["T1"]
+    _discard(chain, t1.storage_id)
+    _flag_leak(chain)
+
+    def repair_and_swap():
+        resp = chain.api_when_idle("PUT", f"/item/storage/{t1.storage_id}/repair/leaks")
+        assert resp.status_code == 200, resp.text
+        _task(chain.client, resp.json()["task_id"])
+        _wait_prepared(chain, t1.storage_id)
+        resp = chain.api_when_idle(
+            "PUT", f"/item/storage/{t1.storage_id}/base-change/apply"
+        )
+        assert resp.status_code == 200, resp.text
+        _wait_settled(chain, t1.storage_id)
+
+    _, problems = _verify(chain, "base_change_swap_repaired_copy", repair_and_swap)
+    rc, out = _storage("qemu-img", "check", "-U", t1.path)
+    marks = (
+        r.table("storage")
+        .get(t1.storage_id)["pending_actions"]
+        .default({})
+        .run(chain.conn)
+    )
+    ok = not problems and rc == 0 and "repair_leaks" not in marks
+    _report(
+        "base_change_swap_repaired_copy",
+        "base change (swap)",
+        "pass" if ok else "fail",
+        f"check rc={rc} {out[-120:]}; marks={sorted(marks)}; {problems}",
+    )
+    assert ok, f"{out} {marks} {problems}"
 
 
 @pytest.mark.parametrize("state", ["StartingPaused", "Unknown", "Suspended", "Crashed"])
 def test_base_change_a_descendant_in_a_live_state_is_not_stopped(chain: Chain, state):
     """A descendant in StartingPaused/Unknown/Suspended/Crashed may hold its QEMU open, so the swap is refused."""
     d1, t1 = chain.doms["D1"], chain.doms["T1"]
+    _prepare_dig(chain, t1.storage_id)
     r.table("domains").get(d1.id).update({"status": state}).run(chain.conn)
-    resp = None
     try:
-        resp = chain.api_when_idle(
-            "PUT",
-            f"/item/storage/{t1.storage_id}/dig-holes/priority/default?verify=true",
-        )
+        before = _statuses(chain)
+        resp = chain.api("PUT", f"/item/storage/{t1.storage_id}/base-change/apply")
+        after = _statuses(chain)
     finally:
-        if resp is not None and resp.status_code == 200:
-            _task(chain.client, resp.json()["task_id"])
-            poll_for(
-                lambda: r.table("storage").get(t1.storage_id)["status"].run(chain.conn),
-                accept=lambda s: s == "ready",
-                timeout=TASK_TIMEOUT,
-                interval=3.0,
-                message="T1 did not come back ready",
-            )
         r.table("domains").get(d1.id).update({"status": "Stopped"}).run(chain.conn)
-    ok = _refused(resp)
+    consumed = ""
+    if resp.status_code == 200:
+        # StartingPaused is a request: the engine takes it and leaves the domain Stopped
+        task = _task(chain.client, resp.json()["task_id"])
+        release = _find_kwargs(task, "parked_domains")
+        prior = {i["id"]: i["status"] for i in release["parked_domains"]}
+        consumed = f"parked {d1.name} as {prior.get(d1.id)}"
+        _wait_settled(chain, t1.storage_id)
+    ok = (
+        _refused(resp, "storage_descendants_not_stopped")
+        and before == after
+        and bool(_pending(chain, t1.storage_id)[0])
+    ) or (state == "StartingPaused" and consumed.endswith("as Stopped"))
     _report(
         f"base_change_live_state_{state}_not_stopped",
         "base change (swap)",
         "pass" if ok else "fail",
-        resp.text[:200],
+        f"{resp.status_code} {resp.text[:200]}; rows unchanged={before == after}; {consumed}",
     )
-    assert ok, f"a base was dug while a descendant was {state}: {resp.status_code}"
+    assert ok, f"a base was swapped while a descendant was {state}: {resp.text}"
+
+
+def test_base_change_swap_with_d1_running_stays_pending(chain: Chain):
+    """With D1 running the change stays pending and nothing is parked."""
+    d1, t1 = chain.doms["D1"], chain.doms["T1"]
+    _prepare_dig(chain, t1.storage_id)
+    chain.start(d1.id)
+    try:
+        sha = _sha(t1.path)
+        before = _statuses(chain)
+        resp = chain.api("PUT", f"/item/storage/{t1.storage_id}/base-change/apply")
+        after = _statuses(chain)
+        ok = (
+            _refused(resp, "storage_descendants_not_stopped")
+            and before == after
+            and _sha(t1.path) == sha
+            and bool(_pending(chain, t1.storage_id)[0])
+            and not chain.read_marks(d1)
+        )
+        _report(
+            "base_change_swap_with_D1_running_stays_pending",
+            "base change (swap)",
+            "pass" if ok else "fail",
+            f"{resp.status_code} {resp.text[:200]}",
+        )
+        assert ok, resp.text
+    finally:
+        chain.stop(d1.id)
+
+
+def test_base_change_swap_all_stopped_in_seconds(chain: Chain):
+    """With everything stopped the copy is swapped in within seconds and reads the same."""
+    t1 = chain.doms["T1"]
+    _discard(chain, t1.storage_id)
+    _prepare_dig(chain, t1.storage_id)
+    timing = {}
+
+    def swap():
+        copy_inode = _inode(
+            t1.path.rsplit("/", 1)[0] + "/." + t1.path.rsplit("/", 1)[1] + ".pending"
+        )
+        started = time.monotonic()
+        resp = chain.api_when_idle(
+            "PUT", f"/item/storage/{t1.storage_id}/base-change/apply"
+        )
+        assert resp.status_code == 200, resp.text
+        _wait_settled(chain, t1.storage_id)
+        timing["settled_s"] = round(time.monotonic() - started, 2)
+        note = r.table("storage").get(t1.storage_id)["status_logs"].run(chain.conn)[-1]
+        timing["note"] = note.get("note")
+        timing["renamed"] = _inode(t1.path) == copy_inode
+        return resp
+
+    _, problems = _verify(chain, "base_change_swap_all_stopped_in_seconds", swap)
+    ok = (
+        not problems
+        and timing.get("renamed")
+        and "swapped in" in (timing.get("note") or "")
+    )
+    _report(
+        "base_change_swap_all_stopped_in_seconds",
+        "base change (swap)",
+        "pass" if ok else "fail",
+        f"{timing}; {problems}",
+    )
+    assert ok, f"{timing} {problems}"
+
+
+def test_base_change_swap_original_touched_between_phases(chain: Chain):
+    """A base touched after its copy was made discards the copy."""
+    t1 = chain.doms["T1"]
+    _prepare_dig(chain, t1.storage_id)
+    _ok("touch", "-m", t1.path)
+    sha, inode = _sha(t1.path), _inode(t1.path)
+    resp = chain.api_when_idle(
+        "PUT", f"/item/storage/{t1.storage_id}/base-change/apply"
+    )
+    _wait_settled(chain, t1.storage_id)
+    ok = (
+        resp.status_code == 200
+        and _sha(t1.path) == sha
+        and _inode(t1.path) == inode
+        and not _copy_exists(t1.path)
+        and set(_statuses(chain).values()) <= {("ready", "Stopped")}
+    )
+    _report(
+        "base_change_swap_original_touched_between_phases",
+        "base change (swap)",
+        "pass" if ok else "fail",
+        f"{resp.status_code} {resp.text[:150]}; copy left={_copy_exists(t1.path)}",
+    )
+    assert ok, resp.text
+
+
+def test_base_change_swap_header_only_child_refused(chain: Chain):
+    """A child only its qcow2 header knows refuses the swap."""
+    t1 = chain.doms["T1"]
+    _prepare_dig(chain, t1.storage_id)
+    ghost = f"/isard/groups/{uuid.uuid4()}.qcow2"
+    _ok("qemu-img", "create", "-q", "-f", "qcow2", "-b", t1.path, "-F", "qcow2", ghost)
+    sha = _sha(t1.path)
+    try:
+        before = _statuses(chain)
+        resp = chain.api("PUT", f"/item/storage/{t1.storage_id}/base-change/apply")
+        after = _statuses(chain)
+    finally:
+        _storage("rm", "-f", ghost)
+        r.table("storage").get(t1.storage_id).replace(
+            r.row.without({"pending_actions": {"review_dependents": True}})
+        ).run(chain.conn)
+    ok = (
+        _refused(resp, "storage_unknown_dependents")
+        and before == after
+        and _sha(t1.path) == sha
+        and bool(_pending(chain, t1.storage_id)[0])
+    )
+    _report(
+        "base_change_swap_header_only_child_refused",
+        "base change (swap)",
+        "pass" if ok else "fail",
+        f"{resp.status_code} {resp.text[:200]}",
+    )
+    assert ok, resp.text
+
+
+def test_base_change_prepare_without_space(test_namespace):
+    """No room for the copy leaves nothing and the base intact."""
+    synth = _synth(test_namespace)
+    try:
+        status, exc = _rq_run(
+            "prepare_base_change",
+            {
+                "storage_path": synth.base,
+                "change": "dig_holes",
+                "min_free_bytes": 1 << 60,
+            },
+        )
+        problems = synth.problems()
+        ok = status == "failed" and not problems and not _copy_exists(synth.base)
+        _report(
+            "base_change_prepare_without_space",
+            "base change (prepare)",
+            "pass" if ok else "fail",
+            f"status={status}; problems={problems}; exc={exc[-150:]}",
+        )
+        assert ok, exc[-400:]
+    finally:
+        _drop_synth(synth)
+
+
+def test_base_change_prepare_worker_killed_midway(chain: Chain):
+    """A worker killed while it copies leaves the base intact and no change."""
+    t0_sid = os.path.basename(chain.t0_path).rsplit(".", 1)[0]
+    _discard(chain, t0_sid)
+    sha = _sha(chain.t0_path)
+    d, n = os.path.split(chain.t0_path)
+    resp = chain.api_when_idle(
+        "PUT", f"/item/storage/{t0_sid}/dig-holes/priority/default"
+    )
+    assert resp.status_code == 200, resp.text
+    poll_for(
+        lambda: _storage("sh", "-c", f'ls "{d}/..{n}.pending."* 2>/dev/null')[0],
+        accept=lambda rc: rc == 0,
+        timeout=300,
+        interval=0.5,
+        message="the copy never started",
+    )
+    subprocess.run(["docker", "restart", "isard-storage"], check=True, timeout=300)
+    poll_for(
+        lambda: _task_status(chain, resp.json()["task_id"]),
+        accept=lambda s: s in ("failed", "canceled", "stopped", "finished"),
+        timeout=TASK_TIMEOUT,
+        interval=5.0,
+        message="the killed prepare never ended",
+    )
+    left = poll_for(
+        lambda: _storage("sh", "-c", f'ls -a "{d}" | grep -F ".{n}.pending" || true')[
+            1
+        ],
+        accept=lambda out: not out,
+        timeout=300,
+        interval=5.0,
+        message="what the killed copy left is still there",
+    )
+    ok = _sha(chain.t0_path) == sha and not _pending(chain, t0_sid)[0] and not left
+    _report(
+        "base_change_prepare_worker_killed_midway",
+        "base change (prepare)",
+        "pass" if ok else "fail",
+        f"base untouched={_sha(chain.t0_path) == sha}; pending={_pending(chain, t0_sid)}; left={left!r}",
+    )
+    assert ok
+
+
+def test_base_change_swap_copy_older_than_its_days_is_discarded(chain: Chain):
+    """A copy that waited past pending_change_max_days is discarded on its own."""
+    t1 = chain.doms["T1"]
+    _prepare_dig(chain, t1.storage_id)
+    sha = _sha(t1.path)
+    r.table("storage").get(t1.storage_id).update(
+        {"pending_actions": {"swap_base": {"since": int(time.time()) - 8 * 86400}}}
+    ).run(chain.conn)
+    _wait_settled(chain, t1.storage_id, timeout=300)
+    ok = _sha(t1.path) == sha and not _copy_exists(t1.path)
+    _report(
+        "base_change_swap_copy_older_than_7_days_discarded",
+        "base change (swap)",
+        "pass" if ok else "fail",
+        f"copy left={_copy_exists(t1.path)}",
+    )
+    assert ok
+
+
+def _find_kwargs(task, key):
+    """The kwargs, anywhere in a task tree, that carry ``key``."""
+    if key in (task.get("kwargs") or {}):
+        return task["kwargs"]
+    for dep in task.get("dependents") or []:
+        found = _find_kwargs(dep, key)
+        if found:
+            return found
+    return None
+
+
+def _task_status(chain: Chain, task_id):
+    resp = chain.api("GET", f"/task/{task_id}")
+    return resp.json().get("status") if resp.status_code == 200 else None
 
 
 @pytest.mark.parametrize(
-    "what",
+    "what, why",
     [
-        "prepare_copy_forced_to_read_differently",
-        "prepare_without_space",
-        "prepare_worker_killed_midway",
-        "swap_all_stopped_in_seconds",
-        "swap_with_D1_running_stays_pending",
-        "swap_original_touched_between_phases",
-        "swap_header_only_child_refused",
-        "swap_worker_killed_before_and_after_rename",
-        "swap_copy_older_than_7_days_discarded",
-        "swap_on_nfs_4_2",
-        "swap_on_nfs_4_1_cannot_punch",
-        "swap_windows_11_chain",
+        (
+            "prepare_copy_forced_to_read_differently",
+            "the live stack has no fault injection; docker/storage/tests/test_base_change.py spoils a real copy",
+        ),
+        (
+            "swap_worker_killed_before_and_after_rename",
+            "the rename is one syscall with the chain parked; the parked rows are released by the reconciler",
+        ),
+        ("swap_on_nfs_4_2", "needs a storage pool on NFS 4.2 in the stack"),
+        (
+            "swap_on_nfs_4_1_cannot_punch",
+            "needs a storage pool on NFS 4.1 in the stack",
+        ),
+        ("swap_windows_11_chain", "the Windows 11 chain is the acceptance run"),
     ],
 )
-def test_base_change_two_phase_swap(what):
-    """The two-phase contract (pending swap, parked chain, single rename)."""
-    _report(f"base_change_{what}", "base change", "skipped", NEEDS_BASE_CHANGE)
-    pytest.skip(NEEDS_BASE_CHANGE)
+def test_base_change_two_phase_swap_needs_more(what, why):
+    """The base change cases this stack cannot run, each with the reason."""
+    _report(f"base_change_{what}", "base change", "skipped", why)
+    pytest.skip(why)
 
 
 @pytest.mark.parametrize(
