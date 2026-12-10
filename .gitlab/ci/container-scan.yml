@@ -1,0 +1,19 @@
+# Child pipeline of the container-scan job of merge request pipelines.
+include:
+  - local: .gitlab/ci/images.yml
+  - component: $CI_SERVER_FQDN/components/container-scanning/container-scanning@5.2.0
+    inputs:
+      stage: container-scan
+
+stages:
+  - container-scan
+
+container_scanning:
+  variables:
+    CS_IMAGE: $SCAN_IMAGE_PREFIX/$IMAGE:$SCAN_IMAGE_TAG
+  parallel:
+    matrix:
+      - IMAGE: !reference [.images, containers]
+      - IMAGE: !reference [.images, extra]
+  rules:
+    - when: on_success

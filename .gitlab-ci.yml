@@ -45,6 +45,7 @@ default:
   retry: 1
 
 include:
+  - local: .gitlab/ci/images.yml
   - component: $CI_SERVER_FQDN/isard/ci-cd-components/security@v1.17.4
     inputs:
       max-scan-depth: -1
@@ -414,31 +415,7 @@ docker-image:
   parallel:
     matrix:
       - DOCKER_COMPOSE: build
-        IMAGE: &containers
-          - apiv4
-          - changefeed
-          - change-handler
-          - scheduler
-          - authentication
-          - backupninja
-          - bastion
-          - db
-          - engine
-          - grafana
-          - guac
-          - hypervisor
-          - notifier
-          - openapi
-          - sessions
-          - socketio
-          - squid
-          - static
-          - stats-go
-          - stats-rethinkdb
-          - storage
-          - storage-vdo-stats
-          - webapp
-          - websockify
+        IMAGE: !reference [.images, containers]
       - DOCKER_COMPOSE: build
         IMAGE: vpn
       - DOCKER_COMPOSE: build
@@ -762,16 +739,8 @@ docker-tag:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   parallel:
     matrix:
-      - IMAGE: *containers
-      - IMAGE: &containers_extra
-          - codegen
-          - check
-          - check-client
-          - vpn
-          - orchestrator
-          - portal
-          - video
-          - monitor-proxy
+      - IMAGE: !reference [.images, containers]
+      - IMAGE: !reference [.images, extra]
   script:
     - test ! -e ".VERSION" && exit 0
     - crane auth login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
@@ -784,9 +753,37 @@ container_scanning:
       artifacts: false
     - job: "build-codegen:docker-build"
       artifacts: false
+  # In merge request pipelines the scans run in the child pipeline of container-scan.
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: never
+    - if: $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
   variables:
     CS_IMAGE: $CI_REGISTRY_IMAGE$IMAGE_REPO_SUFFIX/$IMAGE:$CI_COMMIT_REF_SLUG
   parallel:
     matrix:
-      - IMAGE: *containers
-      - IMAGE: *containers_extra
+      - IMAGE: !reference [.images, containers]
+      - IMAGE: !reference [.images, extra]
+
+# One manual job instead of one per image: the active-job limit counts every job of a
+# running pipeline, manual ones included. allow_failure: false keeps the merge request
+# unmergeable until the scans have run and passed.
+container-scan:
+  stage: container-scan
+  needs:
+    - job: docker-image
+      artifacts: false
+    - job: "build-codegen:docker-build"
+      artifacts: false
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: manual
+      allow_failure: false
+  variables:
+    SCAN_IMAGE_PREFIX: $CI_REGISTRY_IMAGE$IMAGE_REPO_SUFFIX
+    SCAN_IMAGE_TAG: $CI_COMMIT_REF_SLUG
+  trigger:
+    include: .gitlab/ci/container-scan.yml
+    strategy: depend
