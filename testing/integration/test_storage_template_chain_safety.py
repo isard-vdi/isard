@@ -779,11 +779,13 @@ def _ensure_pool(client, pool_id):
 
 
 def _pool_of(conn, directory_path):
+    owning = []
     for pool in r.table("storage_pool").run(conn):
         mountpoint = pool.get("mountpoint") or f"/isard/storage_pools/{pool['id']}"
         if directory_path.startswith(mountpoint.rstrip("/") + "/"):
-            return pool["id"]
-    return None
+            owning.append((len(mountpoint.rstrip("/")), pool["id"]))
+    # a default pool mounted at /isard is an ancestor of every other pool
+    return max(owning)[1] if owning else None
 
 
 def _migrate(client, tree_id, src_pool, dst_pool):
