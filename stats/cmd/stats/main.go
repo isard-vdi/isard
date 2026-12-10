@@ -192,7 +192,7 @@ func startCollectors(ctx context.Context, cfg cfg.Cfg, log *zerolog.Logger) ([]c
 
 	if isardvdiAPI {
 		a := collector.NewIsardVDIAPI(ctx, log, apiCli)
-		collectors = append(collectors, a)
+		collectors = append(collectors, a, collector.NewIsardVDIConfig(ctx, log, apiCli))
 	}
 
 	if storageGovernor {
