@@ -71,7 +71,29 @@ def _sync_haproxy_maps():
     Bastion.sync_category_branding_domains()
 
 
+def _wait_for_db_at_boot():
+    """Wait for RethinkDB at boot: a failed lifespan leaves the --reload parent alive and the container unhealthy."""
+
+    from rethinkdb.errors import ReqlDriverError
+
+    timeout_s = float(os.environ.get("APIV4_BOOT_DB_WAIT_S", "120"))
+    delay_s = 2.0
+    deadline = time.monotonic() + timeout_s
+    while True:
+        try:
+            with Maintenance._rethink._rdb_context():
+                return
+        except ReqlDriverError as e:
+            if time.monotonic() >= deadline:
+                raise
+            log.warning(
+                "RethinkDB not reachable at boot, retrying in %ss: %s", delay_s, e
+            )
+            time.sleep(delay_s)
+
+
 def _initialize_state_at_boot():
+    _wait_for_db_at_boot()
     Maintenance.initialization()
     Cards.seed_stock_cards()
     Cards.cleanup_missing()

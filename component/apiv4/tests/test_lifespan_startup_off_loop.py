@@ -21,6 +21,7 @@ def test_startup_database_work_runs_off_the_loop_before_serving(monkeypatch):
         return lambda *a, **kw: calls.append((name, threading.get_ident()))
 
     monkeypatch.setattr(api, "_wire_grpc_providers", lambda: None)
+    monkeypatch.setattr(api, "_wait_for_db_at_boot", recorder("wait_for_db"))
     monkeypatch.setattr(
         "isardvdi_common.connections.rethink_shared_connection.warm_pool",
         lambda: None,
@@ -47,9 +48,52 @@ def test_startup_database_work_runs_off_the_loop_before_serving(monkeypatch):
     loop_thread, serving = asyncio.run(main())
 
     assert [name for name, _ in serving] == [
+        "wait_for_db",
         "maintenance",
         "seed_cards",
         "cleanup_cards",
         "haproxy_maps",
     ]
     assert all(t != loop_thread for _, t in serving), serving
+
+
+def test_wait_for_db_at_boot_retries_until_rethinkdb_answers(monkeypatch):
+    from contextlib import contextmanager
+
+    from rethinkdb.errors import ReqlDriverError
+
+    attempts = []
+
+    @contextmanager
+    def rdb_context():
+        attempts.append(1)
+        if len(attempts) < 3:
+            raise ReqlDriverError("Name does not resolve")
+        yield
+
+    sleeps = []
+    monkeypatch.setattr(api.Maintenance._rethink, "_rdb_context", rdb_context)
+    monkeypatch.setattr(api.time, "sleep", sleeps.append)
+
+    api._wait_for_db_at_boot()
+
+    assert len(attempts) == 3
+    assert sleeps == [2.0, 2.0]
+
+
+def test_wait_for_db_at_boot_gives_up_after_the_timeout(monkeypatch):
+    from contextlib import contextmanager
+
+    import pytest
+    from rethinkdb.errors import ReqlDriverError
+
+    @contextmanager
+    def rdb_context():
+        raise ReqlDriverError("Name does not resolve")
+        yield
+
+    monkeypatch.setenv("APIV4_BOOT_DB_WAIT_S", "0")
+    monkeypatch.setattr(api.Maintenance._rethink, "_rdb_context", rdb_context)
+
+    with pytest.raises(ReqlDriverError):
+        api._wait_for_db_at_boot()
