@@ -19,6 +19,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 
+import logging
 import os
 import time
 import traceback
@@ -34,6 +35,8 @@ from isardvdi_common.models.storage import Storage
 from isardvdi_common.models.storage_pool import StoragePool
 from isardvdi_common.models.task import Task
 from rethinkdb import r
+
+log = logging.getLogger(__name__)
 
 
 def _on_disk_dependents_deadline():
@@ -144,6 +147,38 @@ class StorageProcessed(RethinkSharedConnection):
         return merged, temps, not failed, failed
 
     @classmethod
+    def _storage_statuses(cls, storage_ids):
+        with cls._rdb_context():
+            return {
+                row["id"]: row.get("status")
+                for row in r.table("storage")
+                .get_all(*storage_ids)
+                .pluck("id", "status")
+                .run(cls._rdb_connection)
+            }
+
+    @classmethod
+    def _live_unreadable(cls, paths):
+        """The unreadable ``paths`` that are a live disk's; all of them if the rows cannot be read."""
+        from isardvdi_common.lib.storage.dependents import uuid_from_path
+
+        ids = {p: uuid_from_path(p) for p in paths}
+        wanted = sorted({i for i in ids.values() if i})
+        if not wanted:
+            return []
+        try:
+            statuses = cls._storage_statuses(wanted)
+        except Exception:
+            log.warning("could not read the rows of %d unreadable file(s)", len(paths))
+            return list(paths)
+        return [
+            p
+            for p in paths
+            if ids[p] in statuses
+            and statuses[ids[p]] not in disk_actions.NON_LIVE_STATUSES
+        ]
+
+    @classmethod
     def scan_on_disk_dependents(
         cls,
         path,
@@ -190,7 +225,7 @@ class StorageProcessed(RethinkSharedConnection):
                 result = task.result or {}
                 return {
                     "dependents": result.get("dependents") or [],
-                    "unreadable": result.get("unreadable") or [],
+                    "unreadable": cls._live_unreadable(result.get("unreadable") or []),
                     "ok": True,
                     "reason": None,
                 }

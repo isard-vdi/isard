@@ -170,6 +170,9 @@ def needs_domains(action):
     )
 
 
+#: rows a file may still carry the id of without being a live disk
+NON_LIVE_STATUSES = frozenset({"deleted", "orphan", "broken_chain", "recycled"})
+
 #: worker tasks that write a disk file in place, by the kwarg naming that file
 WORKER_WRITE_TARGETS = {
     "move": "origin_path",
