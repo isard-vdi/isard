@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""A minimal stdlib SPICE client: link, ticket auth and the first display image.
+"""A minimal stdlib SPICE client: link, ticket auth, first image, input and audio.
 
 The ticket is RSA-OAEP(SHA1) with the server's key, done on hashlib + ``pow`` so
 the suite needs no crypto dependency.
@@ -12,6 +12,7 @@ import hashlib
 import os
 import socket
 import struct
+import time
 
 SPICE_MAGIC = b"REDQ"
 VERSION_MAJOR, VERSION_MINOR = 2, 2
@@ -19,6 +20,8 @@ PUBKEY_BYTES = 162
 
 CHANNEL_MAIN = 1
 CHANNEL_DISPLAY = 2
+CHANNEL_INPUTS = 3
+CHANNEL_PLAYBACK = 5
 
 CAP_AUTH_SELECTION = 0
 CAP_AUTH_SPICE = 1
@@ -28,7 +31,33 @@ LINK_OK = 0  # anything else from the ticket step is a rejection
 MSG_SET_ACK = 3  # common
 MSGC_ACK_SYNC = 1  # common
 MSG_MAIN_INIT = 103
+MSG_MAIN_MOUSE_MODE = 105
+MSGC_MAIN_MOUSE_MODE_REQUEST = 105
 MSGC_DISPLAY_INIT = 101
+
+MSG_PLAYBACK_DATA = 101
+MSG_PLAYBACK_MODE = 102
+MSG_PLAYBACK_START = 103
+AUDIO_DATA_MODE_RAW = 1  # what the server sends a client that offers no codec
+
+MOUSE_MODE_CLIENT = 2  # absolute positions; needs the guest's USB tablet
+MSG_INPUTS_INIT = 101
+MSGC_INPUTS_KEY_DOWN = 101
+MSGC_INPUTS_KEY_UP = 102
+MSGC_INPUTS_MOUSE_POSITION = 112
+MSGC_INPUTS_MOUSE_PRESS = 113
+MSGC_INPUTS_MOUSE_RELEASE = 114
+BUTTON_LEFT = 1
+BUTTON_MASK_LEFT = 1
+
+# PC/AT set-1 scancodes for the characters the input tests type
+SCANCODES = {
+    **{c: 0x02 + i for i, c in enumerate("123456789")},
+    "0": 0x0B, "-": 0x0C, "\n": 0x1C, " ": 0x39, "/": 0x35, ".": 0x34,
+    **dict(zip("qwertyuiop", range(0x10, 0x1A))),
+    **dict(zip("asdfghjkl", range(0x1E, 0x27))),
+    **dict(zip("zxcvbnm", range(0x2C, 0x33))),
+}  # fmt: skip
 
 # display messages that mean the server is painting a surface: marks, draws,
 # surface/monitor setup and streams. Receiving any one is the "first image".
@@ -173,3 +202,103 @@ def first_display_image(host, port, ticket, timeout=20.0, budget=200) -> int:
     finally:
         display.close()
         main.close()
+
+
+class SpiceInputs:
+    """A SPICE session with the INPUTS channel linked: keys and absolute pointer."""
+
+    def __init__(self, host, port, ticket, timeout=20.0, budget=200):
+        self.main = _Channel(host, port, CHANNEL_MAIN, 0, ticket, timeout)
+        session_id = mouse_modes = None
+        for _ in range(budget):
+            mtype, body = self.main.recv_msg()
+            if mtype == MSG_SET_ACK:
+                self.main.send_msg(MSGC_ACK_SYNC, body[:4])
+            elif mtype == MSG_MAIN_INIT:
+                session_id, _hint, mouse_modes = struct.unpack("<III", body[:12])
+                break
+        if session_id is None:
+            self.main.close()
+            raise SpiceError("no MAIN_INIT received")
+        self.client_mouse = bool(mouse_modes & MOUSE_MODE_CLIENT)
+        if self.client_mouse:
+            self.main.send_msg(
+                MSGC_MAIN_MOUSE_MODE_REQUEST, struct.pack("<H", MOUSE_MODE_CLIENT)
+            )
+        self.inputs = _Channel(host, port, CHANNEL_INPUTS, session_id, ticket, timeout)
+        for _ in range(budget):
+            mtype, body = self.inputs.recv_msg()
+            if mtype == MSG_SET_ACK:
+                self.inputs.send_msg(MSGC_ACK_SYNC, body[:4])
+            elif mtype == MSG_INPUTS_INIT:
+                break
+
+    def scancode(self, code: int) -> None:
+        self.inputs.send_msg(MSGC_INPUTS_KEY_DOWN, struct.pack("<I", code))
+        self.inputs.send_msg(MSGC_INPUTS_KEY_UP, struct.pack("<I", code | 0x80))
+
+    def type_text(self, text: str, delay: float = 0.03) -> None:
+        """Type lower-case ASCII from ``SCANCODES`` (no shift)."""
+        for ch in text:
+            self.scancode(SCANCODES[ch])
+            time.sleep(delay)
+
+    def click(self, x: int, y: int, display_id: int = 0) -> None:
+        """Move the absolute pointer to (x, y) and click the left button."""
+        self.inputs.send_msg(
+            MSGC_INPUTS_MOUSE_POSITION, struct.pack("<IIHB", x, y, 0, display_id)
+        )
+        self.inputs.send_msg(
+            MSGC_INPUTS_MOUSE_PRESS, struct.pack("<BH", BUTTON_LEFT, BUTTON_MASK_LEFT)
+        )
+        time.sleep(0.05)
+        self.inputs.send_msg(
+            MSGC_INPUTS_MOUSE_RELEASE, struct.pack("<BH", BUTTON_LEFT, 0)
+        )
+
+    def close(self) -> None:
+        self.inputs.close()
+        self.main.close()
+
+
+def playback_peak(host, port, ticket, seconds, timeout=20.0, budget=200):
+    """Listen on PLAYBACK for ``seconds``; return (raw PCM bytes, peak |S16 sample|)."""
+    main = _Channel(host, port, CHANNEL_MAIN, 0, ticket, timeout)
+    session_id = None
+    for _ in range(budget):
+        mtype, body = main.recv_msg()
+        if mtype == MSG_SET_ACK:
+            main.send_msg(MSGC_ACK_SYNC, body[:4])
+        elif mtype == MSG_MAIN_INIT:
+            (session_id,) = struct.unpack("<I", body[:4])
+            break
+    if session_id is None:
+        main.close()
+        raise SpiceError("no MAIN_INIT received")
+    playback = _Channel(host, port, CHANNEL_PLAYBACK, session_id, ticket, timeout)
+    total = peak = 0
+    deadline = time.monotonic() + seconds
+    try:
+        while (left := deadline - time.monotonic()) > 0:
+            playback.sock.settimeout(left)
+            try:
+                mtype, body = playback.recv_msg()
+            except (TimeoutError, OSError):
+                break
+            if mtype == MSG_SET_ACK:
+                playback.send_msg(MSGC_ACK_SYNC, body[:4])
+            elif mtype == MSG_PLAYBACK_MODE:
+                (mode,) = struct.unpack("<H", body[4:6])
+                if mode != AUDIO_DATA_MODE_RAW:
+                    raise SpiceError(f"playback mode {mode} is not raw PCM")
+            elif mtype == MSG_PLAYBACK_DATA:
+                pcm = body[4:]
+                pcm = pcm[: len(pcm) // 2 * 2]
+                total += len(pcm)
+                if pcm:
+                    samples = struct.unpack(f"<{len(pcm) // 2}h", pcm)
+                    peak = max(peak, max(abs(x) for x in samples))
+    finally:
+        playback.close()
+        main.close()
+    return total, peak
