@@ -105,6 +105,49 @@ export const DeleteStepNoBookings: Story = {
   }
 }
 
+export const Started: Story = {
+  args: {
+    mode: 'edit',
+    draft: { ...meta.args.draft, subitemId: 'NVIDIA-T4-2Q' },
+    startLocked: true
+  }
+}
+
+export const Finished: Story = {
+  args: {
+    mode: 'edit',
+    draft: { ...meta.args.draft, subitemId: 'NVIDIA-T4-2Q' },
+    readonly: true
+  }
+}
+
+export const ChangeStep: Story = {
+  args: {
+    ...Edit.args,
+    step: {
+      title: 'Change this plan?',
+      description: 'The plan will run from Dec 10, 2026, 8:00 AM to Dec 10, 2026, 12:00 PM.',
+      alert: {
+        variant: 'destructive',
+        text: '1 booking falls outside the new dates and will be cancelled.'
+      },
+      bookings: [
+        {
+          id: 'b3',
+          user: 'mgarcia',
+          category: 'Research',
+          title: 'Training run',
+          units: 1,
+          start: at(15),
+          end: at(19)
+        }
+      ],
+      action: 'Change plan',
+      danger: true
+    }
+  }
+}
+
 export const ApiError: Story = {
   args: { apiError: 'Another plan already uses this GPU card at that time.' }
 }

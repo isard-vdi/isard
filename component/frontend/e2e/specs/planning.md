@@ -267,17 +267,23 @@ is therefore scoped to the test's own row or bar.
 
 - **Given** card A with a plan tomorrow 10:00 → 12:00.
 - **When** they open it, set the end to 14:00, and press Save.
-- **Then** "Change this plan?" says "The plan will run from <tomorrow>, 10:00 AM to <tomorrow>, 2:00 PM."
-  and "No bookings are affected.". The dates read like `Dec 5, 2026`.
+- **Then** the same modal turns into "Change this plan?". It says "The plan will run from <tomorrow>,
+  10:00 AM to <tomorrow>, 2:00 PM.", with an alert saying "No bookings are affected.". The dates read
+  like `Dec 5, 2026`. No second modal opens.
 - **When** they press Change plan.
 - **Then** the page sends `PUT /api/v4/item/reservables-planner/<id>/<start>/<end>`.
 - "Plan updated" shows, the modal closes, and the bar shows the new range.
 - The API returns 10:00:00 → 13:59:59.
 
-### 23. Dragging a bar asks first: Cancel puts it back, Change plan moves it
+### 23. Dragging a bar opens the change step: closing it puts the plan back
 
 - **Given** card A with a plan T+2h → T+4h, at Hour.
-- **When** they drag the bar two hours to the right, then press Cancel.
+- **When** they drag the bar two hours to the right.
+- **Then** the plan modal opens on "Change this plan?", the same step that Save shows. It says the plan
+  will run T+4h → T+6h, with an alert saying "No bookings are affected.". No other modal opens.
+- **When** they press Back.
+- **Then** the modal shows the plan's form with the dragged dates, T+4h → T+6h.
+- **When** they close the modal.
 - **Then** the bar is back at T+2h → T+4h, and no `PUT` was sent.
 - **When** they drag it again and press Change plan.
 - **Then** the bar and the API show T+4h → T+6h.
@@ -303,7 +309,7 @@ is therefore scoped to the test's own row or bar.
 - **Then** a warning says "Another plan already uses this GPU card at that time.".
 - **When** they drag P's start edge to T−1h.
 - **Then** a warning says "A plan can't start in the past.".
-- Throughout, P stays at T+2h → T+4h and no `PUT` is sent.
+- Throughout, no modal opens, P stays at T+2h → T+4h, and no `PUT` is sent.
 
 ### 27. A started plan only lets its end change
 
@@ -326,7 +332,8 @@ is therefore scoped to the test's own row or bar.
 - **Given** card A with a plan tomorrow 08:00 → 16:00, holding an admin desktop's bookings
   09:00 → 10:00 and 14:00 → 15:00.
 - **When** they set the end to 12:00 and press Save.
-- **Then** the confirmation says "1 booking falls outside the new dates and will be cancelled.".
+- **Then** the change step says "1 booking falls outside the new dates and will be cancelled." in an
+  alert, above a table that lists the 14:00 booking and not the 09:00 one.
 - **When** they press Change plan.
 - **Then** "Plan updated. 1 booking was cancelled." shows.
 - The API keeps the 09:00 booking and drops the 14:00 one.

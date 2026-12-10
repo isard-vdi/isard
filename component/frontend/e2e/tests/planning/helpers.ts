@@ -171,9 +171,6 @@ export async function drag(
 export const planModal = (page: Page, title: 'New plan' | 'Plan'): Locator =>
   page.getByRole('dialog', { name: title })
 
-export const confirmation = (page: Page, title: string): Locator =>
-  page.getByRole('alertdialog', { name: title })
-
 export const dateField = (
   dialog: Locator,
   label: 'Start date' | 'Start time' | 'End date' | 'End time'

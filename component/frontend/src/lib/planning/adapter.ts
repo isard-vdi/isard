@@ -1,5 +1,5 @@
 import type { PlanningItem, ReservableItemResponse } from '@/gen/oas/apiv4'
-import type { TimelineItem, TimelineRow } from '@/components/timeline'
+import type { TimelineEdge, TimelineItem, TimelineRow } from '@/components/timeline'
 import { formatAsDate, formatAsTime, parseApiDate } from '@/lib/booking/date-utils'
 import type { PlanningCardOption, PlanningDraft } from './schema'
 
@@ -16,6 +16,8 @@ export interface Plan {
   end: Date
 }
 
+const ROUND_MS = 5 * 60_000
+
 /** The planner stores ends one second before a five-minute mark; show them on the mark. */
 function displayEnd(end: Date): Date {
   return end.getSeconds() === 59 ? new Date(end.getTime() + 1000) : end
@@ -30,6 +32,12 @@ export function toPlan(item: PlanningItem): Plan {
     start: parseApiDate(item.start),
     end: displayEnd(parseApiDate(item.end))
   }
+}
+
+/** The window the planner stores for a requested one, which decides the bookings it keeps. */
+export function toServerWindow(start: Date, end: Date): { start: Date; end: Date } {
+  const ceil = (date: Date) => Math.ceil(date.getTime() / ROUND_MS) * ROUND_MS
+  return { start: new Date(ceil(start)), end: new Date(ceil(end) - 1000) }
 }
 
 export function planState(plan: Plan, now: Date): PlanState {
@@ -56,15 +64,25 @@ export function toTimelineItems(
   now: Date,
   unitsLabel: (units: number) => string
 ): TimelineItem[] {
-  return plans.map((plan) => ({
-    id: plan.id,
-    rowId: plan.cardId,
-    start: plan.start,
-    end: plan.end,
-    title: plan.profile,
-    description: plan.units != null ? unitsLabel(plan.units) : undefined,
-    variant: planState(plan, now) === 'finished' ? 'muted' : 'default'
-  }))
+  const editableEdges: Record<PlanState, TimelineEdge[]> = {
+    upcoming: ['start', 'end'],
+    running: ['end'],
+    finished: []
+  }
+  return plans.map((plan) => {
+    const state = planState(plan, now)
+    return {
+      id: plan.id,
+      rowId: plan.cardId,
+      start: plan.start,
+      end: plan.end,
+      title: plan.profile,
+      description: plan.units != null ? unitsLabel(plan.units) : undefined,
+      variant: state === 'finished' ? 'muted' : 'default',
+      movable: state === 'upcoming',
+      resizable: editableEdges[state]
+    }
+  })
 }
 
 export function toCardOptions(cards: GpuCard[]): PlanningCardOption[] {

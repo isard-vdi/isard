@@ -33,6 +33,10 @@ interface Props {
   mode: PlanningModalMode
   draft: PlanningDraft
   cards: PlanningCardOption[]
+  /** The plan has started: only its end can change. */
+  startLocked?: boolean
+  /** The plan has finished: it can only be deleted. */
+  readonly?: boolean
   /** The dates picked were in the past and the draft was moved to start now. */
   movedToNow?: boolean
   bookingsCount?: number | null
@@ -48,6 +52,8 @@ const {
   mode,
   draft,
   cards,
+  startLocked = false,
+  readonly = false,
   movedToNow = false,
   bookingsCount = null,
   step = null,
@@ -147,7 +153,8 @@ const describedBy = (name: FieldName, meta: FieldMeta) =>
   [showsError(meta) && errorId(name), apiError && apiErrorId].filter(Boolean).join(' ') || undefined
 
 const isCreate = computed(() => mode === 'create')
-const locked = () => !isCreate.value
+const locked = (name: DateFieldName) =>
+  readonly || (startLocked && (name === 'startDate' || name === 'startTime'))
 
 const dateFields: { name: DateFieldName; type: 'date' | 'time' }[] = [
   { name: 'startDate', type: 'date' },
@@ -157,7 +164,10 @@ const dateFields: { name: DateFieldName; type: 'date' | 'time' }[] = [
 ]
 
 const stateNote = computed(() => {
-  return isCreate.value && movedToNow ? t('components.planning.modal.moved-to-now') : ''
+  if (isCreate.value) return movedToNow ? t('components.planning.modal.moved-to-now') : ''
+  if (readonly) return t('components.planning.modal.finished')
+  if (startLocked) return t('components.planning.modal.started')
+  return ''
 })
 </script>
 
@@ -253,7 +263,7 @@ const stateNote = computed(() => {
       </form.Field>
       <form.Field v-for="item in dateFields" :key="item.name" v-slot="{ field }" :name="item.name">
         <Field :data-invalid="showsError(field.state.meta)">
-          <FieldLabel :for="inputId(item.name)" :required="!locked()">
+          <FieldLabel :for="inputId(item.name)" :required="!locked(item.name)">
             {{ fieldLabel(item.name) }}
           </FieldLabel>
           <InputGroup
@@ -265,8 +275,8 @@ const stateNote = computed(() => {
               :name="field.name"
               :type="item.type"
               :model-value="field.state.value"
-              :disabled="locked()"
-              :aria-required="!locked()"
+              :disabled="locked(item.name)"
+              :aria-required="!locked(item.name)"
               :aria-invalid="showsError(field.state.meta)"
               :aria-describedby="describedBy(item.name, field.state.meta)"
               @blur="field.handleBlur"
@@ -359,14 +369,16 @@ const stateNote = computed(() => {
             {{ t('components.planning.modal.cancel') }}
           </Button>
           <Button
-            v-if="isCreate"
+            v-if="!readonly"
             hierarchy="primary"
             type="submit"
             :form="formId"
             :disabled="submitting"
             :aria-busy="submitting"
           >
-            {{ t('components.planning.modal.create') }}
+            {{
+              t(isCreate ? 'components.planning.modal.create' : 'components.planning.modal.save')
+            }}
           </Button>
         </div>
       </div>

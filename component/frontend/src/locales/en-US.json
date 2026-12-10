@@ -3175,10 +3175,13 @@
         "start-time": "Start time",
         "end-date": "End date",
         "end-time": "End time",
+        "started": "This plan has already started, so only its end can change.",
+        "finished": "This plan has finished, so it can only be deleted.",
         "moved-to-now": "The time you picked has already passed, so the plan now starts at the next available time. Check the dates before creating it.",
         "bookings": "Bookings in this plan: {count}",
         "cancel": "Cancel",
         "create": "Create plan",
+        "save": "Save",
         "delete": "Delete",
         "back": "Back"
       },
@@ -3193,12 +3196,20 @@
         "description": "Ask an administrator for permission to manage the GPU plans of your category."
       },
       "errors": {
+        "finished": "A finished plan can't be changed.",
+        "started": "This plan has already started, so only its end can change.",
         "past-start": "A plan can't start in the past.",
         "end-before-start": "The end must be after the start.",
         "too-short": "A plan must last at least 5 minutes.",
         "overlap": "Another plan already uses this GPU card at that time."
       },
       "confirm": {
+        "change-title": "Change this plan?",
+        "change-dates": "The plan will run from {start} to {end}.",
+        "change-count": "{n} booking falls outside the new dates and will be cancelled. | {n} bookings fall outside the new dates and will be cancelled.",
+        "change-unknown": "Bookings that fall outside the new dates will be cancelled.",
+        "change-none": "No bookings are affected.",
+        "change": "Change plan",
         "delete-title": "Delete this plan?",
         "delete-count": "Its booking will be cancelled. | Its {n} bookings will be cancelled.",
         "delete-none": "It has no bookings.",
@@ -3207,6 +3218,8 @@
       },
       "toasts": {
         "created": "Plan created",
+        "updated": "Plan updated",
+        "updated-cancelled": "Plan updated. {n} booking was cancelled. | Plan updated. {n} bookings were cancelled.",
         "deleted": "Plan deleted"
       },
       "bookings-table": {
