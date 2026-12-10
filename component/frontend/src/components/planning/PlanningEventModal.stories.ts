@@ -10,6 +10,7 @@ const meta = {
   component: PlanningEventModal,
   args: {
     open: true,
+    mode: 'create',
     cards: [
       { id: 't4', name: 'GPU T4', profiles: ['NVIDIA-T4-1Q', 'NVIDIA-T4-2Q'] },
       { id: 'a16', name: 'GPU A16', profiles: ['NVIDIA-A16-2Q', 'NVIDIA-A16-4Q'] },
@@ -38,6 +39,70 @@ export const MovedToNow: Story = {
 
 export const CreateEmpty: Story = {
   args: { draft: emptyPlanningDraft() }
+}
+
+export const Edit: Story = {
+  args: {
+    mode: 'edit',
+    draft: { ...meta.args.draft, subitemId: 'NVIDIA-T4-2Q' },
+    bookingsCount: 2
+  }
+}
+
+const at = (hour: number) => new Date(`${tomorrow}T${String(hour).padStart(2, '0')}:00`)
+
+export const DeleteStep: Story = {
+  args: {
+    ...Edit.args,
+    step: {
+      title: 'Delete this plan?',
+      alert: { variant: 'destructive', text: 'Its 3 bookings will be cancelled.' },
+      bookings: [
+        {
+          id: 'b1',
+          user: 'jdoe',
+          category: 'Default',
+          title: 'Lab session',
+          units: 1,
+          start: at(9),
+          end: at(11)
+        },
+        {
+          id: 'b2',
+          user: 'asmith',
+          category: 'Default',
+          title: 'Render',
+          units: 2,
+          start: at(12),
+          end: at(14)
+        },
+        {
+          id: 'b3',
+          user: 'mgarcia',
+          category: 'Research',
+          title: 'Training run',
+          units: 1,
+          start: at(15),
+          end: at(19)
+        }
+      ],
+      action: 'Delete plan',
+      danger: true
+    }
+  }
+}
+
+export const DeleteStepNoBookings: Story = {
+  args: {
+    ...Edit.args,
+    step: {
+      title: 'Delete this plan?',
+      alert: { variant: 'warning', text: 'It has no bookings.' },
+      bookings: [],
+      action: 'Delete plan',
+      danger: true
+    }
+  }
 }
 
 export const ApiError: Story = {

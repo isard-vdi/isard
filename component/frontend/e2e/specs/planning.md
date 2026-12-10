@@ -232,20 +232,28 @@ is therefore scoped to the test's own row or bar.
 - **Given** card A with a plan tomorrow 10:00 → 12:00 and no bookings.
 - **When** they click its bar.
 - **Then** the "Plan" modal opens, described with A's name, and shows A, the profile and the dates.
-- **When** they press Delete, then Cancel in "Delete this plan?", which says "It has no bookings.".
-- **Then** the plan stays.
+- **When** they press Delete.
+- **Then** the same modal turns into "Delete this plan?", with an alert saying "It has no bookings.". No
+  second modal opens.
+- **When** they press Back.
+- **Then** the modal shows the plan again, and the plan stays.
 - **When** they press Delete, then Delete plan.
 - **Then** the page sends `DELETE /api/v4/item/planning/<id>`.
 - "Plan deleted" shows, the modal closes, and the bar is gone.
 - The API no longer returns the plan.
 
-### 20. Deleting a plan with bookings says how many will be cancelled
+### 20. Deleting a plan with bookings lists the bookings it cancels
 
-- **Given** card A with a plan tomorrow 08:00 → 16:00, holding two bookings of an admin desktop.
-- **When** they open it, press Delete, then Delete plan.
-- **Then** the modal shows "Bookings in this plan: 2", and the confirmation says "Its 2 bookings will be
-  cancelled.".
-- Afterwards, the API has neither the plan nor its bookings.
+- **Given** card A with a plan tomorrow 08:00 → 16:00, holding the bookings "Early" (09:00 → 10:00) and
+  "Late" (14:00 → 15:00) of an admin desktop.
+- **When** they open it and press Delete.
+- **Then** the modal shows "Bookings in this plan: 2" first. The delete step says "Its 2 bookings will be
+  cancelled." in an alert, above a table of both bookings with their user, category, title, units, start
+  and end.
+- **When** they search for "Late".
+- **Then** only that booking stays in the table.
+- **When** they press Delete plan.
+- **Then** the API has neither the plan nor its bookings.
 
 ### 21. A plan opens from the keyboard
 

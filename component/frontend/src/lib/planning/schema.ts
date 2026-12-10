@@ -1,4 +1,5 @@
 import * as z from 'zod'
+import type { PlanBooking } from './adapter'
 
 const dateRe = /^\d{4}-\d{2}-\d{2}$/
 const timeRe = /^\d{2}:\d{2}$/
@@ -15,6 +16,18 @@ export const planningEventSchema = z.object({
 })
 
 export type PlanningDraft = z.input<typeof planningEventSchema>
+
+export type PlanningModalMode = 'create' | 'edit'
+
+/** A confirmation shown in place of the plan form, with the bookings it cancels. */
+export interface PlanningConfirmStep {
+  title: string
+  description?: string
+  alert: { variant: 'warning' | 'destructive'; text: string }
+  bookings: PlanBooking[]
+  action: string
+  danger: boolean
+}
 
 export interface PlanningCardOption {
   id: string

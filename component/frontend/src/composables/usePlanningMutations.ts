@@ -1,5 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
-import { createPlanningMutation } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
+import {
+  createPlanningMutation,
+  deletePlanningMutation
+} from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
 
 const PLAN_QUERY_IDS = [
   'getItemPlannings',
@@ -17,6 +20,7 @@ export function usePlanningMutations() {
     )
 
   const createPlan = useMutation({ ...createPlanningMutation(), onSuccess: invalidatePlanQueries })
+  const deletePlan = useMutation({ ...deletePlanningMutation(), onSuccess: invalidatePlanQueries })
 
-  return { createPlan }
+  return { createPlan, deletePlan }
 }

@@ -86,3 +86,36 @@ export function toDraft(
     endTime: end ? formatAsTime(end) : ''
   }
 }
+
+/** A booking held by a plan, as the plan bookings endpoint returns it. */
+export interface RawPlanBooking {
+  id: string
+  username?: string
+  category?: string
+  title?: string
+  units?: number | null
+  start: string
+  end: string
+}
+
+export interface PlanBooking {
+  id: string
+  user: string
+  category: string
+  title: string
+  units: number | null
+  start: Date
+  end: Date
+}
+
+export function toPlanBooking(raw: RawPlanBooking): PlanBooking {
+  return {
+    id: raw.id,
+    user: raw.username ?? '',
+    category: raw.category ?? '',
+    title: raw.title ?? '',
+    units: raw.units ?? null,
+    start: parseApiDate(raw.start),
+    end: parseApiDate(raw.end)
+  }
+}

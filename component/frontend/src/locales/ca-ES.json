@@ -3098,6 +3098,7 @@
     "planning": {
       "modal": {
         "create-title": "Pla nou",
+        "edit-title": "Pla",
         "create-description": "Fes que una targeta GPU estigui disponible per a un perfil durant un període.",
         "card": "Targeta GPU",
         "select-card": "Tria una targeta GPU",
@@ -3108,8 +3109,11 @@
         "end-date": "Data de fi",
         "end-time": "Hora de fi",
         "moved-to-now": "L'hora que has triat ja ha passat, així que el pla comença a la pròxima hora disponible. Revisa les dates abans de crear-lo.",
+        "bookings": "Reserves d'aquest pla: {count}",
         "cancel": "Cancel·la",
-        "create": "Crea el pla"
+        "create": "Crea el pla",
+        "delete": "Elimina",
+        "back": "Enrere"
       },
       "new": "Pla nou",
       "units": "{n} unitat | {n} unitats",
@@ -3127,8 +3131,26 @@
         "too-short": "Un pla ha de durar com a mínim 5 minuts.",
         "overlap": "Un altre pla ja fa servir aquesta targeta GPU en aquest moment."
       },
+      "confirm": {
+        "delete-title": "Vols eliminar aquest pla?",
+        "delete-count": "La seva reserva es cancel·larà. | Les seves {n} reserves es cancel·laran.",
+        "delete-none": "No té cap reserva.",
+        "delete-unknown": "Totes les seves reserves es cancel·laran.",
+        "delete": "Elimina el pla"
+      },
       "toasts": {
-        "created": "S'ha creat el pla"
+        "created": "S'ha creat el pla",
+        "deleted": "S'ha eliminat el pla"
+      },
+      "bookings-table": {
+        "search": "Cerca reserves",
+        "user": "Usuari",
+        "category": "Categoria",
+        "title": "Títol",
+        "units": "Unitats",
+        "start": "Inici",
+        "end": "Fi",
+        "no-results": "Cap reserva coincideix amb la cerca."
       }
     },
     "notification-modal": {
