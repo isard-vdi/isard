@@ -23,6 +23,7 @@ def _bare(monkeypatch, status="ready", domains=(), children=()):
     storage.__dict__["status"] = status
     storage.__dict__["directory_path"] = "/isard/templates/cat/grp"
     storage.__dict__["type"] = "qcow2"
+    storage.__dict__["perms"] = ["r"]
     return storage
 
 

@@ -45,7 +45,7 @@ def row(monkeypatch):
 
     def _caller(observed="ready"):
         s = Storage.__new__(Storage)
-        s.__dict__.update({"id": "disk-1", "status": observed})
+        s.__dict__.update({"id": "disk-1", "status": observed, "perms": ["r", "w"]})
         monkeypatch.setattr(
             Storage,
             "__setattr__",

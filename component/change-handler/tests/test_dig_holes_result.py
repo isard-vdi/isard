@@ -121,6 +121,7 @@ def test_the_dig_hands_its_since_to_the_verdict():
     storage = Storage.__new__(Storage)
     object.__setattr__(storage, "id", "s1")
     object.__setattr__(storage, "pending_actions", {"dig_holes": {"since": 42}})
+    object.__setattr__(storage, "perms", ["r"])
     created = {}
     with (
         patch.object(Storage, "domains", new=[]),

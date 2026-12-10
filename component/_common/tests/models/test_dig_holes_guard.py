@@ -60,7 +60,19 @@ def test_a_stopped_desktops_leaf_disk_is_parked_with_a_guarded_claim():
     code, claims, asked = _park([_domain()])
     assert code is None
     assert claims == [("s1", "status", ("ready",))]
-    assert asked == [True]
+    assert asked == []
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"children": ["c"]}, {"deleted_children": ["gone"]}],
+    ids=["child", "deleted-child"],
+)
+def test_a_desktop_disk_is_parked_without_looking_for_children(kwargs):
+    code, claims, asked = _park([_domain()], **kwargs)
+    assert code is None
+    assert claims == [("s1", "status", ("ready",))]
+    assert asked == []
 
 
 def test_a_templates_leaf_disk_is_parked_with_its_template():
@@ -102,19 +114,12 @@ def test_a_base_only_templates_use_is_parked_and_its_descendants_left_alone(kwar
         ({"domains": []}, "storage_not_used_by_any_domain"),
         ({"domains": [_domain()], "perms": ("r",)}, "storage_read_only"),
         ({"domains": [_domain(status="Started")]}, "storage_open_by_running_desktop"),
-        ({"domains": [_domain()], "children": ["c"]}, "storage_has_children"),
-        (
-            {"domains": [_domain()], "deleted_children": ["gone"]},
-            "storage_has_children",
-        ),
     ],
     ids=[
         "desktop-and-template",
         "no-domain",
         "read-only",
         "running",
-        "child",
-        "deleted-child",
     ],
 )
 def test_a_refused_dig_parks_nothing_and_says_why(kwargs, code):

@@ -164,7 +164,7 @@ def test_a_child_derived_between_the_check_and_the_park_unparks_and_refuses(
     monkeypatch.setattr(Storage, "update_document_if", staticmethod(_cas))
     monkeypatch.setattr(Storage, "_update_cache", lambda self, **k: None)
     storage = Storage.__new__(Storage)
-    storage.__dict__.update({"id": "s-1", "status": "ready"})
+    storage.__dict__.update({"id": "s-1", "status": "ready", "perms": ["r"]})
 
     with pytest.raises(Error) as excinfo:
         storage.set_maintenance("sparsify")

@@ -91,6 +91,7 @@ def test_a_running_desktop_refuses_with_a_typed_error():
 def test_a_disk_with_backing_children_refuses_with_a_typed_error():
     """The case that answered 500 on convert and 428 on sparsify."""
     storage = _bare("ready", children=["child-1"])
+    storage.__dict__["perms"] = ["r"]
 
     with pytest.raises(Error) as excinfo:
         storage.set_maintenance("convert")

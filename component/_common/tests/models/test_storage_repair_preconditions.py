@@ -175,7 +175,7 @@ def _no_persist(monkeypatch):
 
 def test_set_maintenance_repair_accepts_a_damaged_disk(monkeypatch):
     claims = _no_persist(monkeypatch)
-    storage = _bare("damaged", domains=[_Domain("Stopped")])
+    storage = _bare("damaged", domains=[_Domain("Stopped")], perms=["r", "w"])
     storage.set_maintenance("repair")
     assert claims == [("ready", "damaged")]
     assert storage.status == "maintenance"
@@ -184,7 +184,7 @@ def test_set_maintenance_repair_accepts_a_damaged_disk(monkeypatch):
 
 def test_set_maintenance_repair_accepts_a_failed_domain(monkeypatch):
     _no_persist(monkeypatch)
-    storage = _bare("damaged", domains=[_Domain("Failed")])
+    storage = _bare("damaged", domains=[_Domain("Failed")], perms=["r", "w"])
     storage.set_maintenance("repair")  # must not raise
     assert storage.status == "maintenance"
 

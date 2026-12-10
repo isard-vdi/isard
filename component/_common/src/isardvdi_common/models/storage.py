@@ -1377,14 +1377,26 @@ class Storage(RethinkCustomBase):
             action,
             status=status,
             domains=[(getattr(d, "kind", None), d.status) for d in domains],
-            has_children=lambda: disk_actions.has_dependents(
-                self, include_deleted=entry.children_include_deleted
-            )
-            or self._blocks_on_header_dependents(action),
+            has_children=lambda: self._has_children_for(
+                action, entry.children_include_deleted
+            ),
             perms=self.perms if entry.refuse_read_only else None,
             has_parent=bool(self.parent) if entry.refuse_without_parent else None,
             storage_id=self.id,
         )
+
+    def _is_desktop_disk(self):
+        return disk_actions.is_desktop_disk(
+            self.perms, [getattr(d, "kind", None) for d in self.domains]
+        )
+
+    def _has_children_for(self, action, include_deleted=False):
+        """Children that stop ``action``; a desktop's disk never has any, so it is not asked."""
+        if action == "template_from_desktop" or self._is_desktop_disk():
+            return False
+        return disk_actions.has_dependents(
+            self, include_deleted=include_deleted
+        ) or self._blocks_on_header_dependents(action)
 
     def _blocks_on_header_dependents(self, action):
         """Whether the worker finds an on-disk qcow2-header child of this disk, or cannot answer (fail closed); memoised per instance."""
@@ -1505,6 +1517,8 @@ class Storage(RethinkCustomBase):
             not fresh
             and entry.children_block
             and not entry.admit_base_with_children
+            and action != "template_from_desktop"
+            and not self._is_desktop_disk()
             and disk_actions.has_dependents(
                 self, include_deleted=entry.children_include_deleted
             )
@@ -1898,7 +1912,7 @@ class Storage(RethinkCustomBase):
                 f"Storage {self.id} is read-only; not increasing it.",
                 description_code="storage_read_only",
             )
-        if self.dependents():
+        if not self._is_desktop_disk() and self.dependents():
             raise Error(
                 "precondition_required",
                 f"Storage {self.id} has dependents; not increasing it.",
@@ -2209,8 +2223,7 @@ class Storage(RethinkCustomBase):
         base_with_descendants = disk_actions.is_base(
             "dig_holes",
             [(getattr(d, "kind", None), d.status) for d in self.domains],
-            lambda: disk_actions.has_dependents(self, include_deleted=True)
-            or self._blocks_on_header_dependents("dig_holes"),
+            lambda: self._has_children_for("dig_holes", include_deleted=True),
         )
         if base_with_descendants:
             verify = True
