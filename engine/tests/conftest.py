@@ -19,6 +19,7 @@ os.environ.setdefault("DOMAIN", "test.example")
 _STUBBED_MODULES = [
     "engine.config",
     "engine.services.db",
+    "engine.services.db.config",
     "engine.services.db.db",
     "engine.services.db.domains",
     "engine.services.db.downloads",
@@ -40,6 +41,9 @@ _STUBBED_MODULES = [
 
 for _mod in _STUBBED_MODULES:
     sys.modules.setdefault(_mod, MagicMock())
+
+# an empty guest_perf_defaults, not a truthy MagicMock
+sys.modules["engine.services.db.config"].get_config_branch = MagicMock(return_value={})
 
 # `engine.services.log.logs` is accessed as `logs.main`, `logs.downloads`, etc.
 # A bare MagicMock works because attribute access returns a child MagicMock,

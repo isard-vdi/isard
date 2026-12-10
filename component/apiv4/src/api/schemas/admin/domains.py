@@ -23,6 +23,7 @@ from enum import Enum
 from typing import Any, Dict, Generic, List, Literal, Optional, TypeVar, Union
 
 from api.schemas.bastion import BastionHttpConfig, BastionSshConfig
+from isardvdi_common.schemas.shared.hardware import XmlOptions
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 # ── List Domains ─────────────────────────────────────────────────────────
@@ -134,6 +135,10 @@ class AdminDomainXmlSectionsSaveData(BaseModel):
         default=None,
         description="RAW mode only: the full <domain> XML to store verbatim",
     )
+
+
+class AdminDomainXmlOptionsData(XmlOptions):
+    """Per-domain XML performance options; reuses XmlOptions' fields and cache<->io validator."""
 
 
 class AdminDomainLiveXmlResponse(BaseModel):

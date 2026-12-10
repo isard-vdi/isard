@@ -410,6 +410,40 @@ class AdminDomainsService:
         AdminDomainsService.owns_domain_id(payload, domain_id)
         return DomainsProcessed.get_domain_details_hardware(domain_id)
 
+    XML_OPTIONS_KEYS = (
+        "disk_cache",
+        "disk_io",
+        "disk_discard",
+        "memballoon_model",
+        "cpu_mode",
+        "cpu_migratable",
+    )
+
+    @staticmethod
+    def get_domain_xml_options(payload: dict, domain_id: str) -> dict:
+        """Read a domain's xml_options, every key defaulting to "default"."""
+        AdminDomainsService.owns_domain_id(payload, domain_id)
+        from isardvdi_common.lib.domains.xml_sections import XmlSectionsProcessed
+
+        stored = XmlSectionsProcessed.get_domain_xml_options(domain_id) or {}
+        return {
+            key: stored.get(key, "default")
+            for key in AdminDomainsService.XML_OPTIONS_KEYS
+        }
+
+    @staticmethod
+    def set_domain_xml_options(payload: dict, domain_id: str, options: dict) -> None:
+        """Persist a domain's xml_options; next start applies them."""
+        AdminDomainsService.owns_domain_id(payload, domain_id)
+        from isardvdi_common.lib.domains.xml_sections import XmlSectionsProcessed
+
+        persisted = {
+            key: value
+            for key, value in options.items()
+            if key in AdminDomainsService.XML_OPTIONS_KEYS and value != "default"
+        }
+        XmlSectionsProcessed.update_domain_xml_options(domain_id, persisted)
+
     # ── Bulk Status Changes ──────────────────────────────────────────────
 
     @staticmethod

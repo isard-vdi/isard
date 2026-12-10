@@ -674,6 +674,35 @@ def test_set_vdisk_does_not_apply_cache_attribute(monkeypatch):
     assert driver.get("type") == "qcow2"
 
 
+def test_set_disk_driver_perf_io_downgrade_is_per_disk():
+    """The native->io_uring downgrade is decided per disk."""
+    xml = (
+        '<domain type="kvm">'
+        "<devices>"
+        "<emulator>/usr/bin/qemu-kvm</emulator>"
+        '<disk type="file" device="disk">'
+        '  <driver name="qemu" type="qcow2" cache="writeback"/>'
+        '  <source file="/var/isard/a.qcow2"/>'
+        '  <target dev="vda" bus="virtio"/>'
+        "</disk>"
+        '<disk type="file" device="disk">'
+        '  <driver name="qemu" type="qcow2" cache="none"/>'
+        '  <source file="/var/isard/b.qcow2"/>'
+        '  <target dev="vdb" bus="virtio"/>'
+        "</disk>"
+        "</devices>"
+        "</domain>"
+    )
+    x = DomainXML(xml)
+    x.set_disk_driver_perf(io="native", discard="unmap")
+    drivers = _parse(x.return_xml()).xpath('//disk[@device="disk"]/driver')
+    # disk0 (buffered) downgraded; disk1 (none/O_DIRECT) keeps native
+    assert drivers[0].get("io") == "io_uring"
+    assert drivers[1].get("io") == "native"
+    for d in drivers:
+        assert d.get("discard") == "unmap"
+
+
 def test_set_disk_driver_cache_top_level_still_applies():
     """Top-level set_disk_driver_cache (the legitimate apply path used by
     recreate_xml_to_start when disk_cache is NOT protected) still mutates
@@ -2245,3 +2274,502 @@ def test_recreate_xml_if_start_paused_inserts_missing_emulator():
     devices = tree.xpath("/domain/devices")[0]
     assert devices[0].tag == "emulator"
     assert devices[0].text == "/usr/bin/qemu-kvm"
+
+
+# ---- per-domain XML performance options (xml_options) ----------------------
+
+
+def test_set_disk_driver_cache_override_beats_env(monkeypatch):
+    """A per-domain disk_cache override wins over the env default."""
+    monkeypatch.setenv("ENGINE_GUESTS_DISK_DRIVER_CACHE", "writeback")
+    x = DomainXML(_two_disk_domain_xml())
+    x.set_disk_driver_cache(override="none")
+    drivers = _parse(x.return_xml()).xpath('//disk[@device="disk"]/driver')
+    assert len(drivers) == 2
+    assert all(d.get("cache") == "none" for d in drivers)
+
+
+def test_set_disk_driver_perf_downgrades_native_when_cache_buffered():
+    """Native io is downgraded to io_uring under a buffered cache."""
+    xml = (
+        '<domain type="kvm">'
+        "<devices>"
+        '<disk type="file" device="disk">'
+        '  <driver name="qemu" type="qcow2" cache="writeback"/>'
+        '  <source file="/a.qcow2"/>'
+        '  <target dev="vda" bus="virtio"/>'
+        "</disk>"
+        "</devices>"
+        "</domain>"
+    )
+    x = DomainXML(xml)
+    x.set_disk_driver_perf(io="native")
+    driver = _parse(x.return_xml()).xpath('//disk[@device="disk"]/driver')[0]
+    assert driver.get("io") == "io_uring"
+    assert driver.get("cache") == "writeback"
+
+
+def test_set_disk_driver_perf_sets_io_uring_and_discard():
+    """With an unbuffered cache, io and discard apply to every data disk."""
+    x = DomainXML(_two_disk_domain_xml())
+    x.set_disk_driver_perf(io="io_uring", discard="unmap")
+    drivers = _parse(x.return_xml()).xpath('//disk[@device="disk"]/driver')
+    assert len(drivers) == 2
+    assert all(d.get("io") == "io_uring" for d in drivers)
+    assert all(d.get("discard") == "unmap" for d in drivers)
+
+
+def test_set_memballoon_model_sets_and_creates():
+    """set_memballoon_model sets an existing <memballoon> or creates one."""
+    # existing memballoon
+    xml = (
+        '<domain type="kvm">'
+        "<devices>"
+        '<memballoon model="virtio"/>'
+        "</devices>"
+        "</domain>"
+    )
+    x = DomainXML(xml)
+    x.set_memballoon_model("none")
+    mb = _parse(x.return_xml()).xpath("/domain/devices/memballoon")
+    assert len(mb) == 1
+    assert mb[0].get("model") == "none"
+
+    # no memballoon -> created
+    x2 = DomainXML('<domain type="kvm"><devices/></domain>')
+    x2.set_memballoon_model("virtio")
+    mb2 = _parse(x2.return_xml()).xpath("/domain/devices/memballoon")
+    assert len(mb2) == 1
+    assert mb2[0].get("model") == "virtio"
+
+
+def test_set_cpu_migratable_sets_attr():
+    """set_cpu_migratable sets @migratable on a host-passthrough <cpu>."""
+    xml = '<domain type="kvm"><cpu mode="host-passthrough"/></domain>'
+    x = DomainXML(xml)
+    x.set_cpu_migratable("off")
+    cpu = _parse(x.return_xml()).xpath("/domain/cpu")[0]
+    assert cpu.get("migratable") == "off"
+
+
+@pytest.mark.parametrize("mode", ["host-model", "custom"])
+def test_set_cpu_migratable_skips_modes_libvirt_refuses(mode):
+    """libvirt refuses @migratable outside host-passthrough and maximum."""
+    x = DomainXML(f'<domain type="kvm"><cpu mode="{mode}"/></domain>')
+    x.set_cpu_migratable("on")
+    assert _parse(x.return_xml()).xpath("/domain/cpu")[0].get("migratable") is None
+
+
+def test_xml_options_all_default_is_noop():
+    """xml_options all at "default" add no attribute."""
+    xo = {
+        "disk_cache": "default",
+        "disk_io": "default",
+        "disk_discard": "default",
+        "memballoon_model": "default",
+        "cpu_mode": "default",
+        "cpu_migratable": "default",
+    }
+    # every key resolves to None
+    for key in xo:
+        assert dxml._opt(xo, key) is None
+    # get_xml_options unwraps create_dict.hardware.xml_options
+    assert (
+        dxml.get_xml_options({"create_dict": {"hardware": {"xml_options": xo}}}) == xo
+    )
+    assert dxml.get_xml_options({}) == {}
+
+    x = DomainXML(_two_disk_domain_xml())
+    x.set_disk_driver_cache(override=dxml._opt(xo, "disk_cache"))
+    x.set_disk_driver_perf(
+        io=dxml._opt(xo, "disk_io"), discard=dxml._opt(xo, "disk_discard")
+    )
+    drivers = _parse(x.return_xml()).xpath('//disk[@device="disk"]/driver')
+    for d in drivers:
+        assert d.get("cache") is None
+        assert d.get("io") is None
+        assert d.get("discard") is None
+
+
+# ---- global guest_perf_defaults precedence (_opt 3rd arg) ------------------
+
+
+def test_opt_per_domain_beats_global():
+    """A per-domain xml_options value wins over the global default."""
+    xo = {"disk_cache": "none"}
+    assert dxml._opt(xo, "disk_cache", "writeback") == "none"
+
+
+def test_opt_global_used_when_per_domain_unset():
+    """An unset per-domain value falls back to the global default."""
+    assert dxml._opt({}, "disk_cache", "writeback") == "writeback"
+    assert dxml._opt({"disk_cache": "default"}, "disk_cache", "none") == "none"
+    assert dxml._opt({"disk_cache": ""}, "disk_cache", "unmap") == "unmap"
+    assert dxml._opt(None, "cpu_mode", "host-passthrough") == "host-passthrough"
+
+
+def test_opt_both_unset_is_none():
+    """Both unset resolve to None, leaving the env or hardcoded default."""
+    assert dxml._opt({}, "disk_cache") is None
+    assert dxml._opt({}, "disk_cache", "default") is None
+    assert dxml._opt({"disk_cache": "default"}, "disk_cache", "default") is None
+    assert dxml._opt({"disk_cache": ""}, "disk_cache", "") is None
+
+
+def test_opt_global_native_io_downgraded_at_apply():
+    """A global native io still gets the buffered-cache downgrade."""
+    # Resolve as the engine does: no per-domain override, global says native.
+    io = dxml._opt({}, "disk_io", "native")
+    assert io == "native"
+    # A buffered cache is already present (e.g. via global disk_cache=writeback).
+    cache = dxml._opt({}, "disk_cache", "writeback")
+    x = DomainXML(_two_disk_domain_xml())
+    x.set_disk_driver_cache(override=cache)
+    x.set_disk_driver_perf(io=io)
+    drivers = _parse(x.return_xml()).xpath('//disk[@device="disk"]/driver')
+    assert len(drivers) == 2
+    assert all(d.get("cache") == "writeback" for d in drivers)
+    assert all(d.get("io") == "io_uring" for d in drivers)
+
+
+def test_opt_env_still_applies_when_global_and_per_domain_unset(monkeypatch):
+    """With both unset, the env still sets the cache."""
+    monkeypatch.setenv("ENGINE_GUESTS_DISK_DRIVER_CACHE", "writeback")
+    x = DomainXML(_two_disk_domain_xml())
+    # override resolves to None (both unset) -> env is the fallback.
+    x.set_disk_driver_cache(override=dxml._opt({}, "disk_cache"))
+    drivers = _parse(x.return_xml()).xpath('//disk[@device="disk"]/driver')
+    assert all(d.get("cache") == "writeback" for d in drivers)
+
+
+# ---- Guest disk discard: unmap by default ----------------------------------
+
+
+class TestDiskDiscardDefault:
+    """Precedence: desktop xml_options > guest_perf_defaults > XML > unmap."""
+
+    PROTECTED = [
+        "memory",
+        "vcpus",
+        "video",
+        "boot_order",
+        "disks",
+        "isos",
+        "floppies",
+        "qos_disk",
+        "cpu",
+        "graphics",
+        "network",
+        "hostdev",
+        "shared_folder",
+        "seclabel",
+        "domain_type",
+        "qemu_guest_agent",
+    ]
+
+    def _base_xml(self, boot_discard=None):
+        extra = f' discard="{boot_discard}"' if boot_discard else ""
+        return (
+            '<domain type="kvm"><name>d</name><uuid>u</uuid>'
+            "<memory unit='KiB'>1048576</memory><vcpu>1</vcpu>"
+            "<os><type arch='x86_64' machine='q35'>hvm</type><boot dev='hd'/></os>"
+            "<devices><emulator>/usr/bin/qemu-kvm</emulator>"
+            '<disk type="file" device="disk">'
+            f'<driver name="qemu" type="qcow2"{extra}/>'
+            '<source file="/isard/groups/boot.qcow2"/>'
+            '<target dev="vda" bus="virtio"/></disk>'
+            '<disk type="file" device="disk">'
+            '<driver name="qemu" type="qcow2"/>'
+            '<source file="/isard/groups/data.qcow2"/>'
+            '<target dev="sda" bus="scsi"/></disk>'
+            '<disk type="file" device="disk">'
+            '<driver name="qemu" type="qcow2"/>'
+            '<source file="/isard/groups/sata.qcow2"/>'
+            '<target dev="sdb" bus="sata"/></disk>'
+            '<disk type="file" device="cdrom">'
+            '<driver name="qemu" type="raw"/>'
+            '<source file="/isard/media/a.iso"/>'
+            '<target dev="sdc" bus="sata"/><readonly/></disk>'
+            '<disk type="file" device="floppy">'
+            '<driver name="qemu" type="raw"/>'
+            '<source file="/isard/media/a.img"/>'
+            '<target dev="fda" bus="fdc"/></disk>'
+            "<controller type='scsi' model='virtio-scsi'/>"
+            "<graphics type='spice' autoport='yes'/>"
+            "</devices></domain>"
+        )
+
+    def _start(
+        self,
+        monkeypatch,
+        xml_options=None,
+        global_defaults=None,
+        protected=None,
+        boot_discard=None,
+    ):
+        monkeypatch.delenv("ENGINE_GUESTS_DISK_DRIVER_CACHE", raising=False)
+        hardware = {}
+        if xml_options is not None:
+            hardware["xml_options"] = xml_options
+        dict_domain = {
+            "id": "d",
+            "xml": self._base_xml(boot_discard),
+            "user": "u",
+            "group": "g",
+            "category": "c",
+            "create_dict": {
+                "hardware": hardware,
+                "xml_protected_sections": (
+                    self.PROTECTED if protected is None else protected
+                ),
+            },
+        }
+        monkeypatch.setattr(dxml, "remove_fieds_when_stopped", lambda _id: None)
+        monkeypatch.setattr(dxml, "get_domain", lambda _id: dict_domain)
+        monkeypatch.setattr(dxml, "lazy_compress_in_place", lambda *a, **k: None)
+        monkeypatch.setattr(
+            dxml,
+            "resolve_hardware_from_create_dict",
+            lambda _d: {"memory": 1, "memory_unit": "GiB", "vcpus": 1},
+        )
+        monkeypatch.setattr(
+            dxml, "get_config_branch", lambda _branch: dict(global_defaults or {})
+        )
+        result = dxml.recreate_xml_to_start("d")
+        assert result, "the start was refused"
+        return _parse(result[0])
+
+    def _disk_discards(self, tree):
+        return [
+            d.get("discard")
+            for d in tree.xpath('/domain/devices/disk[@device="disk"]/driver')
+        ]
+
+    def _media_discards(self, tree):
+        return [
+            d.get("discard")
+            for d in tree.xpath(
+                '/domain/devices/disk[@device="cdrom" or @device="floppy"]/driver'
+            )
+        ]
+
+    def test_by_default_every_disk_gets_unmap(self, monkeypatch):
+        tree = self._start(monkeypatch)
+        assert self._disk_discards(tree) == ["unmap", "unmap", "unmap"]
+
+    def test_the_default_does_not_touch_isos_or_floppies(self, monkeypatch):
+        tree = self._start(monkeypatch)
+        assert self._media_discards(tree) == [None, None]
+
+    @pytest.mark.parametrize(
+        "xml_options, global_defaults, expected",
+        [
+            ({}, {}, "unmap"),
+            ({"disk_discard": "default"}, {"disk_discard": "default"}, "unmap"),
+            ({"disk_discard": "ignore"}, {}, "ignore"),
+            ({}, {"disk_discard": "ignore"}, "ignore"),
+            ({"disk_discard": "default"}, {"disk_discard": "ignore"}, "ignore"),
+            ({"disk_discard": "unmap"}, {"disk_discard": "ignore"}, "unmap"),
+            ({"disk_discard": "ignore"}, {"disk_discard": "unmap"}, "ignore"),
+            ({}, {"disk_discard": "unmap"}, "unmap"),
+            ({"disk_discard": "unmap"}, {}, "unmap"),
+        ],
+    )
+    def test_desktop_then_install_then_default(
+        self, monkeypatch, xml_options, global_defaults, expected
+    ):
+        tree = self._start(
+            monkeypatch, xml_options=xml_options, global_defaults=global_defaults
+        )
+        assert self._disk_discards(tree) == [expected] * 3
+        assert self._media_discards(tree) == [None, None]
+
+    @pytest.mark.parametrize("written", ["ignore", "unmap"])
+    def test_the_default_respects_a_discard_already_written_in_the_xml(
+        self, monkeypatch, written
+    ):
+        tree = self._start(monkeypatch, boot_discard=written)
+        assert self._disk_discards(tree) == [written, "unmap", "unmap"]
+
+    @pytest.mark.parametrize(
+        "xml_options, global_defaults",
+        [({"disk_discard": "unmap"}, {}), ({}, {"disk_discard": "unmap"})],
+    )
+    def test_an_explicit_value_overrides_a_discard_written_in_the_xml(
+        self, monkeypatch, xml_options, global_defaults
+    ):
+        tree = self._start(
+            monkeypatch,
+            xml_options=xml_options,
+            global_defaults=global_defaults,
+            boot_discard="ignore",
+        )
+        assert self._disk_discards(tree) == ["unmap"] * 3
+
+    def test_protected_disk_cache_section_is_not_touched(self, monkeypatch):
+        tree = self._start(monkeypatch, protected=self.PROTECTED + ["disk_cache"])
+        assert self._disk_discards(tree) == [None, None, None]
+
+    def test_raw_mode_is_not_touched(self, monkeypatch):
+        monkeypatch.setattr(dxml, "recreate_xml_interfaces", lambda *a, **k: None)
+        tree = self._start(monkeypatch, protected=["raw"])
+        assert self._disk_discards(tree) == [None, None, None]
+
+
+class TestCpuModePrecedence:
+    """Desktop cpu_mode > virtualization_nested > install cpu_mode > hypervisor."""
+
+    def _start(
+        self,
+        monkeypatch,
+        nested=False,
+        xml_options=None,
+        global_defaults=None,
+        host=False,
+        protected_cpu=False,
+        not_change_cpu_section=False,
+    ):
+        base = TestDiskDiscardDefault()
+        protected = [p for p in base.PROTECTED if p != "cpu"] + ["disk_cache"]
+        if protected_cpu:
+            protected.append("cpu")
+        hardware = {"virtualization_nested": nested}
+        if xml_options is not None:
+            hardware["xml_options"] = xml_options
+        if not_change_cpu_section:
+            hardware["not_change_cpu_section"] = True
+        xml = base._base_xml().replace(
+            "<devices>", "<cpu mode='custom'><model>qemu64</model></cpu><devices>", 1
+        )
+        dict_domain = {
+            "id": "d",
+            "xml": xml,
+            "user": "u",
+            "group": "g",
+            "category": "c",
+            "create_dict": {"hardware": hardware, "xml_protected_sections": protected},
+        }
+        monkeypatch.setattr(dxml, "remove_fieds_when_stopped", lambda _id: None)
+        monkeypatch.setattr(dxml, "get_domain", lambda _id: dict_domain)
+        monkeypatch.setattr(dxml, "lazy_compress_in_place", lambda *a, **k: None)
+        monkeypatch.setattr(
+            dxml,
+            "resolve_hardware_from_create_dict",
+            lambda _d: {"memory": 1, "memory_unit": "GiB", "vcpus": 1},
+        )
+        monkeypatch.setattr(
+            dxml, "get_config_branch", lambda _b: dict(global_defaults or {})
+        )
+        result = dxml.recreate_xml_to_start("d", cpu_host_model=host)
+        assert result, "the start was refused"
+        cpus = _parse(result[0]).xpath("/domain/cpu")
+        assert len(cpus) == 1
+        return cpus[0]
+
+    @pytest.mark.parametrize(
+        "kwargs, expected",
+        [
+            (dict(nested=True), "host-passthrough"),
+            (
+                dict(nested=True, global_defaults={"cpu_mode": "host-model"}),
+                "host-passthrough",
+            ),
+            (
+                dict(nested=True, xml_options={"cpu_mode": "host-model"}),
+                "host-model",
+            ),
+            (dict(nested=True, host="host-model"), "host-passthrough"),
+            (
+                dict(global_defaults={"cpu_mode": "host-passthrough"}),
+                "host-passthrough",
+            ),
+            (dict(), "host-model"),
+            (dict(host="host-passthrough"), "host-passthrough"),
+            (
+                dict(
+                    global_defaults={"cpu_mode": "host-model"}, host="host-passthrough"
+                ),
+                "host-model",
+            ),
+            (
+                dict(
+                    xml_options={"cpu_mode": "host-passthrough"},
+                    global_defaults={"cpu_mode": "host-model"},
+                ),
+                "host-passthrough",
+            ),
+            (
+                dict(
+                    nested=True,
+                    xml_options={"cpu_mode": "default"},
+                    global_defaults={"cpu_mode": "host-model"},
+                ),
+                "host-passthrough",
+            ),
+            (
+                dict(
+                    nested=True,
+                    xml_options={"cpu_mode": "host-model"},
+                    global_defaults={"cpu_mode": "host-passthrough"},
+                    host="host-passthrough",
+                ),
+                "host-model",
+            ),
+        ],
+    )
+    def test_cpu_mode_order(self, monkeypatch, kwargs, expected):
+        assert self._start(monkeypatch, **kwargs).get("mode") == expected
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            dict(protected_cpu=True),
+            dict(not_change_cpu_section=True),
+        ],
+    )
+    def test_cpu_section_left_alone(self, monkeypatch, kwargs):
+        cpu = self._start(
+            monkeypatch,
+            nested=True,
+            global_defaults={"cpu_mode": "host-model", "cpu_migratable": "on"},
+            **kwargs,
+        )
+        assert cpu.get("mode") == "custom"
+        assert cpu.get("migratable") is None
+
+    @pytest.mark.parametrize(
+        "kwargs, expected",
+        [
+            (dict(nested=True, global_defaults={"cpu_migratable": "on"}), "on"),
+            (
+                dict(
+                    global_defaults={"cpu_mode": "host-passthrough"},
+                    xml_options={"cpu_migratable": "off"},
+                ),
+                "off",
+            ),
+            (dict(global_defaults={"cpu_migratable": "on"}), None),
+            (
+                dict(
+                    nested=True,
+                    xml_options={"cpu_mode": "host-model", "cpu_migratable": "on"},
+                ),
+                None,
+            ),
+            (
+                dict(
+                    global_defaults={"cpu_mode": "host-model", "cpu_migratable": "off"}
+                ),
+                None,
+            ),
+            (
+                dict(
+                    nested=True,
+                    global_defaults={"cpu_mode": "host-model", "cpu_migratable": "on"},
+                ),
+                "on",
+            ),
+        ],
+    )
+    def test_migratable_only_on_host_passthrough(self, monkeypatch, kwargs, expected):
+        assert self._start(monkeypatch, **kwargs).get("migratable") == expected

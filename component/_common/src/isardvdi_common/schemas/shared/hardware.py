@@ -19,7 +19,7 @@
 
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from pydantic.experimental.missing_sentinel import MISSING
 
 from ..bookings import Reservables
@@ -59,6 +59,30 @@ class Interface(BaseModel):
     mac: str
 
 
+class XmlOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    disk_cache: Literal[
+        "default", "none", "writethrough", "writeback", "unsafe", "directsync"
+    ] = "default"
+    disk_io: Literal["default", "native", "threads", "io_uring"] = "default"
+    disk_discard: Literal["default", "unmap", "ignore"] = "default"
+    memballoon_model: Literal["default", "virtio", "none"] = "default"
+    cpu_mode: Literal["default", "host-model", "host-passthrough"] = "default"
+    cpu_migratable: Literal["default", "on", "off"] = "default"
+
+    @model_validator(mode="after")
+    def _cache_io_compat(self):
+        if (
+            self.disk_cache in {"writethrough", "writeback", "unsafe"}
+            and self.disk_io == "native"
+        ):
+            raise ValueError(
+                "disk_io='native' requires O_DIRECT; invalid with a buffered "
+                "disk_cache (writethrough/writeback/unsafe); use io_uring or threads"
+            )
+        return self
+
+
 class Hardware(BaseModel):
     virtualization_nested: bool = False
     boot_order: Optional[list[Literal["iso", "floppy", "disk", "pxe"]]] = ["disk"]
@@ -72,6 +96,7 @@ class Hardware(BaseModel):
     isos: Optional[list[Iso]] = []
     floppies: list[Iso] = []
     disks: Optional[list[Disk]] = None
+    xml_options: XmlOptions = XmlOptions()
 
 
 class GuestProperties(BaseModel):
@@ -126,6 +151,7 @@ class HardwareTemplate(BaseModel):
     """Hardware schema for template creation stage"""
 
     disks: list[DiskTemplate]
+    xml_options: XmlOptions = XmlOptions()
     virtualization_nested: bool = False
     boot_order: Optional[list[Literal["iso", "floppy", "disk", "pxe"]]] = ["disk"]
     qos_disk_id: Optional[str | bool] = False
@@ -143,6 +169,7 @@ class HardwareStorage(BaseModel):
     """Hardware schema after storage has been created"""
 
     disks: list[DiskStorage]
+    xml_options: XmlOptions = XmlOptions()
     virtualization_nested: bool = False
     boot_order: Optional[list[Literal["iso", "floppy", "disk", "pxe"]]] = []
     qos_disk_id: Optional[str | bool] = False

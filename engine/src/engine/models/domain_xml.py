@@ -45,6 +45,7 @@ from engine.services.db import (
     update_domain_viewer_passwd,
     update_table_field,
 )
+from engine.services.db.config import get_config_branch
 from engine.services.db.downloads import get_media
 from engine.services.db.storage_pool import (
     get_category_storage_pool,
@@ -200,6 +201,29 @@ XML_SNIPPET_QEMU_GUEST_AGENT = """
       <target type='virtio' name='org.qemu.guest_agent.0'/>
     </channel>
 """
+
+# Buffered caches (no O_DIRECT) are incompatible with disk_io="native".
+XML_OPTIONS_BUFFERED_CACHE = {"writethrough", "writeback", "unsafe"}
+
+
+def get_xml_options(dict_domain):
+    """Per-domain xml_options from create_dict.hardware, or {} when absent."""
+    return ((dict_domain.get("create_dict") or {}).get("hardware") or {}).get(
+        "xml_options"
+    ) or {}
+
+
+DISK_DISCARD_DEFAULT = "unmap"
+
+
+def _opt(xo, key, global_default=None):
+    """Resolve one option: per-domain value, else global_default, else None."""
+    value = (xo or {}).get(key)
+    if value not in (None, "", "default"):
+        return value
+    if global_default not in (None, "", "default"):
+        return global_default
+    return None
 
 
 CPU_MODEL_NAMES = [
@@ -1607,8 +1631,8 @@ class DomainXML(object):
         # self.name = new_name
         # self.vm_dict['name'] = new_name
 
-    def set_disk_driver_cache(self):
-        cache = os.environ.get("ENGINE_GUESTS_DISK_DRIVER_CACHE")
+    def set_disk_driver_cache(self, override=None):
+        cache = override or os.environ.get("ENGINE_GUESTS_DISK_DRIVER_CACHE")
         if cache is None:
             return
         for index, disk in enumerate(
@@ -1617,6 +1641,38 @@ class DomainXML(object):
             self.tree.xpath('/domain/devices/disk[@device="disk"]')[index].xpath(
                 "driver"
             )[0].set("cache", cache)
+
+    def set_disk_driver_perf(self, io=None, discard=None, discard_fallback=None):
+        """Set @io/@discard; downgrade native->io_uring when @cache is buffered."""
+        for driver in self.tree.xpath('/domain/devices/disk[@device="disk"]/driver'):
+            if io:
+                eff_io = io
+                if (
+                    eff_io == "native"
+                    and driver.get("cache") in XML_OPTIONS_BUFFERED_CACHE
+                ):
+                    eff_io = "io_uring"
+                driver.set("io", eff_io)
+            if discard:
+                driver.set("discard", discard)
+            elif discard_fallback and driver.get("discard") is None:
+                driver.set("discard", discard_fallback)
+
+    def set_memballoon_model(self, model):
+        """Set @model on <memballoon>, creating it under <devices> if absent."""
+        memballoons = self.tree.xpath("/domain/devices/memballoon")
+        if memballoons:
+            memballoons[0].set("model", model)
+        else:
+            devices = self.tree.xpath("/domain/devices")
+            if devices:
+                etree.SubElement(devices[0], "memballoon", model=model)
+
+    def set_cpu_migratable(self, value):
+        """Set @migratable ("on"/"off") on <cpu> if its mode is passthrough/maximum."""
+        cpus = self.tree.xpath("/domain/cpu")
+        if cpus and cpus[0].get("mode") in ("host-passthrough", "maximum"):
+            cpus[0].set("migratable", value)
 
     def set_vdisk(self, new_path_vdisk, index=0, type_disk="qcow2", force_bus=False):
         if self.tree.xpath('/domain/devices/disk[@device="disk"]'):
@@ -2130,10 +2186,19 @@ def recreate_xml_to_start(id_domain, ssl=True, cpu_host_model=False):
     parent_id = dict_domain["create_dict"].get("origin", "")
     x.add_metadata_isard(user_id, group_id, category_id, parent_id)
 
-    # disk cache
+    xo = get_xml_options(dict_domain)
+    g = get_config_branch("guest_perf_defaults") or {}
     if "disk_cache" not in protected:
         try:
-            x.set_disk_driver_cache()
+            # perf runs after cache so the native->io_uring guard sees @cache.
+            x.set_disk_driver_cache(
+                override=_opt(xo, "disk_cache", g.get("disk_cache"))
+            )
+            x.set_disk_driver_perf(
+                io=_opt(xo, "disk_io", g.get("disk_io")),
+                discard=_opt(xo, "disk_discard", g.get("disk_discard")),
+                discard_fallback=DISK_DISCARD_DEFAULT,
+            )
         except Exception as e:
             log.error(
                 "Exception when setting domain {} disk cache: {}".format(id_domain, e)
@@ -2176,14 +2241,27 @@ def recreate_xml_to_start(id_domain, ssl=True, cpu_host_model=False):
             .get("hardware", {})
             .get("not_change_cpu_section")
         ):
-            if (
+            cpu_mode_opt = _opt(xo, "cpu_mode")
+            if cpu_mode_opt:
+                x.set_cpu_host_model(cpu_mode_opt)
+            elif (
                 dict_domain.get("create_dict", {})
                 .get("hardware", {})
                 .get("virtualization_nested")
             ):
                 x.set_cpu_host_model("host-passthrough")
             else:
-                x.set_cpu_host_model(cpu_host_model)
+                x.set_cpu_host_model(
+                    _opt(None, "cpu_mode", g.get("cpu_mode")) or cpu_host_model
+                )
+            cpu_migratable_opt = _opt(xo, "cpu_migratable", g.get("cpu_migratable"))
+            if cpu_migratable_opt:
+                x.set_cpu_migratable(cpu_migratable_opt)
+
+    if "memballoon" not in protected:
+        memballoon_opt = _opt(xo, "memballoon_model", g.get("memballoon_model"))
+        if memballoon_opt:
+            x.set_memballoon_model(memballoon_opt)
 
     # Hyper-V enlightenments: qemu refuses a partial chain. Not gated on a
     # protected section -- there is none for <features>, and a domain missing a
