@@ -3,22 +3,22 @@
 //
 prometheus.exporter.unix "exporter_node_exporter" {
 	rootfs_path = "/rootfs"
-	// Every collector must have a consumer in docker/grafana/dashboards or
-	// docker/vmalert/rules, and be cheap enough for every host of every
-	// installation. Left out on purpose, panels dropped with them: arp,
-	// interrupts, powersupplyclass, processes, sockstat, softnet, systemd. The
-	// per-namespace ones live in the exporter below, not here.
+	// Each collector needs a consumer (dashboards, vmalert rules or central.alloy) and must be cheap on every host.
 	set_collectors = [
 		"cpu",
 		"diskstats",
+		"dmi",
+		"edac",
 		"entropy",
 		"filefd",
 		"filesystem",
 		"hwmon",
 		"loadavg",
+		"mdadm",
 		"meminfo",
 		"mountstats",
 		"netclass",
+		"os",
 		"pressure",
 		"schedstat",
 		"stat",
@@ -26,6 +26,7 @@ prometheus.exporter.unix "exporter_node_exporter" {
 		"thermal_zone",
 		"time",
 		"timex",
+		"uname",
 		"vmstat",
 	]
 
@@ -294,6 +295,12 @@ prometheus.relabel "process_metrics_containers" {
 }
 
 prometheus.remote_write "monitor" {
+	// Which host and flavour wrote each series.
+	external_labels = {
+		isard_host = constants.hostname,
+		flavour    = sys.env("FLAVOUR"),
+	}
+
 	endpoint {
 		name = "monitor"
 		url  = sys.env("VICTORIAMETRICS_ADDRESS") + "/api/v1/write"

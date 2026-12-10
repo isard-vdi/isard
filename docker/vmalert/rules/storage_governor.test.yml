@@ -286,6 +286,35 @@ tests:
               summary: "Storage worker pinned by PSI pressure"
               description: "Worker workerM has been deferring under CPU/IO/memory pressure above psi_limit for 15m (held by host stall, not the cap). The worker defers on any of the three axes, so all three are admitted here. Investigate storage-host load; scale the node or raise psi_limit only if the pressure is acceptable."
 
+  # Two psi_limit series after a label change: max() keeps the alert.
+  - name: psi_pinned_survives_two_psi_limit_series
+    interval: 1m
+    input_series:
+      - series: 'isardvdi_storage_governor_worker_deferring{worker="workerD"}'
+        values: "1x20"
+      - series: 'isardvdi_storage_governor_worker_psi_cpu{worker="workerD"}'
+        values: "80x20"
+      - series: 'isardvdi_storage_governor_worker_deferring{worker="workerE"}'
+        values: "1x20"
+      - series: 'isardvdi_storage_governor_worker_psi_cpu{worker="workerE"}'
+        values: "50x20"
+      - series: 'isardvdi_storage_governor_psi_limit{instance="old"}'
+        values: "40x20"
+      - series: 'isardvdi_storage_governor_psi_limit{instance="new"}'
+        values: "60x20"
+    alert_rule_test:
+      - eval_time: 16m
+        groupname: storage_governor_alerts
+        alertname: PSIPinned
+        exp_alerts:
+          - exp_labels:
+              area: storage
+              severity: warning
+              worker: workerD
+            exp_annotations:
+              summary: "Storage worker pinned by PSI pressure"
+              description: "Worker workerD has been deferring under CPU/IO/memory pressure above psi_limit for 15m (held by host stall, not the cap). The worker defers on any of the three axes, so all three are admitted here. Investigate storage-host load; scale the node or raise psi_limit only if the pressure is acceptable."
+
   # ---------------------------------------------------------------------------
   # A worker under the limit on every axis is not pinned, memory included.
   # ---------------------------------------------------------------------------

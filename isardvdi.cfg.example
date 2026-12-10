@@ -1,4 +1,4 @@
-# Isard main config v3.0.24
+# Isard main config v3.0.25
 
 # ------ Docker Compose ------------------------------------------------------
 
@@ -1018,6 +1018,20 @@ WG_GUESTS_RESERVED_HOSTS=20
 # regular expression. Keep the quotes: this file is read by a shell.
 #   HOST_JOURNAL_EXTRA_DROP="Reloading|nothing to do"
 #HOST_JOURNAL_EXTRA_DROP=""
+
+# ------ Central monitor ---------------
+#
+# Sends the minimum data contract (docker/grafana-alloy/central.alloy) to the
+# IsardVDI central monitor. Off while CENTRAL_METRICS_URL is empty. Only the host
+# that runs the installation's VictoriaMetrics sends, and only a closed list of
+# health, version and hardware series, with no data about people or desktops.
+# Over the Internet only https://; http:// only to a tailnet address or localhost.
+# The token goes in the file "token" of CENTRAL_METRICS_TOKEN_DIR (mode 0600),
+# never here.
+#CENTRAL_METRICS_URL=
+#CENTRAL_METRICS_TOKEN_DIR=/opt/isard-local/stats/alloy-central
+# Informative installation name; empty takes DOMAIN.
+#CENTRAL_INSTALL_ID=
 
 # ------ Pyroscope -----------------------------------------------------
 #
