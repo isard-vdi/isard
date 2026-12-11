@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
+import html
 import logging
 import re
 import secrets
@@ -41,6 +43,60 @@ _SENSITIVE_KEY_RE = re.compile(
     r"private_key|private_code|access_key|secret_key|bearer|token|"
     r"auth_token|access_token)$",
     re.IGNORECASE,
+)
+_UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I
+)
+_PATH_FIXED_COMPONENTS = frozenset(
+    {
+        "",
+        ".",
+        "..",
+        "isard",
+        "storage_pools",
+        "default",
+        "groups",
+        "templates",
+        "desktops",
+        "bases",
+        "media",
+        "volatile",
+        "backups",
+        "local",
+        "ldap",
+        "saml",
+        "google",
+    }
+)
+_DISK_EXTENSIONS = frozenset(
+    {"qcow2", "qcow", "raw", "img", "iso", "vmdk", "vdi", "vhd", "vhdx", "fd"}
+)
+_EXT = "(?:" + "|".join(sorted(_DISK_EXTENSIONS)) + ")"
+_DISK_ROOTS = "groups|templates|desktops|bases|media|volatile|backups|storage_pools"
+_REL_DISK_PATH_RE = re.compile(
+    rf"^(?:(?:{_DISK_ROOTS})/.+|(?:[^/\n]+/)+[^/\n]+\.{_EXT})$", re.I
+)
+_DISK_REF_KEYS = frozenset(
+    {
+        "id",
+        "storage_id",
+        "directory_path",
+        "file",
+        "filename",
+        "backing-filename",
+        "full-backing-filename",
+        "parent",
+    }
+)
+_PATH_KEYS = _DISK_REF_KEYS | {"path", "mountpoint"}
+_ROOT = "/isard/"
+_PATH_STOP_RE = re.compile(r"[\n\"<>]")
+_PATH_WORD_RE = re.compile(r"[^\s'\",;:|()\[\]{}<>]*")
+_PATH_CLOSE_RE = re.compile(rf"/|\.{_EXT}\b|:(?=\s|$)", re.I)
+_QUOTE_END_RE = re.compile(r"'(?!\w)")
+_PATH_PREFIX_RE = re.compile(r"([\"'])[^\s\"'<>=]*$")
+_PUBLIC_REPO_RE = re.compile(
+    r"(?:^|[\s\"'(=])(?:https?://)?(?:registry\.)?gitlab\.com$", re.I
 )
 _EXCLUDED_TOKEN_KEYS = {
     "email_verification_token",  # already handled in users scrubber
@@ -98,6 +154,13 @@ class Scrubber:
         self._mac_aliases: dict[str, str] = {}
         # Per-run key so the mapping cannot be reversed from the output alone.
         self._mac_key = secrets.token_bytes(16)
+        self._path_key = secrets.token_bytes(16)
+        self._path_known: set[str] = set(_PATH_FIXED_COMPONENTS)
+        self._path_logins: dict[str, str] = {}
+        self._path_cache: dict[str, str] = {}
+        self._disk_ids: set[str] = set()
+        self._odd_count = -1
+        self._odd_re: re.Pattern | None = None
 
     # ---- helpers ----
     def _bump(self, table: str, n: int = 1) -> None:
@@ -144,6 +207,118 @@ class Scrubber:
         for ifc in hardware.get("interfaces") or []:
             if isinstance(ifc, dict) and isinstance(ifc.get("mac"), str):
                 ifc["mac"] = self._mac_alias(ifc["mac"])
+
+    def _path_alias(self, value: str) -> str:
+        digest = hmac.new(self._path_key, value.encode(), hashlib.sha256)
+        return f"x-{digest.hexdigest()[:12]}"
+
+    def _path_component(self, comp: str) -> str:
+        comp = html.unescape(comp)
+        if comp in self._path_known or _UUID_RE.match(comp):
+            return comp
+        if comp in self._path_logins:
+            return self._path_logins[comp]
+        stem, dot, ext = comp.rpartition(".")
+        if dot and stem and ext.lower() in _DISK_EXTENSIONS:
+            if stem in self._path_known or _UUID_RE.match(stem):
+                return comp
+            new_stem = self._path_logins.get(stem) or self._path_alias(stem)
+            return f"{new_stem}.{ext}"
+        return self._path_alias(comp)
+
+    def anon_disk_path(self, path: str) -> str:
+        """Rewrite every path component that is not structure, a uuid or a known id."""
+        new = self._path_cache.get(path)
+        if new is None:
+            new = "/".join(self._path_component(c) for c in path.split("/"))
+            self._path_cache[path] = new
+        return new
+
+    def _path_end(self, value: str, start: int, stop: int) -> int:
+        """End of the disk path at `start`; a name may hold blanks, quotes or commas."""
+        hard = _PATH_STOP_RE.search(value, start, stop)
+        stop = hard.start() if hard else stop
+        if hard and value[stop - 1] == "\\":
+            stop -= 1
+        before = _PATH_PREFIX_RE.search(value[max(0, start - 200) : start])
+        opening = before.group(1) if before else ""
+        if opening == '"':
+            return stop
+        if opening == "'":
+            quote = _QUOTE_END_RE.search(value, start, stop)
+            return quote.start() if quote else stop
+        pos = start + len(_ROOT)
+        while True:
+            end = _PATH_WORD_RE.match(value, pos, stop).end()
+            if value[pos:end].rpartition(".")[2].lower() in _DISK_EXTENSIONS:
+                return end
+            close = _PATH_CLOSE_RE.search(value, end, stop)
+            in_name = close is not None and not value[close.start() - 1].isspace()
+            if in_name and close.group() == "/":
+                pos = close.end()
+            elif in_name and close.group() != ":":
+                return close.end()
+            elif _UUID_RE.match(value[pos:end].rpartition("/")[2]):
+                return end
+            else:
+                tail = value[end : close.start() if close else stop]
+                return end + len(tail.rstrip())
+
+    def _anon_disk_paths_in(self, value: str) -> str:
+        odd = self._odd_login_re()
+        if odd is not None:
+            value = odd.sub(
+                lambda m: "/" + self._path_logins[html.unescape(m.group(1))], value
+            )
+        out, done = [], 0
+        start = value.find(_ROOT)
+        while start >= 0:
+            following = value.find(_ROOT, start + len(_ROOT) - 1)
+            end = self._path_end(
+                value, start, following if following >= 0 else len(value)
+            )
+            path = value[start:end]
+            parts = path.split("/")
+            public = (
+                parts[2] not in _PATH_FIXED_COMPONENTS
+                and _PUBLIC_REPO_RE.search(value[max(0, start - 40) : start])
+                and not any(c in self._path_logins for c in parts)
+            )
+            if not public:
+                out += [value[done:start], self.anon_disk_path(path)]
+                done = end
+            start = following
+        out.append(value[done:])
+        return "".join(out)
+
+    def _odd_login_re(self) -> re.Pattern | None:
+        """Matcher for registered logins a path cannot be split around."""
+        if self._odd_count != len(self._path_logins):
+            self._odd_count = len(self._path_logins)
+            self._path_known.update(self._path_logins.values())
+            odd = {v for v in self._path_logins if not _PATH_WORD_RE.fullmatch(v)}
+            odd |= {html.escape(v).replace("&#x27;", "&apos;") for v in odd}
+            alts = "|".join(re.escape(v) for v in sorted(odd, key=len, reverse=True))
+            self._odd_re = re.compile(rf"/({alts})(?!\w)") if odd else None
+        return self._odd_re
+
+    def _is_rootless_disk_path(self, key: Any, value: str) -> bool:
+        if "://" in value:
+            return False
+        if (
+            key in _DISK_REF_KEYS
+            or value in self._disk_ids
+            or _REL_DISK_PATH_RE.match(value)
+        ):
+            return True
+        parts = value.split("/")
+        return len(parts) > 2 and any(c in self._path_logins for c in parts)
+
+    def _anon_path_leaf(self, key: Any, value: str) -> str:
+        if key in _PATH_KEYS and not _PATH_STOP_RE.search(value) and "{" not in value:
+            at = value.index(_ROOT)
+            return value[:at] + self.anon_disk_path(value[at:])
+        return self._anon_disk_paths_in(value)
 
     # ---- defensive sweep ----
     def defensive_sweep(self, table: str, obj: Any, _path: tuple[str, ...] = ()) -> Any:
@@ -212,6 +387,8 @@ class Scrubber:
                 # (12) and the rewrite replaces whole string leaves only, so
                 # short catalog ids (e.g. roles.id "advanced") cannot collide.
                 old_email = r.get("email")
+                if isinstance(old_email, str) and old_email:
+                    self._path_logins[old_email] = f"user-{short}@example.test"
                 r["email"] = self.remap.remap(
                     "user.email",
                     old_email if isinstance(old_email, str) else "",
@@ -224,12 +401,17 @@ class Scrubber:
                     self.faker.name(),
                 )
                 r["photo"] = ""
-                if isinstance(r.get("username"), str):
-                    r["username"] = self.remap.remap(
-                        "user.username", r["username"], f"user-{short}"
-                    )
-                if isinstance(r.get("uid"), str):
-                    r["uid"] = self.remap.remap("user.uid", r["uid"], f"user-{short}")
+                for key in ("username", "uid"):
+                    if isinstance(r.get(key), str):
+                        if r[key]:
+                            self._path_logins[r[key]] = f"user-{short}"
+                        r[key] = self.remap.remap(
+                            f"user.{key}", r[key], f"user-{short}"
+                        )
+            else:
+                for key in ("username", "uid"):
+                    if isinstance(r.get(key), str):
+                        self._path_known.add(r[key])
             r["password_history"] = []
             r["password_reset_token"] = ""
             r["email_verification_token"] = ""
@@ -369,13 +551,10 @@ class Scrubber:
         return rows
 
     def storage(self, rows: list[dict]) -> list[dict]:
-        # Storage paths / ids / qemu-img-info are NOT PII and stay intact. The
-        # one PII carrier is the embedded `last_domain_attached` — a full domain
-        # snapshot with the owner username/email, name, viewer secrets, guest
-        # creds and xml — so scrub it exactly like a live domain. This also
-        # covers orphaned storage of DELETED users (whose identity was never
-        # registered for the cross-table rewrite).
+        # Paths are rewritten in the cross-table pass, once every login is known.
         for i, r in enumerate(rows):
+            if isinstance(r.get("id"), str):
+                self._disk_ids.add(r["id"])
             lda = r.get("last_domain_attached")
             if isinstance(lda, dict):
                 self._scrub_domain(lda, i)
@@ -607,6 +786,7 @@ class Scrubber:
     def categories(self, rows: list[dict]) -> list[dict]:
         for r in rows:
             cid = r.get("id", "") or self.faker.pystr(8, 8)
+            self._path_known.add(cid)
             # Allowed SSO/registration email domains identify the customer org.
             # Applies to the default category too (before the early-continue).
             self._blank_email_domain_restrictions(r)
@@ -647,6 +827,7 @@ class Scrubber:
     def groups(self, rows: list[dict]) -> list[dict]:
         for r in rows:
             gid = r.get("id", "") or self.faker.pystr(8, 8)
+            self._path_known.add(gid)
             if isinstance(r.get("name"), str):
                 r["name"] = f"group-{gid[:12]}"
             if isinstance(r.get("description"), str):
@@ -877,38 +1058,37 @@ class Scrubber:
 
     # ---- final cross-table consistency pass ----
     def cross_table_rewrite(self, rows: list[dict]) -> int:
-        """Walk one table's rows; replace any string leaf whose value is
-        registered in `self.remap` with its mapped value. Returns the
-        number of replacements made.
+        """Replace registered values and anonymize disk paths in every string leaf.
+
+        Returns the number of leaves changed.
         """
-        if not self.remap.maps:
-            return 0
         lookup = self.remap.lookup
         replaced = 0
 
+        def rewrite(k: Any, v: str) -> str | None:
+            new = lookup(v)
+            if new is None and "/" in v:
+                if "/isard/" in v:
+                    new = self._anon_path_leaf(k, v)
+                elif self._is_rootless_disk_path(k, v):
+                    new = self.anon_disk_path(v)
+            return new if new is not None and new != v else None
+
         def walk(o):
             nonlocal replaced
-            if isinstance(o, dict):
-                for k, v in o.items():
-                    if isinstance(v, str):
-                        new = lookup(v)
-                        if new is not None and new != v:
-                            o[k] = new
-                            replaced += 1
-                    else:
-                        walk(v)
-            elif isinstance(o, list):
-                for i, v in enumerate(o):
-                    if isinstance(v, str):
-                        new = lookup(v)
-                        if new is not None and new != v:
-                            o[i] = new
-                            replaced += 1
-                    else:
-                        walk(v)
+            items = o.items() if isinstance(o, dict) else enumerate(o)
+            for k, v in list(items):
+                if isinstance(v, str):
+                    new = rewrite(k, v)
+                    if new is not None:
+                        o[k] = new
+                        replaced += 1
+                elif isinstance(v, (dict, list)):
+                    walk(v)
 
         for r in rows:
-            walk(r)
+            if isinstance(r, (dict, list)):
+                walk(r)
         return replaced
 
     def config(self, rows: list[dict]) -> list[dict]:
@@ -1020,6 +1200,15 @@ class Scrubber:
         "notification_tmpls": "ntmpl",
     }
 
+    def storage_pool(self, rows: list[dict]) -> list[dict]:
+        # Usage sub-paths are relative and joined to disk paths verbatim.
+        for r in rows:
+            for paths in (r.get("paths") or {}).values():
+                for entry in paths if isinstance(paths, list) else []:
+                    if isinstance(entry, dict) and isinstance(entry.get("path"), str):
+                        self._path_known.update(entry["path"].split("/"))
+        return self._scrub_catalog("storage_pool", rows)
+
     def _scrub_catalog(self, table: str, rows: list[dict]) -> list[dict]:
         prefix = self._CATALOG_NAME_PREFIX[table]
         for r in rows:
@@ -1065,4 +1254,5 @@ def get_scrubbers(s: Scrubber) -> dict[str, Callable[[list[dict]], list[dict]]]:
     # Generic name/description scrubbers for the id-referenced catalog tables.
     for table in s._CATALOG_NAME_PREFIX:
         scrubbers[table] = partial(s._scrub_catalog, table)
+    scrubbers["storage_pool"] = s.storage_pool
     return scrubbers

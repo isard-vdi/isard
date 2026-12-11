@@ -219,9 +219,8 @@ def test_storage_last_domain_attached_scrubbed():
     assert lda["username"] == "user-abcdef12"  # derived from the user FK
     assert lda["name"].startswith("desktop-")
     assert lda["description"] == ""
-    # paths / qemu-img-info are NOT PII -> untouched
-    assert out["storage"][0]["directory_path"] == "/isard/bases/x"
-    assert out["storage"][0]["qemu-img-info"]["backing-filename"] == "/isard/y.qcow2"
+    assert out["storage"][0]["directory_path"].startswith("/isard/bases/x-")
+    assert out["storage"][0]["qemu-img-info"]["backing-filename"].endswith(".qcow2")
 
 
 def test_usage_consumption_item_name_scrubbed():

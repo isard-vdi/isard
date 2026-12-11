@@ -207,11 +207,7 @@ def _scrub_dir_progress(
 
 
 def _cross_table_pass(db_dir: Path, scrubber: Scrubber) -> None:
-    """Final consistency pass: rewrite any string leaf in any table whose
-    value was registered in scrubber.remap during per-table scrubbing.
-    """
-    if not scrubber.remap.maps:
-        return
+    """Final consistency pass: registered values and disk paths, in every table."""
     total_keys = sum(len(m) for m in scrubber.remap.maps.values())
     log.info(
         "  cross-table rewrite pass (%d mappings across %d namespaces)",
