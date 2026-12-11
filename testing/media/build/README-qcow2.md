@@ -200,9 +200,9 @@ audio      +    120 KiB  (tinyalsa: tinyplay, no alsa-lib)
 wall       +     24 KiB  (util-linux's wall binary alone: the engine's notifier calls it)
 trim       - 234028 KiB  (delete llvm/gallium GL, extra DDX, docs/locales/fontcache)
                           final installed rootfs ~65 MiB
-erofs        30860 KiB  (lz4hc-compressed read-only root)
+erofs        30864 KiB  (lz4hc-compressed read-only root)
 data         32768 KiB  (ext4 /data, empty: a few KiB in the qcow2)
-qcow2        30077 KiB  (30,798,848 bytes; zstd-compressed, free space zero)
+qcow2        30079 KiB  (30,801,408 bytes; zstd-compressed, free space zero)
 ```
 
 The v3 additions cost about 2 MiB installed and **under 1 MiB** in the final
@@ -214,7 +214,7 @@ initramfs with a single ~3.1 MiB `vmlinuz`.
 ## Reproducibility — bit-for-bit
 
 **Two consecutive builds produce an identical sha256**
-(v3: `378a14e9db0b08c3b121c54ffcdcd782f96aa12ce890f8f52b1f176078f06925`, 30,798,848 bytes;
+(v3: `4436dec7c5d8c8ac65ea27492f8efe043fa099b2d37388baa5944229643d1cb8`, 30,801,408 bytes;
 v2 was `12af9c1abbbb8de55b3eed28522b93e047e83314788a9a1bda0f39459a2aa5bb`). How:
 
 - The Alpine release branch (`v3.24`) **and every top-level package version**
@@ -237,9 +237,12 @@ v2 was `12af9c1abbbb8de55b3eed28522b93e047e83314788a9a1bda0f39459a2aa5bb`). How:
 - The ext4 `/data` partition is made with a fixed UUID, a fixed directory hash
   seed and `E2FSPROGS_FAKE_TIME=$SOURCE_DATE_EPOCH`.
 
-Caveat (cross-time): Alpine has no `snapshot.debian.org`-style time-pinned
-mirror, so cross-time reproducibility is bounded by the `v3.24` branch receiving
-package updates; the exact versions built against are recorded in
+Caveat (cross-time): only the top-level packages are pinned; their dependencies
+are not, and Alpine has no `snapshot.debian.org`-style time-pinned mirror. When the
+`v3.24` branch updates a dependency, the same tree builds a different image with no
+error: the v3 published first (`378a14e9…`, 30,798,848 bytes, built on 2026-12-08)
+no longer reproduces, and the published v3 is the rebuild above. The exact versions
+built against are recorded in
 `isard-test.qcow2.packages.txt` (GPL source provenance: `git.alpinelinux.org/aports`
 + each APKBUILD's upstream, or `apk fetch --source <pkg>`).
 

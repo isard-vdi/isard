@@ -59,7 +59,7 @@ pytestmark = pytest.mark.real
 IMAGE_NAME = os.environ.get("E2E_TEST_IMAGE_NAME", "IsardVDI test desktop")
 EXPECTED_DISK_BYTES = {
     int(size)
-    for size in os.environ.get("E2E_TEST_IMAGE_BYTES", "30798848,29697024").split(",")
+    for size in os.environ.get("E2E_TEST_IMAGE_BYTES", "30801408,29697024").split(",")
 }
 STORAGE_CONTAINER = os.environ.get("E2E_STORAGE_CONTAINER", "isard-storage")
 RDPGW_HOST = os.environ.get("E2E_RDPGW_HOST", "isard-vpn")
