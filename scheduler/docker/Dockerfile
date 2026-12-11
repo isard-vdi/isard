@@ -19,6 +19,7 @@ RUN apk add --no-cache curl libffi openssl tzdata
 
 COPY --from=builder /.venv /.venv
 COPY scheduler/src /src
+COPY component/frontend/src/locales /locales
 ENV PATH="/.venv/bin:$PATH"
 WORKDIR /src
 

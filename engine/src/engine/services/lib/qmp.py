@@ -195,12 +195,12 @@ class Notifier:
             f'Notifying desktop {desktop_id} with message "{message_decoded}"'
         )
 
-        cmds = [
-            Notifier.cmd_linux(domain, desktop_id, message_decoded),
-            Notifier.cmd_windows(domain, desktop_id, message_decoded),
-        ]
-
         try:
+            encoding = QMP.get_encoding(domain, desktop_id)
+            cmds = [
+                Notifier.cmd_linux(message_decoded, encoding),
+                Notifier.cmd_windows(message_decoded, encoding),
+            ]
             QMP.exec_commands(domain, desktop_id, cmds)
             logs.workers.info(f"Domain {desktop_id} was successfully notified ")
 
@@ -211,10 +211,12 @@ class Notifier:
                 f'error "{error}"'
             )
 
-    def cmd_windows(domain: virDomain, desktop_id: str, message):
+    @staticmethod
+    def cmd_windows(message: str, encoding: str):
+        # characters the guest code page lacks become "?" instead of failing the send
         shellscript = NOTIFIER_CMD_WINDOWS.format(
             message="^" + "^".join(message),  # Escape the characters for Windows
-        ).encode(QMP.get_encoding(domain, desktop_id))
+        ).encode(encoding, errors="replace")
 
         return {
             "execute": "guest-exec",
@@ -226,11 +228,12 @@ class Notifier:
             },
         }
 
-    def cmd_linux(domain: virDomain, desktop_id: str, message):
+    @staticmethod
+    def cmd_linux(message: str, encoding: str):
         shellscript = NOTIFIER_CMD_LINUX.format(
             title=quote("IsardVDI Notification"),
             message=quote(message),
-        ).encode(QMP.get_encoding(domain, desktop_id))
+        ).encode(encoding, errors="replace")
 
         return {
             "execute": "guest-exec",

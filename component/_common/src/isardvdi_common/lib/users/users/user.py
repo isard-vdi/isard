@@ -1987,6 +1987,7 @@ class UsersProcessed(RethinkSharedConnection):
             r.table("users").get(user_id).update({"lang": lang}).run(
                 cls._rdb_connection
             )
+        Caches.invalidate_cache("users", user_id)
 
     @classmethod
     def get_user_language(cls, user_id):

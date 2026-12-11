@@ -7,6 +7,7 @@ services:
       PYTHONPATH: /opt/isardvdi
     volumes:
     - ${BUILD_ROOT_PATH}/scheduler/src:/src
+    - ${BUILD_ROOT_PATH}/component/frontend/src/locales:/locales:ro
     - ${BUILD_ROOT_PATH}/component/_common/src/isardvdi_common:/opt/isardvdi/isardvdi_common
     - ${BUILD_ROOT_PATH}/component/apiv4-client/src/isardvdi_apiv4_client:/opt/isardvdi/isardvdi_apiv4_client
     - ${BUILD_ROOT_PATH}/component/apiv4-client/src/isardvdi_apiv4_client_auth:/opt/isardvdi/isardvdi_apiv4_client_auth
