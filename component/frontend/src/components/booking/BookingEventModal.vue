@@ -11,13 +11,22 @@ import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { InputGroup } from '@/components/ui/input-group'
 import { provideFormSchema } from '@/composables/useFormSchema'
-import { bookingEventSchema, toLocalDate, type BookingEventDraft } from '@/lib/booking/schema'
+import {
+  bookingEventSchema,
+  toLocalDate,
+  type BookingConfirmStep,
+  type BookingEventDraft
+} from '@/lib/booking/schema'
 
 interface Props {
   open: boolean
   draft: BookingEventDraft
-  mode?: 'create' | 'details'
+  mode?: 'create' | 'edit' | 'details'
+  /** The booking can no longer change, so the details say it can only be deleted. */
+  locked?: boolean
   deletable?: boolean
+  /** A confirmation shown in place of the form. */
+  step?: BookingConfirmStep | null
   deleting?: boolean
   submitting?: boolean
   apiError?: string
@@ -29,7 +38,9 @@ const {
   open,
   draft,
   mode = 'create',
+  locked = false,
   deletable = true,
+  step = null,
   deleting = false,
   submitting = false,
   apiError = '',
@@ -41,6 +52,8 @@ const emit = defineEmits<{
   close: []
   submit: [draft: BookingEventDraft]
   delete: []
+  back: []
+  confirm: []
 }>()
 
 const { t } = useI18n()
@@ -124,6 +137,15 @@ function errorText(name: FieldName, errors: readonly unknown[]): string {
 const describedBy = (name: FieldName, meta: FieldMeta) =>
   [showsError(meta) && errorId(name), apiError && apiErrorId].filter(Boolean).join(' ') || undefined
 
+const titleKey = computed(
+  () => `components.bookings.item.modal.${mode === 'create' ? 'create' : 'details'}.modal-title`
+)
+const stepRefused = computed(() => !!step && !!apiError)
+const description = computed(() => {
+  if (step) return step.description
+  return mode === 'details' ? undefined : t(`components.bookings.item.modal.${mode}.description`)
+})
+
 const fields: { name: FieldName; type: 'text' | 'date' | 'time'; required: boolean }[] = [
   { name: 'startDate', type: 'date', required: true },
   { name: 'startTime', type: 'time', required: true },
@@ -136,12 +158,13 @@ const fields: { name: FieldName; type: 'text' | 'date' | 'time'; required: boole
   <Modal
     :open="open"
     size="lg"
-    :title="t(`components.bookings.item.modal.${readonly ? 'details' : 'create'}.modal-title`)"
-    :description="readonly ? undefined : t('components.bookings.item.modal.create.description')"
+    :title="step ? step.title : t(titleKey)"
+    :description="description"
     @close="emit('close')"
   >
     <slot name="details" />
     <form
+      v-show="!step"
       :id="formId"
       ref="formElement"
       data-slot="booking-event-form"
@@ -203,14 +226,16 @@ const fields: { name: FieldName; type: 'text' | 'date' | 'time'; required: boole
         </Field>
       </form.Field>
       <Alert
-        v-if="notice"
-        variant="destructive"
+        v-if="locked"
+        variant="warning"
         role="status"
-        data-slot="booking-start-adjusted"
+        data-slot="booking-locked"
         class="sm:col-span-2"
       >
-        <CircleAlert class="size-5 text-error-600" aria-hidden="true" />
-        <AlertDescription class="text-error-700">{{ notice }}</AlertDescription>
+        <TriangleAlert class="size-5 text-warning-600" aria-hidden="true" />
+        <AlertDescription class="text-warning-900">
+          {{ t('components.bookings.item.modal.details.locked') }}
+        </AlertDescription>
       </Alert>
       <Alert
         v-if="touchesOverridable"
@@ -224,19 +249,76 @@ const fields: { name: FieldName; type: 'text' | 'date' | 'time'; required: boole
           {{ t('components.bookings.item.modal.create.overridable-warning') }}
         </AlertDescription>
       </Alert>
-      <Alert
-        v-if="apiError"
-        :id="apiErrorId"
-        variant="destructive"
-        data-slot="booking-api-error"
-        class="sm:col-span-2"
-      >
-        <CircleAlert class="size-5 text-error-600" aria-hidden="true" />
-        <AlertDescription class="text-error-700">{{ apiError }}</AlertDescription>
-      </Alert>
     </form>
+    <Alert
+      v-if="notice"
+      variant="destructive"
+      role="status"
+      data-slot="booking-start-adjusted"
+      class="mb-4"
+    >
+      <CircleAlert class="size-5 text-error-600" aria-hidden="true" />
+      <AlertDescription class="text-error-700">{{ notice }}</AlertDescription>
+    </Alert>
+    <Alert
+      v-if="step?.alert && !stepRefused"
+      variant="warning"
+      data-slot="booking-confirm-alert"
+      class="my-4"
+    >
+      <TriangleAlert class="size-5 text-warning-600" aria-hidden="true" />
+      <AlertDescription class="text-warning-900">{{ step.alert.text }}</AlertDescription>
+    </Alert>
+    <Alert
+      v-if="apiError"
+      :id="apiErrorId"
+      variant="destructive"
+      data-slot="booking-api-error"
+      class="mb-4"
+    >
+      <CircleAlert class="size-5 text-error-600" aria-hidden="true" />
+      <AlertDescription class="text-error-700">{{ apiError }}</AlertDescription>
+    </Alert>
     <template #footer>
-      <div class="flex w-full justify-end gap-2">
+      <div v-if="step" class="flex w-full justify-end gap-2">
+        <Button hierarchy="secondary-gray" :disabled="submitting" @click="emit('back')">
+          {{ t('components.bookings.item.modal.back') }}
+        </Button>
+        <Button
+          hierarchy="primary"
+          :disabled="submitting || stepRefused"
+          :aria-busy="submitting"
+          @click="emit('confirm')"
+        >
+          {{ step.action }}
+        </Button>
+      </div>
+      <div v-else-if="mode === 'edit'" class="flex w-full items-center justify-between gap-2">
+        <Button
+          v-if="deletable"
+          hierarchy="destructive"
+          :disabled="deleting"
+          :aria-busy="deleting"
+          @click="emit('delete')"
+        >
+          {{ t('components.bookings.item.modal.delete.button') }}
+        </Button>
+        <div class="ml-auto flex gap-2">
+          <Button hierarchy="secondary-gray" @click="emit('close')">
+            {{ t('components.bookings.item.modal.cancel') }}
+          </Button>
+          <Button
+            hierarchy="primary"
+            type="submit"
+            :form="formId"
+            :disabled="submitting"
+            :aria-busy="submitting"
+          >
+            {{ t('components.bookings.item.modal.edit.button') }}
+          </Button>
+        </div>
+      </div>
+      <div v-else class="flex w-full justify-end gap-2">
         <Button hierarchy="secondary-gray" @click="emit('close')">
           {{ t('components.bookings.item.modal.cancel') }}
         </Button>

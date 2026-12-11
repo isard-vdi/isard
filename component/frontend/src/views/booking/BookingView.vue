@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
+import { useNow } from '@vueuse/core'
 import { useQuery } from '@tanstack/vue-query'
 
 import BookingEventModal from '@/components/booking/BookingEventModal.vue'
@@ -13,6 +14,7 @@ import {
   toDate,
   type SchedulerCreatePayload,
   type SchedulerEvent,
+  type SchedulerEventChange,
   type SchedulerView
 } from '@/components/scheduler'
 import { Button } from '@/components/ui/button'
@@ -34,7 +36,13 @@ import type { BookingItemType, BookingReturnType } from '@/lib/booking/constants
 import { formatAsDate, formatAsTime } from '@/lib/booking/date-utils'
 import { bookingItemColor } from '@/lib/booking/item-color'
 import { bookingLoadError } from '@/lib/booking/load-error'
-import { toLocalDate, type BookingEventDraft } from '@/lib/booking/schema'
+import {
+  fitToNotice,
+  isBookingLocked,
+  validateBookingChange,
+  type BookingRuleError
+} from '@/lib/booking/rules'
+import { toLocalDate, type BookingConfirmStep, type BookingEventDraft } from '@/lib/booking/schema'
 import { useItemBookings } from '@/composables/useBookingCalendar'
 import { useBookingMutations } from '@/composables/useBookingMutations'
 import { useBookingPriority } from '@/composables/useBookingPriority'
@@ -127,15 +135,47 @@ const unavailable = computed<BookingSchedulerEvent[]>(() =>
   showsAvailability.value ? unavailableEvents(visibleRange.value, events.value) : []
 )
 
-const visibleEvents = computed<BookingSchedulerEvent[]>(() =>
-  [...events.value, ...unavailable.value].filter((event) => layers[event.layer])
-)
-
 const LEAD_MINUTES = 5
 const SNAP_MINUTES = 15
 const DEFAULT_MINUTES = 60
 
-const { createEvent, deleteEvent } = useBookingMutations()
+const now = useNow({ interval: 60_000 })
+const leadMinutes = () => Math.max(LEAD_MINUTES, priority.value.forbidTime)
+
+// Whoever sees a deployment's bookings owns or co-owns it, and may change or delete any of them.
+const canManage = (booking: BookingSchedulerEvent) => {
+  const role = authStore.user?.role_id
+  return (
+    itemType.value === 'deployment' ||
+    role === 'admin' ||
+    role === 'manager' ||
+    booking.userId === authStore.user?.user_id
+  )
+}
+
+const editable = (booking: BookingSchedulerEvent, at: Date) =>
+  booking.layer === 'bookings' &&
+  canManage(booking) &&
+  !isBookingLocked(toDate(booking.start), at, leadMinutes())
+
+const pending = ref<{ bookingId: string; start: Date; end: Date } | null>(null)
+
+const visibleEvents = computed<BookingSchedulerEvent[]>(() =>
+  [...events.value, ...unavailable.value]
+    .filter((event) => layers[event.layer])
+    .map((event): BookingSchedulerEvent => {
+      if (!editable(event, now.value)) return event
+      const moved = pending.value?.bookingId === event.id ? pending.value : null
+      return {
+        ...event,
+        ...(moved && { start: moved.start, end: moved.end }),
+        movable: true,
+        resizable: ['start', 'end']
+      }
+    })
+)
+
+const { createEvent, updateEvent, deleteEvent } = useBookingMutations()
 
 const modalOpen = ref(false)
 const apiError = ref('')
@@ -165,16 +205,18 @@ const defaultEnd = (start: Date) => {
   return new Date(start.getTime() + Math.min(DEFAULT_MINUTES, minutes) * 60_000)
 }
 
+const toDraft = (title: string, start: Date, end: Date): BookingEventDraft => ({
+  title,
+  startDate: formatAsDate(start),
+  startTime: formatAsTime(start),
+  endDate: formatAsDate(end),
+  endTime: formatAsTime(end)
+})
+
 function openCreate(start: Date, end: Date, adjustedNotice = '') {
   apiError.value = ''
   notice.value = adjustedNotice
-  draft.value = {
-    title: '',
-    startDate: formatAsDate(start),
-    startTime: formatAsTime(start),
-    endDate: formatAsDate(end),
-    endTime: formatAsTime(end)
-  }
+  draft.value = toDraft('', start, end)
   modalOpen.value = true
 }
 
@@ -212,55 +254,208 @@ const closeModal = () => {
   apiError.value = ''
 }
 
-const selected = ref<{ id: string; draft: BookingEventDraft } | null>(null)
-const detailError = ref('')
+const detail = reactive({
+  open: false,
+  mode: 'edit' as 'edit' | 'details',
+  bookingId: '',
+  draft: toDraft('', new Date(), new Date()),
+  step: null as BookingConfirmStep | null,
+  notice: '',
+  error: ''
+})
+const stepAction = shallowRef<(() => void) | null>(null)
 
-// Whoever sees a deployment's bookings owns or co-owns it, and may delete any of them.
-const canDelete = (booking: BookingSchedulerEvent) => {
-  const role = authStore.user?.role_id
-  return (
-    itemType.value === 'deployment' ||
-    role === 'admin' ||
-    role === 'manager' ||
-    booking.userId === authStore.user?.user_id
-  )
+const bookingById = (id: string) =>
+  events.value.find((event) => event.id === id && event.layer === 'bookings')
+
+function openDetail(
+  booking: BookingSchedulerEvent,
+  start = toDate(booking.start),
+  end = toDate(booking.end),
+  notice = ''
+) {
+  Object.assign(detail, {
+    open: true,
+    mode: editable(booking, new Date()) ? 'edit' : 'details',
+    bookingId: booking.id,
+    draft: toDraft(booking.title, start, end),
+    step: null,
+    notice,
+    error: ''
+  })
+  stepAction.value = null
 }
 
 const onEventClick = ({ event }: { event: SchedulerEvent }) => {
-  const booking = visibleEvents.value.find((candidate) => candidate.id === event.id)
-  if (!booking || booking.layer !== 'bookings' || !canDelete(booking)) return
-  detailError.value = ''
-  const start = toDate(booking.start)
-  const end = toDate(booking.end)
-  selected.value = {
-    id: booking.id,
-    draft: {
-      title: booking.title,
-      startDate: formatAsDate(start),
-      startTime: formatAsTime(start),
-      endDate: formatAsDate(end),
-      endTime: formatAsTime(end)
-    }
-  }
+  const booking = bookingById(event.id)
+  if (!booking || !canManage(booking)) return
+  openDetail(booking)
 }
 
 const closeDetail = () => {
-  selected.value = null
-  detailError.value = ''
+  detail.open = false
+  detail.notice = ''
+  detail.error = ''
+  pending.value = null
+}
+
+function showStep(step: BookingConfirmStep, action: () => void) {
+  detail.error = ''
+  detail.step = step
+  stepAction.value = action
+}
+
+function onBack() {
+  detail.step = null
+  detail.error = ''
+  stepAction.value = null
+  pending.value = null
+}
+
+const ruleError = (reason: BookingRuleError) => {
+  const keys: Record<BookingRuleError, string> = {
+    locked: 'components.bookings.errors.locked',
+    'too-soon': 'components.bookings.errors.too-soon',
+    'end-before-start': 'components.bookings.errors.end-before-start',
+    'too-short': 'components.bookings.errors.minimum-time',
+    'too-long': 'components.bookings.errors.too-long',
+    overlap: 'components.bookings.item.modal.create.overlap',
+    full: 'components.bookings.errors.full'
+  }
+  const minutes = reason === 'too-long' ? priority.value.maxTime : leadMinutes()
+  return t(keys[reason], { minutes })
+}
+
+function requestChange(
+  booking: BookingSchedulerEvent,
+  start: Date,
+  end: Date,
+  title: string,
+  report: (message: string) => void,
+  open?: () => void
+) {
+  const reason = validateBookingChange({
+    start,
+    end,
+    now: new Date(),
+    leadMinutes: leadMinutes(),
+    maxMinutes: priority.value.maxTime,
+    bookings: events.value.filter((event) => event.layer === 'bookings'),
+    fullWindows: events.value.filter((event) => event.full),
+    current: booking
+  })
+  if (reason) return report(ruleError(reason))
+  const sameDates =
+    start.getTime() === toDate(booking.start).getTime() &&
+    end.getTime() === toDate(booking.end).getTime()
+  if (sameDates && title === booking.title) return closeDetail()
+  open?.()
+
+  const update = () =>
+    updateEvent.mutate(
+      {
+        path: { booking_id: booking.id },
+        body: { title, start: start.toISOString(), end: end.toISOString() }
+      },
+      {
+        onSuccess: () => {
+          closeDetail()
+          toast.success(t('components.bookings.item.modal.edit.success'))
+        },
+        onError: (error: unknown) => {
+          detail.error = describeApiError(error, i18n, 'booking')
+        },
+        onSettled: () => {
+          pending.value = null
+        }
+      }
+    )
+  if (sameDates) return update()
+
+  pending.value = { bookingId: booking.id, start, end }
+  const formatDate = new Intl.DateTimeFormat(i18n.locale.value, {
+    dateStyle: 'medium',
+    timeStyle: 'short'
+  }).format
+  const touchesOverridable = overridable.value.some(
+    (window) => window.start < end && window.end > start
+  )
+  showStep(
+    {
+      title: t('components.bookings.item.confirm.change-title'),
+      description: t('components.bookings.item.confirm.change-dates', {
+        start: formatDate(start),
+        end: formatDate(end)
+      }),
+      alert: touchesOverridable
+        ? {
+            variant: 'warning',
+            text: t('components.bookings.item.modal.create.overridable-warning')
+          }
+        : undefined,
+      action: t('components.bookings.item.confirm.change')
+    },
+    update
+  )
+}
+
+const onEventChange = ({ event, ...dropped }: SchedulerEventChange) => {
+  const booking = bookingById(event.id)
+  if (!booking) return
+  const { start, end, adjusted } = fitToNotice(dropped, {
+    now: new Date(),
+    leadMinutes: leadMinutes(),
+    earliest: earliestStart(),
+    current: booking
+  })
+  const notice = adjusted
+    ? t('components.bookings.item.modal.create.start-adjusted', {
+        time: formatAsTime(start),
+        minutes: leadMinutes()
+      })
+    : ''
+  requestChange(
+    booking,
+    start,
+    end,
+    booking.title,
+    (message) => toast.warning(message),
+    () => openDetail(booking, start, end, notice)
+  )
+}
+
+const draftDate = (date: string, time: string, unchanged: Date) =>
+  date === formatAsDate(unchanged) && time === formatAsTime(unchanged)
+    ? unchanged
+    : toLocalDate(date, time)
+
+const submitChange = (value: BookingEventDraft) => {
+  detail.error = ''
+  const booking = bookingById(detail.bookingId)
+  if (!booking) return
+  requestChange(
+    booking,
+    draftDate(value.startDate, value.startTime, toDate(booking.start)),
+    draftDate(value.endDate, value.endTime, toDate(booking.end)),
+    value.title.trim() || itemName.value,
+    (message) => {
+      detail.error = message
+    }
+  )
 }
 
 const confirmDelete = () => {
-  if (!selected.value) return
-  detailError.value = ''
+  if (!detail.bookingId) return
+  detail.error = ''
   deleteEvent.mutate(
-    { path: { booking_id: selected.value.id } },
+    { path: { booking_id: detail.bookingId } },
     {
       onSuccess: () => {
         closeDetail()
         toast.success(t('components.bookings.item.modal.delete.success'))
       },
       onError: (error: unknown) => {
-        detailError.value = describeApiError(error, i18n, 'booking')
+        detail.error = describeApiError(error, i18n, 'booking')
       }
     }
   )
@@ -355,6 +550,7 @@ const submitBooking = (value: BookingEventDraft) => {
           :events="visibleEvents"
           @drag-create="onDragCreate"
           @event-click="onEventClick"
+          @event-change="onEventChange"
         >
           <template #toolbar>
             <div class="flex flex-wrap items-center gap-2">
@@ -398,13 +594,21 @@ const submitBooking = (value: BookingEventDraft) => {
       @submit="submitBooking"
     />
     <BookingEventModal
-      :open="selected !== null"
-      mode="details"
-      :draft="selected?.draft ?? draft"
+      :open="detail.open"
+      :mode="detail.mode"
+      :locked="detail.mode === 'details'"
+      :draft="detail.draft"
+      :step="detail.step"
+      :submitting="updateEvent.isPending.value"
       :deleting="deleteEvent.isPending.value"
-      :api-error="detailError"
+      :api-error="detail.error"
+      :notice="detail.notice"
+      :overridable-windows="overridable"
       @close="closeDetail"
+      @submit="submitChange"
       @delete="confirmDelete"
+      @back="onBack"
+      @confirm="stepAction?.()"
     />
   </PageContainer>
 </template>

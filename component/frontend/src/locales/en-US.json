@@ -3121,19 +3121,35 @@
             "overlap": "There is already a booking at this time."
           },
           "details": {
-            "modal-title": "Booking"
+            "modal-title": "Booking",
+            "locked": "This booking has started, or starts too soon to change. It can only be deleted."
+          },
+          "edit": {
+            "description": "Change when this booking runs, or delete it.",
+            "button": "Save",
+            "success": "Booking updated"
           },
           "delete": {
             "button": "Delete",
             "success": "Booking deleted"
           },
+          "back": "Back",
           "cancel": "Cancel"
+        },
+        "confirm": {
+          "change-title": "Change this booking?",
+          "change-dates": "The booking will run from {start} to {end}.",
+          "change": "Change booking"
         }
       },
       "errors": {
         "past-booking": "Can't create a booking in the past",
         "end-before-start": "The booking end time can't be before the start time",
-        "minimum-time": "The booking must last at least 5 minutes"
+        "minimum-time": "The booking must last at least 5 minutes",
+        "locked": "This booking has started, or starts too soon, so it can't change.",
+        "too-soon": "A booking needs {minutes} minutes' notice.",
+        "too-long": "A booking can last at most {minutes} minutes.",
+        "full": "That time is fully booked."
       },
       "summary": {
         "empty": "You have no bookings in this period.",

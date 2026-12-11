@@ -40,4 +40,7 @@ export const fullCards = (page: Page): Locator =>
 
 /** A card is read as its parts joined by spaces: `Title 09:00 AM – 11:00 AM`. */
 export const cardText = async (card: Locator): Promise<string> =>
-  (await card.locator(':scope > *').allTextContents()).map((part) => part.trim()).join(' ')
+  (await card.locator(':scope > *').allTextContents())
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(' ')

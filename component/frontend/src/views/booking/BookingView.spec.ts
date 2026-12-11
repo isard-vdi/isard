@@ -16,13 +16,17 @@ const api = vi.hoisted(() => ({
   posts: [] as { url: string; body: unknown }[],
   postResult: undefined as unknown,
   deletes: [] as { url: string; path: unknown }[],
-  deleteResult: undefined as unknown
+  deleteResult: undefined as unknown,
+  puts: [] as { url: string; path: unknown; body: unknown }[],
+  putResult: undefined as unknown
 }))
 const me = vi.hoisted(() => ({ user: { user_id: 'me', role_id: 'advanced' } }))
 
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => me }))
 
-vi.mock('@/components/ui/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/components/ui/toast', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() }
+}))
 
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
@@ -52,6 +56,11 @@ vi.mock('@/gen/oas/apiv4/client.gen', () => ({
       api.deletes.push({ url, path })
       if (api.deleteResult) throw api.deleteResult
       return { data: undefined, error: undefined }
+    }),
+    put: vi.fn(async ({ url, path, body }: { url: string; path: unknown; body: unknown }) => {
+      api.puts.push({ url, path, body })
+      if (api.putResult) throw api.putResult
+      return { data: {}, error: undefined }
     }),
     getConfig: () => ({ baseUrl: 'http://test' })
   }
@@ -154,6 +163,7 @@ const eventTexts = (wrapper: Wrapper, selector = '') =>
   wrapper.findAll(`[data-slot="scheduler-event"]${selector}`).map((event) =>
     Array.from(event.element.children)
       .map((part) => part.textContent?.trim())
+      .filter(Boolean)
       .join(' ')
   )
 
@@ -167,10 +177,14 @@ describe('BookingView', () => {
     me.user = { user_id: 'me', role_id: 'advanced' }
     api.calls = []
     vi.mocked(toast.error).mockClear()
+    vi.mocked(toast.success).mockClear()
+    vi.mocked(toast.warning).mockClear()
     api.posts = []
     api.postResult = undefined
     api.deletes = []
     api.deleteResult = undefined
+    api.puts = []
+    api.putResult = undefined
     serve()
   })
 
@@ -536,23 +550,355 @@ describe('BookingView', () => {
     )
   })
 
-  describe('deleting a booking', () => {
-    const clickBooking = async (wrapper: Wrapper) => {
-      await wrapper.find('[data-slot="scheduler-event"]:not([data-background])').trigger('click')
-      await flushPromises()
+  const clickBooking = async (wrapper: Wrapper) => {
+    await wrapper.find('[data-slot="scheduler-event"]:not([data-background])').trigger('click')
+    await flushPromises()
+  }
+  const press = async (text: string) => {
+    present(
+      Array.from(openDialog().querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === text
+      ),
+      `button ${text}`
+    ).click()
+    await flushPromises()
+    await nextTick()
+  }
+
+  describe('changing a booking', () => {
+    const MINUTE = 60_000
+    const at = (value: string, minutes = 0) => new Date(parse(value).getTime() + minutes * MINUTE)
+    const theirs = {
+      ...booking,
+      id: 'bk2',
+      title: 'Exam',
+      start: '2026-06-16T14:00+0000',
+      end: '2026-06-16T15:00+0000',
+      user_id: 'someone-else'
     }
-    const press = async (text: string) => {
+    const started = {
+      ...booking,
+      id: 'bk3',
+      title: 'Running',
+      start: '2026-06-15T07:00+0000',
+      end: '2026-06-15T09:00+0000'
+    }
+
+    const card = (wrapper: Wrapper, title: string) =>
       present(
-        Array.from(openDialog().querySelectorAll('button')).find(
-          (b) => b.textContent?.trim() === text
-        ),
-        `button ${text}`
-      ).click()
+        wrapper
+          .findAll('[data-slot="scheduler-event"]:not([data-background])')
+          .find((candidate) => candidate.attributes('aria-label')?.startsWith(`${title},`)),
+        `card ${title}`
+      )
+    const edges = (wrapper: Wrapper, title: string) =>
+      card(wrapper, title)
+        .findAll('[data-edge]')
+        .map((edge) => edge.attributes('data-edge'))
+    const pointer = (type: string, clientX: number, clientY: number) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX, clientY, button: 0 })
+      Object.defineProperty(event, 'pointerId', { value: 1 })
+      return event
+    }
+    // A lane is a day of 1440 pixels, a minute each, and a day column is 100 pixels wide.
+    const drag = async (
+      wrapper: Wrapper,
+      title: string,
+      { dx = 0, dy = 0, edge }: { dx?: number; dy?: number; edge?: 'start' | 'end' }
+    ) => {
+      const element = card(wrapper, title).element
+      const rect = { top: 0, left: 0, height: 24 * 60, width: 100 } as DOMRect
+      for (const slot of ['scheduler-week-lane', 'scheduler-week-day']) {
+        const box = present(element.closest<HTMLElement>(`[data-slot="${slot}"]`), slot)
+        box.getBoundingClientRect = () => rect
+      }
+      const target = edge
+        ? present(element.querySelector(`[data-edge="${edge}"]`), `${edge} edge`)
+        : element
+      target.dispatchEvent(pointer('pointerdown', 0, 0))
+      window.dispatchEvent(pointer('pointermove', dx, dy))
+      await nextTick()
+      window.dispatchEvent(pointer('pointerup', dx, dy))
       await flushPromises()
       await nextTick()
     }
+    const type = async (label: string, value: string) => {
+      const input = field(label)
+      input.value = value
+      input.dispatchEvent(new Event('input'))
+      input.dispatchEvent(new Event('blur'))
+      await flushPromises()
+    }
+    const formatDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' })
+      .format
+    const stepText = () =>
+      document.getElementById(present(openDialog().getAttribute('aria-describedby'), 'description'))
+        ?.textContent
+    const dialogTitle = () =>
+      document
+        .getElementById(present(openDialog().getAttribute('aria-labelledby'), 'title'))
+        ?.textContent?.trim()
+    const update = (start: Date, end: Date, title = booking.title) => ({
+      url: '/api/v4/item/booking/event/{booking_id}/edit',
+      path: { booking_id: 'bk1' },
+      body: { title, start: start.toISOString(), end: end.toISOString() }
+    })
 
-    it('opens a read only modal with the fields of the clicked booking', async () => {
+    it('lets the user move and stretch only the upcoming bookings they may change', async () => {
+      serve({ desktopBookings: [booking, theirs, started, morning, noon] })
+      const wrapper = await mountView()
+
+      expect(edges(wrapper, 'Lab session')).toEqual(['start', 'end'])
+      expect(card(wrapper, 'Lab session').classes()).toContain('cursor-grab')
+      expect(edges(wrapper, 'Exam')).toEqual([])
+      expect(card(wrapper, 'Exam').classes()).not.toContain('cursor-grab')
+      expect(edges(wrapper, 'Running')).toEqual([])
+
+      await drag(wrapper, 'Running', { dy: 60 })
+
+      expect(dialog()).toBeNull()
+    })
+
+    it('asks before moving a dropped booking, and shows it where it was dropped', async () => {
+      const wrapper = await mountView()
+
+      await drag(wrapper, 'Lab session', { dy: 60 })
+
+      const start = at(booking.start, 60)
+      const end = at(booking.end, 60)
+      expect(dialogTitle()).toBe('Change this booking?')
+      expect(stepText()).toContain(
+        `The booking will run from ${formatDate(start)} to ${formatDate(end)}.`
+      )
+      expect(eventTexts(wrapper, ':not([data-background])')).toEqual([
+        `Lab session ${localRange(start.toISOString(), end.toISOString())}`
+      ])
+      expect(api.puts).toEqual([])
+    })
+
+    it('moves the booking once the change is confirmed', async () => {
+      const wrapper = await mountView()
+      await drag(wrapper, 'Lab session', { dy: 60 })
+
+      await press('Change booking')
+
+      expect(api.puts).toEqual([update(at(booking.start, 60), at(booking.end, 60))])
+      expect(dialog()).toBeNull()
+      expect(toast.success).toHaveBeenCalledWith('Booking updated')
+    })
+
+    it('goes back to the form with the dropped dates, and puts the booking back on cancel', async () => {
+      const wrapper = await mountView()
+      await drag(wrapper, 'Lab session', { dy: 60 })
+
+      await press('Back')
+
+      const start = at(booking.start, 60)
+      expect(field('Start date').value).toBe(formatAsDate(start))
+      expect(field('Start time').value).toBe(formatAsTime(start))
+      expect(field('End time').value).toBe(formatAsTime(at(booking.end, 60)))
+      expect(eventTexts(wrapper, ':not([data-background])')).toEqual([
+        `Lab session ${localRange(booking.start, booking.end)}`
+      ])
+
+      await press('Cancel')
+
+      expect(dialog()).toBeNull()
+      expect(api.puts).toEqual([])
+    })
+
+    it('stretches the end and the start of a booking', async () => {
+      const wrapper = await mountView()
+
+      await drag(wrapper, 'Lab session', { dy: 30, edge: 'end' })
+      await press('Change booking')
+      await drag(wrapper, 'Lab session', { dy: -30, edge: 'start' })
+      await press('Change booking')
+
+      expect(api.puts).toEqual([
+        update(at(booking.start), at(booking.end, 30)),
+        update(at(booking.start, -30), at(booking.end))
+      ])
+    })
+
+    it("stretches a booking's end into the next day", async () => {
+      serve({ desktopPriority: { ...priority, max_time: 2000 } })
+      const wrapper = await mountView()
+
+      await drag(wrapper, 'Lab session', { dx: 100, edge: 'end' })
+
+      const end = at(booking.end, 24 * 60)
+      expect(stepText()).toContain(
+        `The booking will run from ${formatDate(at(booking.start))} to ${formatDate(end)}.`
+      )
+      await press('Change booking')
+      expect(api.puts).toEqual([update(at(booking.start), end)])
+    })
+
+    it('moves a booking to another day, and warns when the new time may displace others', async () => {
+      const wrapper = await mountView()
+
+      await drag(wrapper, 'Lab session', { dx: 100 })
+
+      expect(
+        openDialog().querySelector('[data-slot="booking-confirm-alert"]')?.textContent?.trim()
+      ).toBe(
+        'This time includes bookings with a lower priority. If you continue, they may be affected.'
+      )
+      await press('Change booking')
+      expect(api.puts).toEqual([update(at(booking.start, 24 * 60), at(booking.end, 24 * 60))])
+    })
+
+    // NOW is 08:00 and the rule needs 30 minutes' notice: the first start offered is 08:45.
+    const firstAllowed = new Date('2026-06-15T08:45:00Z')
+    const noticeText = () =>
+      openDialog().querySelector('[data-slot="booking-start-adjusted"]')?.textContent?.trim()
+
+    it('moves a booking dropped inside the advance time to the first start allowed, and says why', async () => {
+      const wrapper = await mountView()
+
+      await drag(wrapper, 'Lab session', { dy: -100 })
+
+      const end = new Date(firstAllowed.getTime() + 60 * MINUTE)
+      expect(toast.warning).not.toHaveBeenCalled()
+      expect(stepText()).toContain(
+        `The booking will run from ${formatDate(firstAllowed)} to ${formatDate(end)}.`
+      )
+      expect(noticeText()).toBe(
+        `The start was moved to ${formatAsTime(firstAllowed)} because the booking requires 30 minutes' notice.`
+      )
+      await press('Change booking')
+      expect(api.puts).toEqual([update(firstAllowed, end)])
+    })
+
+    it('cuts a start stretched into the advance time to the first start allowed', async () => {
+      const start = '2026-06-15T09:00+0000'
+      const end = '2026-06-15T10:00+0000'
+      serve({ desktopBookings: [{ ...booking, start, end }, morning, noon] })
+      const wrapper = await mountView()
+
+      await drag(wrapper, 'Lab session', { dy: -60, edge: 'start' })
+
+      expect(noticeText()).toContain(formatAsTime(firstAllowed))
+      await press('Change booking')
+      expect(api.puts).toEqual([update(firstAllowed, parse(end))])
+    })
+
+    it('still refuses a start inside the advance time typed in the form', async () => {
+      const wrapper = await mountView()
+      await clickBooking(wrapper)
+      const soon = new Date('2026-06-15T08:20:00Z')
+
+      await type('Start date', formatAsDate(soon))
+      await type('Start time', formatAsTime(soon))
+      await submitModal()
+
+      expect(
+        openDialog().querySelector('[data-slot="booking-api-error"]')?.textContent?.trim()
+      ).toBe("A booking needs 30 minutes' notice.")
+      expect(api.puts).toEqual([])
+    })
+
+    it('refuses a booking longer than the rule allows, and says why', async () => {
+      const wrapper = await mountView()
+
+      await drag(wrapper, 'Lab session', { dy: 90, edge: 'end' })
+
+      expect(toast.warning).toHaveBeenCalledWith('A booking can last at most 120 minutes.')
+      expect(dialog()).toBeNull()
+      expect(api.puts).toEqual([])
+    })
+
+    it('refuses a drop onto another booking of the item, and says so', async () => {
+      serve({
+        desktopBookings: [
+          booking,
+          { ...theirs, start: '2026-06-15T12:00+0000', end: '2026-06-15T13:00+0000' },
+          morning,
+          noon
+        ]
+      })
+      const wrapper = await mountView()
+
+      await drag(wrapper, 'Lab session', { dy: 90 })
+
+      expect(toast.warning).toHaveBeenCalledWith('There is already a booking at this time.')
+      expect(dialog()).toBeNull()
+      expect(api.puts).toEqual([])
+    })
+
+    it("keeps the step open with the API's reason when the change is refused", async () => {
+      api.putResult = { error: 'conflict', description_code: 'booking_does_not_fit_date' }
+      const wrapper = await mountView()
+      await drag(wrapper, 'Lab session', { dy: 60 })
+
+      await press('Change booking')
+
+      expect(dialogTitle()).toBe('Change this booking?')
+      expect(
+        openDialog().querySelector('[data-slot="booking-api-error"]')?.textContent?.trim()
+      ).toBe('The booking does not fit in requested date')
+      const retry = Array.from(openDialog().querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Change booking'
+      )
+      expect(retry?.disabled).toBe(true)
+    })
+
+    it('refuses a drop onto a time fully booked by others, and says so', async () => {
+      serve({
+        desktopBookings: [
+          booking,
+          morning,
+          { ...noon, end: '2026-06-15T12:00+0000' },
+          {
+            start: '2026-06-15T12:00+0000',
+            end: '2026-06-15T13:00+0000',
+            event_type: 'unavailable',
+            units: -1
+          },
+          { ...noon, start: '2026-06-15T13:00+0000' }
+        ]
+      })
+      const wrapper = await mountView()
+
+      await drag(wrapper, 'Lab session', { dy: 90 })
+
+      expect(toast.warning).toHaveBeenCalledWith('That time is fully booked.')
+      expect(dialog()).toBeNull()
+      expect(api.puts).toEqual([])
+    })
+
+    it('changes the dates typed in the form after asking', async () => {
+      const wrapper = await mountView()
+      await clickBooking(wrapper)
+      const end = at(booking.end, 30)
+
+      await type('End time', formatAsTime(end))
+      await submitModal()
+      await press('Change booking')
+
+      expect(api.puts).toEqual([update(at(booking.start), end)])
+    })
+
+    it('saves a new title straight away', async () => {
+      const wrapper = await mountView()
+      await clickBooking(wrapper)
+
+      await type('Title', 'Exam')
+      await submitModal()
+
+      expect(api.puts).toEqual([update(at(booking.start), at(booking.end), 'Exam')])
+      expect(dialog()).toBeNull()
+    })
+  })
+
+  describe('deleting a booking', () => {
+    const buttonTexts = () =>
+      Array.from(openDialog().querySelectorAll('button'))
+        .map((b) => b.textContent?.trim())
+        .filter(Boolean)
+
+    it('opens the fields of an upcoming booking, ready to change', async () => {
       const wrapper = await mountView()
 
       await clickBooking(wrapper)
@@ -564,7 +910,25 @@ describe('BookingView', () => {
       expect(field('Start time').value).toBe(formatAsTime(start))
       expect(field('End date').value).toBe(formatAsDate(end))
       expect(field('End time').value).toBe(formatAsTime(end))
+      expect(field('Start date').readOnly).toBe(false)
+      expect(buttonTexts()).toEqual(['Delete', 'Cancel', 'Save'])
+    })
+
+    it('opens a booking that has started read only', async () => {
+      serve({
+        desktopBookings: [
+          { ...booking, start: '2026-06-15T07:00+0000', end: '2026-06-15T09:00+0000' },
+          morning,
+          noon
+        ]
+      })
+      const wrapper = await mountView()
+
+      await clickBooking(wrapper)
+
       expect(field('Start date').readOnly).toBe(true)
+      expect(openDialog().querySelector('[data-slot="booking-locked"]')).not.toBeNull()
+      expect(buttonTexts()).toEqual(['Cancel', 'Delete'])
     })
 
     it('deletes the booking, closes the modal and reloads the calendar', async () => {

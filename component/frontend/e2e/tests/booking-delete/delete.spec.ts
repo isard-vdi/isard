@@ -3,7 +3,7 @@
 
 import { test, expect } from '../../fixtures'
 import { anchor, at } from '../../fixtures/time'
-import { USE, bookingCards, dayOf, openBooking, timeOf } from '../booking-create/helpers'
+import { USE, bookingCards, openBooking } from '../booking-create/helpers'
 
 test.use(USE)
 
@@ -16,36 +16,38 @@ const rule = (userId: string) => ({
 })
 
 test.describe('Delete a booking', () => {
-  test('1. Clicking a booking opens its fields, read only', async ({
+  test('1. Clicking a booking that has started opens its fields, read only', async ({
     page,
     world,
     sessionAs,
     signIn
   }) => {
     const owner = await sessionAs('advanced')
-    const base = anchor()
     const gpu = await world.gpuProfile({
-      rules: [rule(owner.userId)],
+      // A booking starting now may last up to the rule's advance time.
+      rules: [{ ...rule(owner.userId), forbidTime: 60 }],
       allowed: { roles: false, users: [owner.userId] }
     })
-    await world.plan(gpu, at(base, 0, 6), at(base, 0, 20))
+    const now = new Date()
+    await world.plan(
+      gpu,
+      new Date(now.getTime() - 3_600_000),
+      new Date(now.getTime() + 4 * 3_600_000)
+    )
     const desktop = await world.desktop(owner, 'details', gpu)
-    await world.booking(owner, 'desktop', desktop, at(base, 0, 8), at(base, 0, 9.5), 'Lab')
+    await world.bookingNow(owner, desktop, 30, 'Lab')
 
     await signIn(owner)
-    await openBooking(page, 'desktop', desktop, base)
+    await openBooking(page, 'desktop', desktop, now)
     await bookingCards(page).click()
 
     const dialog = page.getByRole('dialog', { name: 'Booking' })
     await expect(dialog).toBeVisible()
     await expect(dialog.getByLabel('Title')).toHaveValue(`e2e ${world.tag} Lab`)
-    await expect(dialog.getByLabel('Start date')).toHaveValue(dayOf(at(base, 0, 8)))
-    await expect(dialog.getByLabel('Start time')).toHaveValue(timeOf(at(base, 0, 8)))
-    await expect(dialog.getByLabel('End date')).toHaveValue(dayOf(at(base, 0, 9.5)))
-    await expect(dialog.getByLabel('End time')).toHaveValue(timeOf(at(base, 0, 9.5)))
     for (const label of ['Title', 'Start date', 'Start time', 'End date', 'End time']) {
       await expect(dialog.getByLabel(label)).toHaveJSProperty('readOnly', true)
     }
+    await expect(dialog.getByRole('button', { name: 'Save' })).toHaveCount(0)
   })
 
   test('2. Delete removes the booking from the calendar', async ({

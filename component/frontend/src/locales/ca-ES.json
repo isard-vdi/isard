@@ -3054,19 +3054,35 @@
             "overlap": "Ja hi ha una reserva en aquest horari."
           },
           "details": {
-            "modal-title": "Reserva"
+            "modal-title": "Reserva",
+            "locked": "Aquesta reserva ja ha començat, o comença massa aviat per canviar-la. Només es pot esborrar."
+          },
+          "edit": {
+            "description": "Canvia quan es fa aquesta reserva, o esborra-la.",
+            "button": "Desa",
+            "success": "S'ha actualitzat la reserva"
           },
           "delete": {
             "button": "Esborra",
             "success": "S'ha esborrat la reserva"
           },
+          "back": "Enrere",
           "cancel": "Cancel·la"
+        },
+        "confirm": {
+          "change-title": "Vols canviar aquesta reserva?",
+          "change-dates": "La reserva anirà del {start} al {end}.",
+          "change": "Canvia la reserva"
         }
       },
       "errors": {
         "past-booking": "No pots crear una reserva en el passat",
         "end-before-start": "L'hora de fi de la reserva no pot ser anterior a l'hora d'inici",
-        "minimum-time": "La reserva ha de durar com a mínim 5 minuts"
+        "minimum-time": "La reserva ha de durar com a mínim 5 minuts",
+        "locked": "Aquesta reserva ja ha començat, o comença massa aviat, així que no es pot canviar.",
+        "too-soon": "Una reserva requereix {minutes} minuts d'antelació.",
+        "too-long": "Una reserva pot durar com a màxim {minutes} minuts.",
+        "full": "Aquest horari ja està tot ocupat."
       },
       "summary": {
         "empty": "No tens cap reserva en aquest període.",

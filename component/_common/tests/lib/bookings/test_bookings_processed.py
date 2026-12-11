@@ -292,6 +292,62 @@ class TestExistingBookingUpdateFits:
         assert captured_dates["fromDate"] == new_start
         assert captured_dates["toDate"] == new_end
 
+    @pytest.mark.parametrize(
+        ("start_h", "end_h", "fits"),
+        [
+            (11, 12.5, True),
+            (11.5, 13, True),
+            (12, 13, True),
+            (12.5, 13.5, False),
+            (13, 14, False),
+            (13.5, 15, False),
+        ],
+    )
+    def test_spans_adjacent_available_and_overridable_windows(
+        self, monkeypatch, start_h, end_h, fits
+    ):
+        from isardvdi_common.lib.bookings.reservables_planner import (
+            ReservablesPlannerProccess,
+        )
+        from isardvdi_common.lib.bookings.reservables_planner_compute import (
+            ReservablesPlannerCompute,
+        )
+
+        def at(hours):
+            return datetime(
+                2026, 5, 1, int(hours), int(hours % 1 * 60), tzinfo=timezone.utc
+            )
+
+        portions = [
+            (8, 12, "available"),
+            (12, 13, "overridable"),
+            (13, 14, "unavailable"),
+        ]
+        portions.append((14, 20, "available"))
+        monkeypatch.setattr(
+            ReservablesPlannerCompute,
+            "payload_priority",
+            classmethod(lambda cls, payload, reservables: {"priority": {}}),
+        )
+        monkeypatch.setattr(
+            ReservablesPlannerCompute,
+            "booking_provisioning",
+            classmethod(
+                lambda cls, *a, **kw: [
+                    {"start": at(s), "end": at(e), "units": 1, "event_type": kind}
+                    for s, e, kind in portions
+                ]
+            ),
+        )
+
+        result = ReservablesPlannerProccess.existing_booking_update_fits(
+            payload={"user_id": "u1"},
+            booking=_make_booking(start_h=9, end_h=10),
+            new_start=at(start_h),
+            new_end=at(end_h),
+        )
+        assert result is fits
+
 
 class TestBookingsUpdate:
     """End-to-end test of ``BookingsProcessed.update`` flow — pins both

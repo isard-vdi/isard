@@ -2288,19 +2288,35 @@
             "overlap": "Ya hay una reserva en este horario."
           },
           "details": {
-            "modal-title": "Reserva"
+            "modal-title": "Reserva",
+            "locked": "Esta reserva ya ha empezado, o empieza demasiado pronto para cambiarla. Solo se puede borrar."
+          },
+          "edit": {
+            "description": "Cambia cuándo se hace esta reserva, o bórrala.",
+            "button": "Guardar",
+            "success": "Se ha actualizado la reserva"
           },
           "delete": {
             "button": "Borrar",
             "success": "Se ha borrado la reserva"
           },
+          "back": "Atrás",
           "cancel": "Cancelar"
+        },
+        "confirm": {
+          "change-title": "¿Quieres cambiar esta reserva?",
+          "change-dates": "La reserva irá del {start} al {end}.",
+          "change": "Cambiar reserva"
         }
       },
       "errors": {
         "past-booking": "No puedes crear una reserva en el pasado",
         "end-before-start": "La hora de fin de la reserva no puede ser anterior a la hora de inicio",
-        "minimum-time": "La reserva debe durar al menos 5 minutos"
+        "minimum-time": "La reserva debe durar al menos 5 minutos",
+        "locked": "Esta reserva ya ha empezado, o empieza demasiado pronto, así que no se puede cambiar.",
+        "too-soon": "Una reserva requiere {minutes} minutos de antelación.",
+        "too-long": "Una reserva puede durar como máximo {minutes} minutos.",
+        "full": "Este horario ya está todo ocupado."
       },
       "summary": {
         "empty": "No tienes ninguna reserva en este periodo.",

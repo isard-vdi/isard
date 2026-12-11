@@ -285,5 +285,163 @@ describe('BookingEventModal', () => {
 
       expect(dialog().querySelector('[role="alert"]')?.textContent?.trim()).toBe('Not allowed')
     })
+
+    it('says a locked booking can only be deleted', async () => {
+      await mountModal({ mode: 'details', draft: booking, locked: true })
+
+      expect(dialog().querySelector('[data-slot="booking-locked"]')?.textContent?.trim()).toBe(
+        'This booking has started, or starts too soon to change. It can only be deleted.'
+      )
+    })
+
+    it('says nothing about changing it unless the booking is locked', async () => {
+      await mountModal({ mode: 'details', draft: booking })
+
+      expect(dialog().querySelector('[data-slot="booking-locked"]')).toBeNull()
+    })
+  })
+
+  describe('edit mode', () => {
+    const booking = { ...draft, title: 'Render' }
+    const button = (text: string) =>
+      present(
+        Array.from(dialog().querySelectorAll('button')).find(
+          (candidate) => candidate.textContent?.trim() === text
+        ),
+        `button ${text}`
+      )
+    const labels = () =>
+      Array.from(dialog().querySelectorAll('button'))
+        .map((b) => b.textContent?.trim())
+        .filter(Boolean)
+
+    it('is named Booking, with editable fields', async () => {
+      await mountModal({ mode: 'edit', draft: booking })
+
+      const titleId = dialog().getAttribute('aria-labelledby')
+      expect(document.getElementById(present(titleId, 'title id'))?.textContent?.trim()).toBe(
+        'Booking'
+      )
+      for (const label of ['Title', 'Start date', 'Start time', 'End date', 'End time']) {
+        expect(inputLabelled(label).readOnly).toBe(false)
+      }
+      expect(labels()).toEqual(['Delete', 'Cancel', 'Save'])
+      expect(dialog().querySelector('[data-slot="booking-locked"]')).toBeNull()
+    })
+
+    it('emits the changed fields on save', async () => {
+      const wrapper = await mountModal({ mode: 'edit', draft: booking })
+
+      await type(inputLabelled('End time'), '12:00')
+      await submit()
+
+      expect(wrapper.emitted('submit')).toEqual([[{ ...booking, endTime: '12:00' }]])
+    })
+
+    it('emits delete from the delete button', async () => {
+      const wrapper = await mountModal({ mode: 'edit', draft: booking })
+
+      button('Delete').click()
+      await flushPromises()
+
+      expect(wrapper.emitted('delete')).toHaveLength(1)
+    })
+
+    it('warns when the new range overlaps a slot another booking could be displaced from', async () => {
+      await mountModal({
+        mode: 'edit',
+        draft: booking,
+        overridableWindows: [
+          { start: new Date('2099-01-01T10:30'), end: new Date('2099-01-01T12:00') }
+        ]
+      })
+
+      expect(dialog().querySelector('[data-slot="booking-overridable-warning"]')).not.toBeNull()
+    })
+  })
+
+  describe('confirm step', () => {
+    const step = {
+      title: 'Change this booking?',
+      description: 'The booking will run from A to B.',
+      action: 'Change booking'
+    }
+    const button = (text: string) =>
+      present(
+        Array.from(dialog().querySelectorAll('button')).find(
+          (candidate) => candidate.textContent?.trim() === text
+        ),
+        `button ${text}`
+      )
+
+    it('replaces the form with the question, named after it', async () => {
+      await mountModal({ mode: 'edit', draft, step })
+
+      const titleId = dialog().getAttribute('aria-labelledby')
+      expect(document.getElementById(present(titleId, 'title id'))?.textContent?.trim()).toBe(
+        'Change this booking?'
+      )
+      expect(form().style.display).toBe('none')
+      expect(describedText(dialog())).toBe('The booking will run from A to B.')
+      expect(dialog().querySelector('[data-slot="booking-confirm-alert"]')).toBeNull()
+    })
+
+    it('shows the alert of the step', async () => {
+      await mountModal({
+        mode: 'edit',
+        draft,
+        step: { ...step, alert: { variant: 'warning', text: 'Careful' } }
+      })
+
+      expect(
+        dialog().querySelector('[data-slot="booking-confirm-alert"]')?.textContent?.trim()
+      ).toBe('Careful')
+    })
+
+    it('emits back and confirm from its buttons', async () => {
+      const wrapper = await mountModal({ mode: 'edit', draft, step })
+
+      button('Back').click()
+      button('Change booking').click()
+      await flushPromises()
+
+      expect(wrapper.emitted('back')).toHaveLength(1)
+      expect(wrapper.emitted('confirm')).toHaveLength(1)
+      expect(wrapper.emitted('submit')).toBeUndefined()
+    })
+
+    it('disables its buttons while the change is saved', async () => {
+      await mountModal({ mode: 'edit', draft, step, submitting: true })
+
+      expect(button('Back').disabled).toBe(true)
+      expect(button('Change booking').disabled).toBe(true)
+    })
+
+    it('shows the notice in the step too', async () => {
+      await mountModal({ mode: 'edit', draft, step, notice: 'The start was moved' })
+
+      const notice = dialog().querySelector('[data-slot="booking-start-adjusted"]')
+      expect(notice?.textContent?.trim()).toBe('The start was moved')
+      expect(notice?.closest('form')).toBeNull()
+    })
+
+    it("shows the API's reason", async () => {
+      await mountModal({ mode: 'edit', draft, step, apiError: 'Does not fit' })
+
+      expect(dialog().querySelector('[role="alert"]')?.textContent?.trim()).toBe('Does not fit')
+    })
+
+    it('stops a retry and drops its warning once the change is refused', async () => {
+      await mountModal({
+        mode: 'edit',
+        draft,
+        step: { ...step, alert: { variant: 'warning', text: 'Careful' } },
+        apiError: 'Does not fit'
+      })
+
+      expect(dialog().querySelector('[data-slot="booking-confirm-alert"]')).toBeNull()
+      expect(button('Change booking').disabled).toBe(true)
+      expect(button('Back').disabled).toBe(false)
+    })
   })
 })

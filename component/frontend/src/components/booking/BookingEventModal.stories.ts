@@ -37,3 +37,26 @@ export const ApiError: Story = {
 export const Submitting: Story = {
   args: { submitting: true }
 }
+
+export const Edit: Story = {
+  args: { mode: 'edit', draft: { ...meta.args.draft, title: 'Render' } }
+}
+
+export const ChangeStep: Story = {
+  args: {
+    mode: 'edit',
+    step: {
+      title: 'Change this booking?',
+      description: `The booking will run from ${tomorrow} 11:00 to ${tomorrow} 12:00.`,
+      alert: {
+        variant: 'warning',
+        text: 'This time includes bookings with a lower priority. If you continue, they may be affected.'
+      },
+      action: 'Change booking'
+    }
+  }
+}
+
+export const Locked: Story = {
+  args: { mode: 'details', draft: { ...meta.args.draft, title: 'Render' } }
+}
