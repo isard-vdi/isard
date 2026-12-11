@@ -213,6 +213,7 @@ function onKeydown(e: KeyboardEvent) {
           v-for="segment in placedForLane(lane.id)"
           :key="segment.event.id"
           :event="segment.event"
+          :segment="segment"
           class="absolute overflow-hidden"
           :style="segmentStyle(segment, day, ctx.hourRange.value)"
         >

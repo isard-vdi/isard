@@ -7,7 +7,12 @@ import {
   SchedulerDayView,
   SchedulerMonthView
 } from '.'
-import type { SchedulerCreatePayload, SchedulerEvent, SchedulerSplit } from './types'
+import type {
+  SchedulerCreatePayload,
+  SchedulerEvent,
+  SchedulerEventChange,
+  SchedulerSplit
+} from './types'
 
 const meta: Meta<typeof Scheduler> = {
   title: 'Calendar/Scheduler',
@@ -534,6 +539,66 @@ export const CoarseSnap: Story = {
     template: `
       <div style="height: 600px;">
         <Scheduler v-model:view="view" v-model:anchor="anchorRef" :events="events" :snap-to-minutes="60" :allowed-views="['day', 'week']" @drag-create="onDragCreate">
+          <SchedulerToolbar />
+          <SchedulerDayView />
+          <SchedulerWeekView />
+        </Scheduler>
+      </div>
+    `
+  })
+}
+
+const editableEvents: SchedulerEvent[] = [
+  {
+    id: 'm1',
+    start: new Date(2026, 5, 9, 9, 0),
+    end: new Date(2026, 5, 9, 11, 0),
+    title: 'Move or stretch me',
+    movable: true,
+    resizable: ['start', 'end']
+  },
+  {
+    id: 'm2',
+    start: new Date(2026, 5, 10, 22, 0),
+    end: new Date(2026, 5, 11, 2, 0),
+    title: 'Across midnight',
+    movable: true,
+    resizable: ['start', 'end']
+  },
+  {
+    id: 'm3',
+    start: new Date(2026, 5, 11, 13, 0),
+    end: new Date(2026, 5, 11, 15, 0),
+    title: 'Only its end',
+    variant: 'success',
+    resizable: ['end']
+  },
+  {
+    id: 'm4',
+    start: new Date(2026, 5, 12, 10, 0),
+    end: new Date(2026, 5, 12, 11, 0),
+    title: 'Fixed',
+    variant: 'muted'
+  }
+]
+
+export const Editable: Story = {
+  render: () => ({
+    components: { Scheduler, SchedulerToolbar, SchedulerDayView, SchedulerWeekView },
+    setup() {
+      const anchorRef = ref(anchor)
+      const view = ref<'day' | 'week' | 'month'>('week')
+      const events = ref<SchedulerEvent[]>(editableEvents)
+      const onEventChange = ({ event, start, end }: SchedulerEventChange) => {
+        events.value = events.value.map((candidate) =>
+          candidate.id === event.id ? { ...candidate, start, end } : candidate
+        )
+      }
+      return { anchorRef, view, events, onEventChange }
+    },
+    template: `
+      <div style="height: 600px;">
+        <Scheduler v-model:view="view" v-model:anchor="anchorRef" :events="events" :allowed-views="['day', 'week']" :scroll-to-hour="8" @event-change="onEventChange">
           <SchedulerToolbar />
           <SchedulerDayView />
           <SchedulerWeekView />

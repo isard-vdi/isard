@@ -1178,3 +1178,294 @@ describe('Drag-create snapping', () => {
     w.unmount()
   })
 })
+
+describe('Moving and stretching events', () => {
+  // Monday 8 June 2026: the week shown runs from it to Sunday 14 June.
+  const at = (day: number, hours: number, minutes = 0) => new Date(2026, 5, day, hours, minutes)
+  const movable: TSchedulerEvent = {
+    id: 'm1',
+    title: 'Movable',
+    start: at(8, 9),
+    end: at(8, 10),
+    movable: true,
+    resizable: ['start', 'end']
+  }
+
+  function mountScheduler(
+    events: TSchedulerEvent[],
+    props: Record<string, unknown> = {},
+    view: 'day' | 'week' | 'month' = 'week'
+  ) {
+    return mount(Scheduler, {
+      props: { events, defaultView: view, defaultAnchor: at(8, 0), ...props },
+      slots: {
+        default: () => [h(SchedulerWeekView), h(SchedulerDayView), h(SchedulerMonthView)]
+      },
+      attachTo: document.body
+    })
+  }
+
+  type Wrapper = ReturnType<typeof mountScheduler>
+
+  const card = (w: Wrapper, title = 'Movable') => {
+    const found = w
+      .findAll('[data-slot="scheduler-event"]')
+      .filter((candidate) => candidate.text().startsWith(title))
+    if (!found.length) throw new Error(`no card ${title}`)
+    return found
+  }
+  const edges = (w: Wrapper, index = 0) =>
+    card(w)
+      [index].findAll('[data-edge]')
+      .map((edge) => edge.attributes('data-edge'))
+  const pointer = (type: string, clientX: number, clientY: number) => {
+    const event = new MouseEvent(type, { bubbles: true, clientX, clientY, button: 0 })
+    Object.defineProperty(event, 'pointerId', { value: 1 })
+    return event
+  }
+
+  // A lane is a day of 1440 pixels, a minute each, and the pressed day column spans x 0 to 100.
+  async function press(w: Wrapper, edge?: 'start' | 'end', clientX = 0) {
+    const element = card(w)[0].element
+    for (const slot of LAYOUT_SLOTS) {
+      const box = element.closest<HTMLElement>(`[data-slot="${slot}"]`)
+      if (box) {
+        box.getBoundingClientRect = () => ({ top: 0, left: 0, height: 1440, width: 100 }) as DOMRect
+      }
+    }
+    const target = edge ? element.querySelector(`[data-edge="${edge}"]`) : element
+    if (!target) throw new Error(`no ${edge} edge`)
+    target.dispatchEvent(pointer('pointerdown', clientX, 0))
+  }
+  async function move(dx: number, dy: number) {
+    window.dispatchEvent(pointer('pointermove', dx, dy))
+    await nextTick()
+  }
+  async function release(dx: number, dy: number) {
+    window.dispatchEvent(pointer('pointerup', dx, dy))
+    await nextTick()
+  }
+  async function drag(w: Wrapper, dx: number, dy: number, edge?: 'start' | 'end') {
+    await press(w, edge)
+    await move(dx, dy)
+    await release(dx, dy)
+  }
+  const LAYOUT_SLOTS = ['scheduler-week-lane', 'scheduler-day-column', 'scheduler-week-day']
+
+  const changes = (w: Wrapper) =>
+    (
+      (w.emitted('eventChange') ?? []) as [
+        { event: TSchedulerEvent; start: Date; end: Date; kind: string }
+      ][]
+    ).map(([change]) => ({
+      id: change.event.id,
+      start: change.start,
+      end: change.end,
+      kind: change.kind
+    }))
+
+  it('moves an event by whole snap steps', async () => {
+    const w = mountScheduler([movable])
+
+    await drag(w, 0, 50)
+
+    expect(changes(w)).toEqual([
+      { id: 'm1', start: at(8, 9, 45), end: at(8, 10, 45), kind: 'move' }
+    ])
+    w.unmount()
+  })
+
+  it('emits the event it was given, not the one drawn while dragging', async () => {
+    const w = mountScheduler([movable])
+
+    await drag(w, 0, 60)
+
+    const [[change]] = w.emitted('eventChange') as [[{ event: TSchedulerEvent }]]
+    expect(change.event).toEqual(movable)
+    w.unmount()
+  })
+
+  it('stretches the end to the snap grid, keeping the start', async () => {
+    const w = mountScheduler([movable])
+
+    await drag(w, 0, 37, 'end')
+
+    expect(changes(w)).toEqual([
+      { id: 'm1', start: at(8, 9), end: at(8, 10, 30), kind: 'resize-end' }
+    ])
+    w.unmount()
+  })
+
+  it('never stretches the start past one snap step before the end', async () => {
+    const w = mountScheduler([movable])
+
+    await drag(w, 0, 120, 'start')
+
+    expect(changes(w)).toEqual([
+      { id: 'm1', start: at(8, 9, 45), end: at(8, 10), kind: 'resize-start' }
+    ])
+    w.unmount()
+  })
+
+  it('moves an event to another day in the week view, within the days shown', async () => {
+    const w = mountScheduler([movable])
+
+    await drag(w, 100, 0)
+    await drag(w, 1000, 0)
+
+    expect(changes(w).map(({ start }) => start)).toEqual([at(9, 9), at(14, 9)])
+    w.unmount()
+  })
+
+  it('only changes the time in the day view', async () => {
+    const w = mountScheduler([movable], {}, 'day')
+
+    await drag(w, 100, 60)
+    await drag(w, 100, 60, 'end')
+
+    expect(changes(w)).toEqual([
+      { id: 'm1', start: at(8, 10), end: at(8, 11), kind: 'move' },
+      { id: 'm1', start: at(8, 9), end: at(8, 11), kind: 'resize-end' }
+    ])
+    w.unmount()
+  })
+
+  it('changes the day once the pointer is in the next column', async () => {
+    const w = mountScheduler([movable])
+
+    await press(w, undefined, 80)
+    await move(110, 0)
+    await release(110, 0)
+
+    expect(changes(w).map(({ start }) => start)).toEqual([at(9, 9)])
+    w.unmount()
+  })
+
+  it('stretches the end into a later day in the week view', async () => {
+    const w = mountScheduler([movable])
+
+    await drag(w, 100, 0, 'end')
+
+    expect(changes(w)).toEqual([{ id: 'm1', start: at(8, 9), end: at(9, 10), kind: 'resize-end' }])
+    w.unmount()
+  })
+
+  it('stretches the start into an earlier day, at the time under the pointer', async () => {
+    const w = mountScheduler([{ ...movable, start: at(9, 9), end: at(9, 10) }])
+
+    await drag(w, -100, 120, 'start')
+
+    expect(changes(w)).toEqual([
+      { id: 'm1', start: at(8, 11), end: at(9, 10), kind: 'resize-start' }
+    ])
+    w.unmount()
+  })
+
+  it('keeps an end stretched into an earlier day one snap step after the start', async () => {
+    const w = mountScheduler([{ ...movable, start: at(9, 9), end: at(9, 10) }])
+
+    await drag(w, -100, 0, 'end')
+
+    expect(changes(w)).toEqual([
+      { id: 'm1', start: at(9, 9), end: at(9, 9, 15), kind: 'resize-end' }
+    ])
+    w.unmount()
+  })
+
+  it('keeps a stretched edge inside the days shown', async () => {
+    const w = mountScheduler([movable])
+
+    await drag(w, 1000, 0, 'end')
+
+    expect(changes(w).map(({ end }) => end)).toEqual([at(14, 10)])
+    w.unmount()
+  })
+
+  it('shows the event where it would land while it is dragged', async () => {
+    const w = mountScheduler([movable])
+
+    await press(w)
+    await move(0, 60)
+
+    expect(card(w)[0].attributes('data-dragging')).toBe('true')
+    expect(card(w)[0].text()).toContain(
+      `${new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit' }).format(at(8, 10))}`
+    )
+    await release(0, 60)
+    expect(card(w)[0].attributes('data-dragging')).toBeUndefined()
+    w.unmount()
+  })
+
+  it('emits nothing for a press that does not move', async () => {
+    const w = mountScheduler([movable])
+
+    await drag(w, 2, 2)
+
+    expect(w.emitted('eventChange')).toBeFalsy()
+    w.unmount()
+  })
+
+  it('cancels the drag on Escape and puts the event back', async () => {
+    const w = mountScheduler([movable])
+
+    await press(w)
+    await move(0, 60)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    await release(0, 60)
+
+    expect(w.emitted('eventChange')).toBeFalsy()
+    expect(card(w)[0].attributes('data-dragging')).toBeUndefined()
+    w.unmount()
+  })
+
+  it('swallows the click that ends a drag, but not the next one', async () => {
+    const w = mountScheduler([movable])
+
+    await drag(w, 0, 60)
+    await card(w)[0].trigger('click')
+    await card(w)[0].trigger('click')
+
+    expect(w.emitted('eventClick')).toHaveLength(1)
+    w.unmount()
+  })
+
+  it('offers no handles and no drag on events that cannot change', async () => {
+    const fixed = { ...movable, movable: false, resizable: [] }
+    for (const [events, props] of [
+      [[fixed], {}],
+      [[movable], { readonly: true }],
+      [[{ ...movable, background: true }], {}]
+    ] as [TSchedulerEvent[], Record<string, unknown>][]) {
+      const w = mountScheduler(events, props)
+
+      expect(edges(w)).toEqual([])
+      await drag(w, 0, 60)
+
+      expect(w.emitted('eventChange')).toBeFalsy()
+      w.unmount()
+    }
+  })
+
+  it('offers no handles in the month view', () => {
+    const w = mountScheduler([movable], {}, 'month')
+
+    expect(edges(w)).toEqual([])
+    w.unmount()
+  })
+
+  it('offers each edge only on the day it falls in', () => {
+    const w = mountScheduler([{ ...movable, start: at(8, 22), end: at(9, 2) }])
+
+    expect([edges(w, 0), edges(w, 1)]).toEqual([['start'], ['end']])
+    w.unmount()
+  })
+
+  it('offers no handles on an event too short to stretch', () => {
+    const w = mountScheduler([{ ...movable, end: at(8, 9, 15) }])
+
+    expect(edges(w)).toEqual([])
+    expect(card(w)[0].classes()).toContain('cursor-grab')
+    w.unmount()
+  })
+})

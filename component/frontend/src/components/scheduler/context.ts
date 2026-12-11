@@ -1,9 +1,11 @@
 import { createContext } from 'reka-ui'
 import type { ComputedRef, Ref } from 'vue'
 import type {
+  SchedulerChangeKind,
   SchedulerCreatePayload,
   SchedulerDragRange,
   SchedulerEvent,
+  SchedulerPreview,
   SchedulerRange,
   SchedulerSplit,
   SchedulerView
@@ -41,6 +43,15 @@ export interface SchedulerContext {
 
   // Drag-create
   dragRange: Ref<SchedulerDragRange | null>
+
+  // Moving and stretching events
+  /** Where an event being dragged would land. */
+  preview: Ref<SchedulerPreview | null>
+  /** An event is being dragged. */
+  interacting: Ref<boolean>
+  startEventDrag: (event: SchedulerEvent, kind: SchedulerChangeKind | null, e: PointerEvent) => void
+  /** Whether a click is the end of a drag, and must not open the event. */
+  consumeEventClick: () => boolean
 
   now: Ref<Date>
 
