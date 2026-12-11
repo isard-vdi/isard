@@ -97,6 +97,16 @@ scheduler_client = ApiClient("scheduler")
 STG_ACTION_MAX_ATTEMPTS = 60
 
 
+GPU_NOTIFY_DEFAULT_MESSAGE = "This desktop will be stopped soon"
+
+
+def _qmp_notify(desktop_id, message):
+    engine_client.post(
+        "/engine/qmp/notify/" + desktop_id,
+        {"desktop_id": desktop_id, "message": message},
+    )
+
+
 def _stg_action_should_abandon(attempts, max_attempts=STG_ACTION_MAX_ATTEMPTS):
     """Whether a storage action has been deferred too many times to keep
     retrying (pure)."""
@@ -392,10 +402,7 @@ class Actions:
         ]
 
     def domain_qmp_notification(**kwargs):
-        engine_client.put(
-            "/engine/qmp/" + kwargs["domain_id"],
-            {"action": "message", "kwargs": {"message": kwargs["message"]}},
-        )
+        _qmp_notify(kwargs["domain_id"], kwargs["message"])
 
     def deployment_qmp_notification_kwargs(**kwargs):
         return [
@@ -439,10 +446,7 @@ class Actions:
                 .run(db.conn)
             )
         for domain_id in domains_ids:
-            engine_client.put(
-                "/engine/qmp/" + domain_id,
-                {"action": "message", "kwargs": {"message": kwargs["message"]}},
-            )
+            _qmp_notify(domain_id, kwargs["message"])
 
     ### GPUS SPECIFICS
     def gpu_desktops_notify_kwargs(**kwargs):
@@ -490,11 +494,17 @@ class Actions:
             "/engine/profile/gpu/started_domains/" + gpu_device
         )
         log.debug("-> We got " + str(domains_ids) + " domains id to be notified...")
+        message = kwargs.get("message") or GPU_NOTIFY_DEFAULT_MESSAGE
         for domain_id in domains_ids:
-            engine_client.put(
-                "/engine/qmp/" + domain_id,
-                {"action": "message", "message": kwargs["message"]},
-            )
+            try:
+                _qmp_notify(domain_id, message)
+            except Exception:
+                log.error(
+                    "Could not notify desktop "
+                    + domain_id
+                    + ": "
+                    + traceback.format_exc()
+                )
 
     def gpu_desktops_destroy_kwargs(**kwargs):
         return [

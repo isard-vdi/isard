@@ -336,21 +336,6 @@ def get_gpu_started_domains(payload, gpu_id):
     return jsonify(l_domains)
 
 
-@api.route("/engine/qmp/<string:desktop_id>", methods=["PUT"])
-@is_admin
-def send_qmp(payload, desktop_id):
-    ## This was done at bookings and only used from there.
-    ## Should be reformulated as per qmp/notify endpoint
-    ## maybe as /qmp/notify/custom/... for custom message.
-    command = request.get_json()
-    logs.main.info(
-        "NOT IMPLEMENTED. send_qmp: action: {}, kwargs: {}".format(
-            command["action"], str(command["kwargs"])
-        )
-    )
-    return jsonify(True)
-
-
 @api.route("/engine/qmp/notify/<string:desktop_id>", methods=["POST"])
 @is_admin
 def qmp_notify(payload, desktop_id):

@@ -1521,7 +1521,11 @@ def get_domains_started_in_vgpu(vgpu_id):
     with rethink_conn() as r_conn:
         rtable = r.table("vgpus")
 
-        profile = rtable.get(vgpu_id).pluck("vgpu_profile").run(r_conn)["vgpu_profile"]
+        profile = (
+            rtable.get(vgpu_id).pluck("vgpu_profile").run(r_conn).get("vgpu_profile")
+        )
+        if not profile:
+            return []
         mdevs = (
             rtable.get(vgpu_id)
             .pluck({"mdevs": [profile]})
