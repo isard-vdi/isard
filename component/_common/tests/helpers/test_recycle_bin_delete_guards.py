@@ -641,6 +641,12 @@ class TestABlockedEntryKeepsItsAncestors:
 
         capture._redis = real_task._redis
         monkeypatch.setattr(mod, "Task", capture)
+        stored = []
+        monkeypatch.setattr(
+            mod.purge_context,
+            "store",
+            lambda redis, covered, live: stored.append((covered, live)) or "ref-1",
+        )
 
         rb.delete_storage("agent-user")
 
@@ -648,7 +654,8 @@ class TestABlockedEntryKeepsItsAncestors:
         assert ("deleting", "rb-self") in events
         assert ("recycled", "rb-dep") in events
         # The kept disk is not handed to the worker as going away.
-        assert [k["covered_paths"] for k in kwargs] == [["/pool/s-self.qcow2"]]
+        assert [covered for covered, _ in stored] == [["/pool/s-self.qcow2"]]
+        assert [k["purge_ref"] for k in kwargs] == ["ref-1"]
 
     def test_a_parent_whose_child_is_purged_with_it_still_purges(self, cascade):
         mod, events, rb, tables, lane = cascade
@@ -659,3 +666,44 @@ class TestABlockedEntryKeepsItsAncestors:
         assert sorted(_queued(events)) == [("task", "rb-dep"), ("task", "rb-self")]
         assert ("deleting", "rb-self") in events
         assert ("deleting", "rb-dep") in events
+
+
+class TestPurgeJobsStayTiny:
+    """A delete job carries a ref, not the pass's lists."""
+
+    def test_the_job_kwargs_hold_a_ref_not_the_lists(self, cascade, monkeypatch):
+        import pickle
+
+        mod, events, rb, tables, lane = cascade
+        tables["recycle_bin"] = []
+        kwargs = []
+        real_task = mod.Task
+
+        def capture(*a, **k):
+            kwargs.append(k["job_kwargs"]["kwargs"])
+            return real_task(*a, **k)
+
+        capture._redis = real_task._redis
+        monkeypatch.setattr(mod, "Task", capture)
+        stored = []
+        monkeypatch.setattr(
+            mod.purge_context,
+            "store",
+            lambda redis, covered, live: stored.append((covered, live)) or "ref-1",
+        )
+        monkeypatch.setattr(
+            mod.r,
+            "table",
+            lambda name: _chain(
+                [{"id": f"live-{i}", "status": "ready"} for i in range(25000)]
+                if name == "storage"
+                else []
+            ),
+        )
+
+        rb.delete_storage("agent-user")
+
+        assert kwargs and all(k["purge_ref"] == "ref-1" for k in kwargs)
+        assert all("live_uuids" not in k and "covered_paths" not in k for k in kwargs)
+        assert all(len(pickle.dumps(k)) < 16 * 1024 for k in kwargs)
+        assert len(stored[0][1]) >= 25000
