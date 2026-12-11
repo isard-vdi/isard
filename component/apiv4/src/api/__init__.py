@@ -72,24 +72,32 @@ def _sync_haproxy_maps():
 
 
 def _wait_for_db_at_boot():
-    """Wait for RethinkDB at boot: a failed lifespan leaves the --reload parent alive and the container unhealthy."""
+    """Block until every RethinkDB table is writable and the config row exists."""
 
-    from rethinkdb.errors import ReqlDriverError
+    from rethinkdb import r
+    from rethinkdb.errors import ReqlDriverError, ReqlRuntimeError
 
     timeout_s = float(os.environ.get("APIV4_BOOT_DB_WAIT_S", "120"))
     delay_s = 2.0
     deadline = time.monotonic() + timeout_s
+    rethink = Maintenance._rethink
     while True:
         try:
-            with Maintenance._rethink._rdb_context():
-                return
-        except ReqlDriverError as e:
+            with rethink._rdb_context():
+                conn = rethink._rdb_connection
+                r.db(conn.db).wait(wait_for="ready_for_writes", timeout=5).run(conn)
+                if r.table("config").get(1).run(conn) is not None:
+                    return
+            error = "config row not populated yet"
+        except (ReqlDriverError, ReqlRuntimeError) as e:
+            error = e
             if time.monotonic() >= deadline:
                 raise
-            log.warning(
-                "RethinkDB not reachable at boot, retrying in %ss: %s", delay_s, e
-            )
-            time.sleep(delay_s)
+        else:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"RethinkDB not ready at boot: {error}")
+        log.warning("RethinkDB not ready at boot, retrying in %ss: %s", delay_s, error)
+        time.sleep(delay_s)
 
 
 def _initialize_state_at_boot():
