@@ -228,7 +228,7 @@ def test_prepare_recreate_with_ready_template_builds_plan(recreate_env):
 # --------------------------------------------------------------------------- #
 @pytest.fixture
 def edit_env(monkeypatch, rdb):
-    state = {"status": "Stopped", "booking_checked": False, "recreated": False}
+    state = {"status": "Stopped", "booking_checked": False, "created": None}
     dep = _dep_row()
 
     def get_document(cls, table, item_id, keys=None, invalidate=False):
@@ -252,16 +252,24 @@ def edit_env(monkeypatch, rdb):
         umod.DeploymentUsers, "check_no_scheduled_booking", classmethod(_booking)
     )
     monkeypatch.setattr(
-        umod.DeploymentUsers, "get_selected_users", classmethod(lambda cls, *a, **k: [])
+        umod.DeploymentUsers,
+        "get_selected_users",
+        classmethod(
+            lambda cls, payload, selected, *a, **k: [
+                {"id": user_id} for user_id in selected.get("users") or []
+            ]
+        ),
     )
     monkeypatch.setattr(
         umod.Caches, "invalidate_cache", classmethod(lambda cls, *a, **k: None)
     )
 
-    def _recreate(cls, payload, did):
-        state["recreated"] = True
+    def _create_added(cls, payload, did, *, user_ids=(), tag_desktop_ids=()):
+        state["created"] = user_ids
 
-    monkeypatch.setattr(mod.DeploymentsProcessed, "recreate", classmethod(_recreate))
+    monkeypatch.setattr(
+        mod.DeploymentsProcessed, "create_added_desktops", classmethod(_create_added)
+    )
     return state
 
 
@@ -279,23 +287,24 @@ def test_edit_users_not_ready_template_raises_before_mutation(edit_env):
     with pytest.raises(Error) as exc:
         DU.edit_deployment_users({"user_id": "u-1"}, "dep-1", _allowed())
     assert exc.value.error["description_code"] == "template_not_ready"
-    # Fired before any side effect: no booking check, no allowed write, no recreate.
+    # Fired before any side effect: no booking check, no allowed write, no desktops.
     assert edit_env["booking_checked"] is False
-    assert edit_env["recreated"] is False
+    assert edit_env["created"] is None
 
 
 def test_edit_users_ready_template_proceeds(edit_env):
-    # Control: ready template -> runs through to recreate without raising.
+    # Control: ready template -> runs through to the added users' desktops.
     edit_env["status"] = "Stopped"
-    assert DU.edit_deployment_users({"user_id": "u-1"}, "dep-1", _allowed()) is None
-    assert edit_env["recreated"] is True
+    added = DU.edit_deployment_users({"user_id": "u-1"}, "dep-1", _allowed())
+    assert added == ["u-1", "u-2"]
+    assert edit_env["created"] == ["u-1", "u-2"]
 
 
 # --------------------------------------------------------------------------- #
 # validate_deployment_edit (PUT /item/deployment/{id})
 #
 # ``update_deployment`` edits, adds and deletes desktops before the users and
-# the final ``recreate``, which derives the missing desktops from every
+# the final ``create_added_desktops``, which plans the desktops from every
 # remaining recipe. A not-ready recipe template must therefore be rejected
 # here, before the first write, not later in ``edit_deployment_users``.
 # --------------------------------------------------------------------------- #
@@ -357,8 +366,8 @@ def test_validate_edit_new_users_not_ready_template_raises(validate_env):
 
 
 def test_validate_edit_new_desktop_with_not_ready_recipe_raises(validate_env):
-    # The new desktop's template is ready, but recreate would also derive the
-    # existing "bad" recipe's desktops.
+    # The new desktop's template is ready, but creating its desktops also
+    # plans the existing "bad" recipe.
     validate_env["bad_status"] = "Downloading"
     with pytest.raises(Error) as exc:
         DP.validate_deployment_edit(

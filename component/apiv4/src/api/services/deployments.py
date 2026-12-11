@@ -293,8 +293,15 @@ class DeploymentService:
                 for desktop in deployment_data["desktops_to_edit"]
             ]
 
-        existing_desktops = RethinkDeployment.get(deployment_id)
-        existing_desktops = existing_desktops["create_dict"]
+        deployment = RethinkDeployment.get(deployment_id)
+        # The Vue 3 form always sends the alloweds back: unchanged, they are
+        # no users edit and must not block the edit or create any desktop.
+        if "allowed" in deployment_data and CommonDeploymentUsers.same_allowed(
+            deployment.get("allowed"), deployment_data["allowed"]
+        ):
+            deployment_data.pop("allowed")
+
+        existing_desktops = deployment["create_dict"]
         existing_names = [
             desktop["name"]
             for desktop in existing_desktops
@@ -335,10 +342,7 @@ class DeploymentService:
         for name in final_new_names:
             CommonDeploymentUsers.get_selected_users(
                 payload,
-                deployment_data.get(
-                    "allowed",
-                    RethinkDeployment.get(deployment_id)["allowed"],
-                ),
+                deployment_data.get("allowed", deployment["allowed"]),
                 name,
                 existing_desktops_error=True,
                 excluded_deployment_id=deployment_id,
@@ -351,7 +355,6 @@ class DeploymentService:
             deployment_data,
         )
 
-        alloweds_edited = "allowed" in deployment_data
         if desktops_to_edit := deployment_data.pop("desktops_to_edit", None):
             ## Edit desktops with tag_desktop_id
             CommonDeployments.edit_deployment_desktops(
@@ -360,9 +363,10 @@ class DeploymentService:
                 desktops_to_edit,
             )
 
+        added_tag_desktop_ids = []
         if desktops_to_create := deployment_data.pop("desktops_to_create", None):
             ## Add new desktops
-            CommonDeployments.add_desktops_to_deployment(
+            added_tag_desktop_ids = CommonDeployments.add_desktops_to_deployment(
                 payload,
                 deployment_id,
                 desktops_to_create,
@@ -380,15 +384,21 @@ class DeploymentService:
             )
 
         # Edit the deployment data
-        CommonDeployments.edit_deployment_data(
+        added_user_ids = CommonDeployments.edit_deployment_data(
             payload,
             deployment_id,
             deployment_data,
         )
 
-        # Create the missing desktops for the new users
-        if alloweds_edited or desktops_to_create:
-            CommonDeployments.recreate(payload, deployment_id)
+        # Create only the desktops the edit adds: the desktops the owner
+        # deleted stay deleted
+        if added_user_ids or added_tag_desktop_ids:
+            CommonDeployments.create_added_desktops(
+                payload,
+                deployment_id,
+                user_ids=added_user_ids,
+                tag_desktop_ids=added_tag_desktop_ids,
+            )
 
         # invalidate cache
         Caches.invalidate_cache("deployments", deployment_id)
@@ -742,7 +752,7 @@ class DeploymentService:
         """Edit the allowed users/groups of a deployment.
 
         Updates the deployment's allowed list, deletes desktops for removed
-        users, and recreates desktops for the new user set.
+        users, and creates desktops for the users it adds.
         """
         if not RethinkDeployment.exists(deployment_id):
             raise Error(
