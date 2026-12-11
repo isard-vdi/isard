@@ -78,7 +78,7 @@ function selectNearestOption(selector, target) {
 }
 
 // The backend refuses more vGPU profiles per desktop than this.
-var MAX_VGPU_PROFILES = 4;
+var MAX_VGPU_PROFILES = 8;
 
 // One option per reservable: a value repeated per hypervisor is preselected and
 // sent once per copy, and the API refuses duplicate profiles.

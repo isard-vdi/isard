@@ -63,16 +63,13 @@ describe('isVgpuSelectable', () => {
     expect(isVgpuSelectable({ id: 'e', hypervisor_groups: [2] }, selected, opts, 3)).toBe(false)
   })
 
-  it('uses MAX_VGPU_PROFILES = 4 by default', () => {
-    expect(MAX_VGPU_PROFILES).toBe(4)
-    const selected = ['a', 'b', 'd', 'x']
-    expect(
-      isVgpuSelectable({ id: 'y', hypervisor_groups: [2] }, selected, [
-        ...opts,
-        { id: 'x', hypervisor_groups: [2] },
-        { id: 'y', hypervisor_groups: [2] }
-      ])
-    ).toBe(false)
+  it('uses MAX_VGPU_PROFILES = 8 by default', () => {
+    expect(MAX_VGPU_PROFILES).toBe(8)
+    const pool = Array.from({ length: 9 }, (_, i) => ({ id: `p${i}`, hypervisor_groups: [2] }))
+    const seven = pool.slice(0, 7).map((o) => o.id)
+    const eight = pool.slice(0, 8).map((o) => o.id)
+    expect(isVgpuSelectable(pool[7], seven, pool)).toBe(true)
+    expect(isVgpuSelectable(pool[8], eight, pool)).toBe(false)
   })
 })
 
