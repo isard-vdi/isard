@@ -2288,8 +2288,7 @@
             "overlap": "Ya hay una reserva en este horario."
           },
           "details": {
-            "modal-title": "Reserva",
-            "description": "Consulta esta reserva."
+            "modal-title": "Reserva"
           },
           "delete": {
             "button": "Borrar",

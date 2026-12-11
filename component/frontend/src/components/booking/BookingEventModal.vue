@@ -97,9 +97,6 @@ interface FieldMeta {
 const showsError = (meta: FieldMeta) =>
   !readonly.value && (meta.isTouched || form.state.submissionAttempts > 0) && !meta.isValid
 
-const boxClass = (meta: FieldMeta) =>
-  showsError(meta) ? 'border-error-600 focus-within:border-error-600' : 'border-gray-warm-500'
-
 const BOOKING_ERROR_CODES = ['past-booking', 'end-before-start', 'minimum-time']
 
 const fieldLabel = (name: FieldName) =>
@@ -140,9 +137,7 @@ const fields: { name: FieldName; type: 'text' | 'date' | 'time'; required: boole
     :open="open"
     size="lg"
     :title="t(`components.bookings.item.modal.${readonly ? 'details' : 'create'}.modal-title`)"
-    :description="
-      t(`components.bookings.item.modal.${readonly ? 'details' : 'create'}.description`)
-    "
+    :description="readonly ? undefined : t('components.bookings.item.modal.create.description')"
     @close="emit('close')"
   >
     <slot name="details" />
@@ -159,10 +154,7 @@ const fields: { name: FieldName; type: 'text' | 'date' | 'time'; required: boole
           <FieldLabel :for="inputId('title')" :required="false">
             {{ fieldLabel('title') }}
           </FieldLabel>
-          <InputGroup
-            :destructive="showsError(field.state.meta)"
-            :class="boxClass(field.state.meta)"
-          >
+          <InputGroup :readonly="readonly" :destructive="showsError(field.state.meta)">
             <Input
               :id="inputId('title')"
               :name="field.name"
@@ -189,10 +181,7 @@ const fields: { name: FieldName; type: 'text' | 'date' | 'time'; required: boole
           <FieldLabel :for="inputId(item.name)" :required="item.required && !readonly">
             {{ fieldLabel(item.name) }}
           </FieldLabel>
-          <InputGroup
-            :destructive="showsError(field.state.meta)"
-            :class="boxClass(field.state.meta)"
-          >
+          <InputGroup :readonly="readonly" :destructive="showsError(field.state.meta)">
             <Input
               :id="inputId(item.name)"
               :name="field.name"

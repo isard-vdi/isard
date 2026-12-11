@@ -3136,8 +3136,7 @@
             "overlap": "Dagoeneko badago erreserba bat ordutegi horretan."
           },
           "details": {
-            "modal-title": "Erreserba",
-            "description": "Kontsultatu erreserba hau."
+            "modal-title": "Erreserba"
           },
           "delete": {
             "button": "Ezabatu",

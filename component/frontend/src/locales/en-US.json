@@ -3121,8 +3121,7 @@
             "overlap": "There is already a booking at this time."
           },
           "details": {
-            "modal-title": "Booking",
-            "description": "Review this booking."
+            "modal-title": "Booking"
           },
           "delete": {
             "button": "Delete",
