@@ -121,3 +121,55 @@ def test_a_start_whose_stats_were_not_written_stays_charged(mock_update_field):
     with patch("engine.models.balancers.release_pending_start") as release:
         w._update_stats_if_needed(_action(), 0.0, [], 0.0)
     release.assert_not_called()
+
+
+def _start_worker(vfio_ok):
+    w = _build_worker()
+    w._refuse_start_while_held = MagicMock(return_value=False)
+    w._is_old_ovs_hypervisor = MagicMock(return_value=False)
+    w._ensure_vfio_device = MagicMock(side_effect=lambda bdf: vfio_ok[bdf])
+    w._execute_libvirt_with_timeout = MagicMock(side_effect=RuntimeError("stop"))
+    w._handle_libvirt_error_in_start_domain = MagicMock()
+    w._pick_createxml_timeout = MagicMock(return_value=30)
+    w.h = MagicMock()
+    return w
+
+
+def _two_card_action():
+    return {
+        **_action(),
+        "xml": "<domain/>",
+        "profile": "passthrough",
+        "pci_bus_id": "pci_0000_e6_00_0",
+        "pci_bus_ids": ["pci_0000_e6_00_0", "pci_0000_e7_00_0"],
+    }
+
+
+@patch("engine.services.threads.hyp_worker_thread.update_domain_status")
+def test_start_checks_the_vfio_node_of_every_passed_through_card(mock_status):
+    w = _start_worker({"pci_0000_e6_00_0": True, "pci_0000_e7_00_0": True})
+    w._handle_start_domain(_two_card_action(), 0.0, [])
+    assert [c.args[0] for c in w._ensure_vfio_device.call_args_list] == [
+        "pci_0000_e6_00_0",
+        "pci_0000_e7_00_0",
+    ]
+    w._execute_libvirt_with_timeout.assert_called_once()
+
+
+@patch("engine.services.threads.hyp_worker_thread.update_domain_status")
+def test_start_fails_when_the_second_card_is_not_bound_to_vfio(mock_status):
+    w = _start_worker({"pci_0000_e6_00_0": True, "pci_0000_e7_00_0": False})
+    w._handle_start_domain(_two_card_action(), 0.0, [])
+    mock_status.assert_called_once()
+    assert mock_status.call_args.args[0] == "Failed"
+    assert mock_status.call_args.kwargs["detail"] == "GPU not bound to vfio-pci driver"
+    w._execute_libvirt_with_timeout.assert_not_called()
+
+
+@patch("engine.services.threads.hyp_worker_thread.update_domain_status")
+def test_start_without_the_card_list_still_checks_the_single_card(mock_status):
+    w = _start_worker({"pci_0000_e6_00_0": True})
+    action = _two_card_action()
+    del action["pci_bus_ids"]
+    w._handle_start_domain(action, 0.0, [])
+    w._ensure_vfio_device.assert_called_once_with("pci_0000_e6_00_0")

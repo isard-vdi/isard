@@ -418,6 +418,7 @@ class UiActions(object):
             else:
                 # GPU path: reserve EVERY requested profile on a single host.
                 reserved = []  # [(gpu_id, uuid, profile)] for rollback
+                passthrough_pci_bus_ids = []
                 pinned_hyp = list(forced_hyp) if forced_hyp else None
                 primary_extra = None
                 placement_failed = False
@@ -544,6 +545,8 @@ class UiActions(object):
                             return False
                         if ei.get("profile") == "passthrough":
                             xml = add_qemu_pcie_reserve(xml)
+                            if ei.get("pci_bus_id"):
+                                passthrough_pci_bus_ids.append(ei["pci_bus_id"])
                         reserved.append((ei["gpu_id"], ei["uid"], ei["profile"]))
                         if primary_extra is None:
                             primary_extra = ei
@@ -578,7 +581,7 @@ class UiActions(object):
 
                 is_gpu = True
                 next_hyp = pinned_hyp[0]
-                extra_info = primary_extra
+                extra_info = {**primary_extra, "pci_bus_ids": passthrough_pci_bus_ids}
             if next_hyp is not False:
                 # Flag the slow-VFIO path so the worker can extend its
                 # libvirt createXML timeout for this action (see
@@ -861,6 +864,8 @@ class UiActions(object):
                     dict_action["profile"] = extra_info.get("profile", False)
                     dict_action["vgpu_id"] = extra_info["gpu_id"]
                     dict_action["pci_bus_id"] = extra_info.get("pci_bus_id")
+                    if "pci_bus_ids" in extra_info:
+                        dict_action["pci_bus_ids"] = extra_info["pci_bus_ids"]
                     dict_action["companion_pci_bdfs"] = (
                         extra_info.get("companion_pci_bdfs") or []
                     )
