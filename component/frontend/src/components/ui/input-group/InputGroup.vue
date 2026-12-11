@@ -6,6 +6,7 @@ const props = defineProps<{
   class?: HTMLAttributes['class']
   destructive?: boolean
   disabled?: boolean
+  readonly?: boolean
 }>()
 </script>
 
@@ -38,6 +39,10 @@ const props = defineProps<{
 
         // Disabled state
         props.disabled && ' bg-gray-warm-100',
+
+        // Read-only state: looks inert, so it is not mistaken for an editable field
+        props.readonly &&
+          'bg-gray-warm-100 text-gray-warm-700 [&>input]:cursor-default [&>input]:placeholder:text-transparent',
 
         props.class
       )

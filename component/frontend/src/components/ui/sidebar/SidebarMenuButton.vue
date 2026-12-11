@@ -14,6 +14,7 @@ const props = withDefaults(
   defineProps<
     SidebarMenuButtonProps & {
       tooltip?: string | Component
+      tooltipHidden?: boolean
     }
   >(),
   {
@@ -26,7 +27,7 @@ const props = withDefaults(
 
 const { isMobile, state } = useSidebar()
 
-const delegatedProps = reactiveOmit(props, 'tooltip')
+const delegatedProps = reactiveOmit(props, 'tooltip', 'tooltipHidden')
 </script>
 
 <template>
@@ -41,6 +42,7 @@ const delegatedProps = reactiveOmit(props, 'tooltip')
       </SidebarMenuButtonChild>
     </TooltipTrigger>
     <TooltipContent
+      v-if="!tooltipHidden"
       :title="typeof tooltip === 'string' ? tooltip : ''"
       side="right"
       align="center"

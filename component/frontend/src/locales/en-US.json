@@ -8,6 +8,10 @@
       "item": {
         "title": "Bookings",
         "subtitle": "Book time on a desktop or deployment"
+      },
+      "summary": {
+        "title": "Booking summary",
+        "subtitle": "All your bookings in one calendar"
       }
     },
     "notification-title-template": "({n}) {title}",
@@ -3117,8 +3121,7 @@
             "overlap": "There is already a booking at this time."
           },
           "details": {
-            "modal-title": "Booking",
-            "description": "Review this booking."
+            "modal-title": "Booking"
           },
           "delete": {
             "button": "Delete",
@@ -3131,6 +3134,18 @@
         "past-booking": "Can't create a booking in the past",
         "end-before-start": "The booking end time can't be before the start time",
         "minimum-time": "The booking must last at least 5 minutes"
+      },
+      "summary": {
+        "empty": "You have no bookings in this period.",
+        "open-desktop": "Open desktop bookings",
+        "open-deployment": "Open deployment bookings",
+        "filter": {
+          "label": "Show bookings of",
+          "placeholder": "Search desktops and deployments",
+          "group-desktop": "Desktops",
+          "group-deployment": "Deployments",
+          "all-hidden": "All items are hidden. Pick some above to see their bookings."
+        }
       }
     },
     "calendar": {

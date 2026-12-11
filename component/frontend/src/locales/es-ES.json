@@ -8,6 +8,10 @@
       "item": {
         "title": "Reservas",
         "subtitle": "Reserva tiempo para un escritorio o despliegue"
+      },
+      "summary": {
+        "title": "Resumen de reservas",
+        "subtitle": "Todas tus reservas en un solo calendario"
       }
     },
     "notification-title-template": "({n}) {title}",
@@ -2284,8 +2288,7 @@
             "overlap": "Ya hay una reserva en este horario."
           },
           "details": {
-            "modal-title": "Reserva",
-            "description": "Consulta esta reserva."
+            "modal-title": "Reserva"
           },
           "delete": {
             "button": "Borrar",
@@ -2298,6 +2301,18 @@
         "past-booking": "No puedes crear una reserva en el pasado",
         "end-before-start": "La hora de fin de la reserva no puede ser anterior a la hora de inicio",
         "minimum-time": "La reserva debe durar al menos 5 minutos"
+      },
+      "summary": {
+        "empty": "No tienes ninguna reserva en este periodo.",
+        "open-desktop": "Abrir las reservas del escritorio",
+        "open-deployment": "Abrir las reservas del despliegue",
+        "filter": {
+          "label": "Mostrar las reservas de",
+          "placeholder": "Buscar escritorios y despliegues",
+          "group-desktop": "Escritorios",
+          "group-deployment": "Despliegues",
+          "all-hidden": "Todos los elementos están ocultos. Elige alguno arriba para ver sus reservas."
+        }
       }
     },
     "calendar": {

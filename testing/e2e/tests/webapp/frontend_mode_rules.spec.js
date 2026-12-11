@@ -1588,7 +1588,7 @@ test.describe('Config — Frontend mode rules (admin webapp)', () => {
       expect(await preferredFrontend(page)).toBeNull()
     })
 
-    test('C10: an `actual` user reaches their bookings in the old frontend (CE-03)', async ({
+    test('C10: an `actual` user reaches their bookings in the new frontend (CE-03)', async ({
       apiv4Admin,
       targets,
     }, testInfo) => {
@@ -1608,15 +1608,19 @@ test.describe('Config — Frontend mode rules (admin webapp)', () => {
         (r) => pathOf(r.url()) === '/api/v4/items/bookings' && r.request().method() === 'GET',
         { timeout: 30000 },
       )
-      await page.locator('[data-sidebar="sidebar"] a[href="/booking/summary"]').first().click()
-      await expectOldFrontend(page, '/booking/summary')
+      await page
+        .locator('[data-sidebar="sidebar"] a[href="/frontend/bookings/summary"]')
+        .first()
+        .click()
+      await expectNewFrontend(page, '/frontend/bookings/summary')
       expect((await bookings).status()).toBe(200)
-      await expect(page.locator('#main-layout .calendar-container')).toBeVisible()
+      await expect(page.locator('[data-slot="scheduler-next-button"]')).toBeVisible()
       await expectNoToggler(page)
-      await expect(page).toHaveURL(urlFor('/booking/summary'))
+      await expect(page).toHaveURL(urlFor('/frontend/bookings/summary'))
 
+      // The old route is no longer exempt: `actual` sends it to the new summary.
       await page.goto('/booking/summary')
-      await expectOldFrontend(page, '/booking/summary')
+      await expectNewFrontend(page, '/frontend/bookings/summary')
 
       await page.goto('/desktops')
       await expectNewFrontend(page, '/frontend/desktops')

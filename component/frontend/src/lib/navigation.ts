@@ -83,14 +83,14 @@ const sidebarItems: ComputedRef<Record<string, Record<string, SidebarItem>>> = c
         key: 'bookings',
         label: i18n.global.t('components.sidebar.bookings.title'),
         icon: 'calendar-date',
-        href: '/booking/summary',
+        route: 'bookings-summary',
         selected: false,
         subItems: [
           {
             key: 'summary',
             label: i18n.global.t('components.sidebar.bookings.summary'),
             icon: 'calendar-check-01',
-            href: '/booking/summary',
+            route: 'bookings-summary',
             selected: false
           },
           {
@@ -171,7 +171,7 @@ const sidebarItemsByRole: {
 } = {
   admin: ['desktops', 'templates', 'media', 'deployments', 'bookings'],
   manager: ['desktops', 'templates', 'media', 'deployments', 'bookings'],
-  advanced: ['desktops', 'templates', 'media', 'deployments'],
+  advanced: ['desktops', 'templates', 'media', 'deployments', 'bookings'],
   user: ['desktops', 'bookings', 'userSharedDeployments']
 }
 
@@ -224,8 +224,7 @@ export const sidebarItemsToShow = (
       return {
         ...item,
         subItems: undefined,
-        route: undefined,
-        href: '/booking/summary'
+        route: 'bookings-summary'
       }
     }
     return item
@@ -350,12 +349,12 @@ export function getRoleTopBarItems(role: Role) {
       key: 'bookings',
       label: t('components.sidebar.bookings.title'),
       icon: 'calendar',
-      href: '/booking/summary',
+      to: 'bookings-summary',
       subItems: [
         {
           key: 'summary',
           label: t('components.sidebar.bookings.summary'),
-          href: '/booking/summary'
+          to: 'bookings-summary'
         },
         {
           key: 'planning',

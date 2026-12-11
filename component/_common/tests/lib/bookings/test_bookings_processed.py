@@ -831,7 +831,19 @@ class TestGetUserBookingsOwner:
 
         return datetime.now(pytz.UTC) + timedelta(minutes=mins)
 
-    def test_owner_without_a_desktop_sees_their_deployment_booking(self, monkeypatch):
+    @pytest.mark.parametrize(
+        "owned,co_owned,member_of",
+        [
+            ([], [], []),
+            (["dep1"], ["dep2"], []),
+            ([], ["dep2"], []),
+            ([], [], ["dep3"]),  # a member: only a desktop tagged with the deployment
+            (["dep1"], [], ["dep1", "dep3"]),
+        ],
+    )
+    def test_owner_without_a_desktop_sees_their_deployment_booking(
+        self, monkeypatch, owned, co_owned, member_of
+    ):
         from isardvdi_common.lib.bookings import bookings as mod
 
         owner_booking = {
@@ -848,8 +860,11 @@ class TestGetUserBookingsOwner:
             ("bookings", "item_type_user", "desktop"): [],
             ("bookings", "item_type-id", "deployment"): [],
             ("bookings", "item_type_user", "deployment"): [owner_booking],
-            ("domains", "kind_user", "desktop"): [],
+            ("deployments", "user", "owner"): owned,
+            ("deployments", "co_owners", "owner"): co_owned,
+            ("domains", "kind_user", "desktop"): member_of,
         }
+        deployment_keys = []
 
         class _Ctx:
             def __enter__(self):
@@ -862,9 +877,12 @@ class TestGetUserBookingsOwner:
             def __init__(self, table):
                 self.table, self.index, self.key0 = table, None, None
 
-            def get_all(self, key, index=None):
+            def get_all(self, *keys, index=None):
                 self.index = index
-                self.key0 = key[0] if isinstance(key, (list, tuple)) else key
+                first = keys[0] if keys else None
+                self.key0 = first[0] if isinstance(first, list) else first
+                if (self.table, index) == ("bookings", "item_type-id"):
+                    deployment_keys.extend(keys)
                 return self
 
             def filter(self, *a, **kw):
@@ -908,6 +926,9 @@ class TestGetUserBookingsOwner:
         ids = [b["id"] for b in result]
         assert "bk-dep" in ids
         assert ids.count("bk-dep") == 1  # no duplicate
+        assert sorted(deployment_keys) == sorted(
+            ["deployment", dep] for dep in set(owned + co_owned + member_of)
+        )
 
 
 def _iso_g3(mins):

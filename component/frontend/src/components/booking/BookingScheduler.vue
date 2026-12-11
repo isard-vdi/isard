@@ -62,23 +62,25 @@ const stickyTop = computed(() => ({
     @drag-create="(payload) => emit('dragCreate', payload)"
     @event-click="(payload) => emit('eventClick', payload)"
   >
-    <div
-      ref="toolbar"
-      class="sticky top-16 z-20 flex flex-wrap items-center justify-between gap-2 bg-base-white py-2"
-    >
-      <div class="flex items-center gap-2">
-        <SchedulerPrevButton :aria-label="t('components.calendar.previous')" />
-        <SchedulerTodayButton>{{ t('components.calendar.today') }}</SchedulerTodayButton>
-        <SchedulerNextButton :aria-label="t('components.calendar.next')" />
-        <SchedulerHeading class="ml-1" />
+    <div ref="toolbar" class="@container sticky top-16 z-20 bg-base-white py-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <SchedulerPrevButton :aria-label="t('components.calendar.previous')" />
+          <SchedulerTodayButton>{{ t('components.calendar.today') }}</SchedulerTodayButton>
+          <SchedulerNextButton :aria-label="t('components.calendar.next')" />
+          <SchedulerHeading class="ml-1" />
+        </div>
+        <!-- Wide toolbar: between the date and the view switcher. Narrow: a row of its own below them. -->
+        <div
+          class="order-last flex basis-full justify-start @4xl:order-none @4xl:flex-1 @4xl:basis-auto @4xl:justify-center"
+        >
+          <slot name="toolbar" />
+        </div>
+        <SchedulerViewSwitcher
+          :labels="viewLabels"
+          :aria-label="t('components.calendar.views-label')"
+        />
       </div>
-      <div class="flex flex-1 justify-center">
-        <slot name="toolbar" />
-      </div>
-      <SchedulerViewSwitcher
-        :labels="viewLabels"
-        :aria-label="t('components.calendar.views-label')"
-      />
     </div>
     <SchedulerWeekView class="overflow-visible" />
     <SchedulerDayView class="overflow-visible" />

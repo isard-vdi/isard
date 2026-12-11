@@ -125,9 +125,6 @@ interface FieldMeta {
 const showsError = (meta: FieldMeta) =>
   (meta.isTouched || form.state.submissionAttempts > 0) && !meta.isValid
 
-const boxClass = (meta: FieldMeta) =>
-  showsError(meta) ? 'border-error-600 focus-within:border-error-600' : 'border-gray-warm-500'
-
 const fieldLabel = (name: FieldName) =>
   t(
     {
@@ -207,7 +204,6 @@ const stateNote = computed(() => {
               :id="inputId('cardId')"
               :aria-invalid="showsError(field.state.meta)"
               :aria-describedby="describedBy('cardId', field.state.meta)"
-              :class="showsError(field.state.meta) && 'border-error-600'"
               @blur="field.handleBlur"
             >
               <SelectValue :placeholder="t('components.planning.modal.select-card')" />
@@ -241,7 +237,6 @@ const stateNote = computed(() => {
               :id="inputId('subitemId')"
               :aria-invalid="showsError(field.state.meta)"
               :aria-describedby="describedBy('subitemId', field.state.meta)"
-              :class="showsError(field.state.meta) && 'border-error-600'"
               @blur="field.handleBlur"
             >
               <SelectValue :placeholder="t('components.planning.modal.select-profile')" />
@@ -266,10 +261,7 @@ const stateNote = computed(() => {
           <FieldLabel :for="inputId(item.name)" :required="!locked(item.name)">
             {{ fieldLabel(item.name) }}
           </FieldLabel>
-          <InputGroup
-            :destructive="showsError(field.state.meta)"
-            :class="boxClass(field.state.meta)"
-          >
+          <InputGroup :destructive="showsError(field.state.meta)">
             <Input
               :id="inputId(item.name)"
               :name="field.name"

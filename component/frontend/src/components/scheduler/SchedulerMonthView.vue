@@ -79,19 +79,25 @@ function onCellClick(day: Date) {
         :style="{ gridTemplateColumns: 'repeat(7, minmax(0, 1fr))' }"
       >
         <div v-for="day in week" :key="day.toISOString()" role="gridcell" class="flex">
-          <button
-            type="button"
+          <!-- A div, not a button: the event cards inside are buttons, and controls cannot nest. -->
+          <div
             data-slot="scheduler-month-day"
             :class="
               cn(
-                'flex flex-col items-stretch text-left p-1 gap-0.5 bg-base-white w-full',
-                'hover:bg-gray-warm-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700',
-                !isCurrentMonth(day) && 'text-gray-warm-400'
+                'flex flex-col items-stretch text-left p-1 gap-0.5 bg-base-white w-full cursor-pointer',
+                'hover:bg-gray-warm-50',
+                !isCurrentMonth(day) && 'text-gray-warm-500'
               )
             "
             @click="onCellClick(day)"
           >
-            <span class="text-sm font-medium self-end">{{ day.getDate() }}</span>
+            <button
+              type="button"
+              data-slot="scheduler-month-day-number"
+              class="self-end rounded-sm px-1 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
+            >
+              {{ day.getDate() }}
+            </button>
             <SchedulerEvent
               v-for="event in eventsForDay(day).slice(0, 3)"
               :key="event.id"
@@ -105,7 +111,7 @@ function onCellClick(day: Date) {
             <span v-if="eventsForDay(day).length > 3" class="text-xs text-gray-warm-500">{{
               props.moreLabel(eventsForDay(day).length - 3)
             }}</span>
-          </button>
+          </div>
         </div>
       </div>
     </div>

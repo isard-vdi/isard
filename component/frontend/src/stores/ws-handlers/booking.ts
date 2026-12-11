@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/vue-query'
 
-const BOOKING_QUERY_IDS = ['getBookingDesktop', 'getBookingDeployment']
+const BOOKING_QUERY_IDS = ['getUserBookings', 'getBookingDesktop', 'getBookingDeployment']
 
 // A burst of bookingitem events is coalesced into one refetch; the payload is
 // ignored because availability depends on other items' bookings too.

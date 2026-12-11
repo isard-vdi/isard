@@ -1,8 +1,10 @@
 <script lang="ts" setup>
 import type { HTMLAttributes } from 'vue'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { type VariantProps, cva } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useIsTextTruncated } from '@/composables/useIsTextTruncated'
 import { injectSchedulerContext } from './context'
 import type { SchedulerEvent as TEvent } from './types'
 
@@ -32,6 +34,9 @@ interface Props {
   class?: HTMLAttributes['class']
 }
 
+// The tooltip root renders no element of its own, so the card takes the parent's style and class.
+defineOptions({ inheritAttrs: false })
+
 const props = defineProps<Props>()
 const ctx = injectSchedulerContext()
 
@@ -48,6 +53,19 @@ const ariaLabel = computed(
   () => `${props.event.title}, ${ctx.formatEventRange(startDate.value, endDate.value)}`
 )
 
+const cardRef = ref<HTMLElement | null>(null)
+const titleRef = ref<HTMLElement | null>(null)
+// The title is cut by its ellipsis; a short card cuts the range below it by height.
+const { isTruncated: isTitleCut } = useIsTextTruncated(titleRef, () => props.event.title)
+const { isTruncated: isCardCut } = useIsTextTruncated(
+  cardRef,
+  () => [props.event.title, props.event.start, props.event.end],
+  'y'
+)
+const showsTooltip = computed(
+  () => !props.event.background && (isTitleCut.value || isCardCut.value)
+)
+
 function onActivate(e: MouseEvent | KeyboardEvent) {
   if (props.event.background) return
   e.stopPropagation()
@@ -56,30 +74,41 @@ function onActivate(e: MouseEvent | KeyboardEvent) {
 </script>
 
 <template>
-  <div
-    data-slot="scheduler-event"
-    :data-variant="variant"
-    :data-background="event.background || undefined"
-    :role="event.background ? undefined : 'button'"
-    :tabindex="event.background ? undefined : 0"
-    :aria-label="event.background ? undefined : ariaLabel"
-    :class="
-      cn(
-        eventVariants({ variant }),
-        props.class,
-        event.background && 'pointer-events-none',
-        props.event.class
-      )
-    "
-    @click="onActivate"
-    @keydown.enter.prevent="onActivate"
-    @keydown.space.prevent="onActivate"
-  >
-    <slot :event="event" :view="ctx.view.value">
-      <div class="truncate font-semibold">{{ event.title }}</div>
-      <div class="text-xs opacity-90">
-        {{ ctx.formatEventRange(startDate, endDate) }}
+  <Tooltip>
+    <TooltipTrigger as-child>
+      <div
+        ref="cardRef"
+        v-bind="$attrs"
+        data-slot="scheduler-event"
+        :data-variant="variant"
+        :data-background="event.background || undefined"
+        :role="event.background ? undefined : 'button'"
+        :tabindex="event.background ? undefined : 0"
+        :aria-label="event.background ? undefined : ariaLabel"
+        :class="
+          cn(
+            eventVariants({ variant }),
+            props.class,
+            event.background && 'pointer-events-none',
+            props.event.class
+          )
+        "
+        @click="onActivate"
+        @keydown.enter.prevent="onActivate"
+        @keydown.space.prevent="onActivate"
+      >
+        <slot :event="event" :view="ctx.view.value">
+          <div ref="titleRef" class="truncate font-semibold">{{ event.title }}</div>
+          <div class="text-xs opacity-90">
+            {{ ctx.formatEventRange(startDate, endDate) }}
+          </div>
+        </slot>
       </div>
-    </slot>
-  </div>
+    </TooltipTrigger>
+    <TooltipContent
+      v-if="showsTooltip"
+      :title="event.title"
+      :subtitle="ctx.formatEventRange(startDate, endDate)"
+    />
+  </Tooltip>
 </template>

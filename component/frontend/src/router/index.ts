@@ -330,6 +330,15 @@ const router = createRouter({
           },
           children: [
             {
+              path: 'summary',
+              name: 'bookings-summary',
+              component: () => import('../views/booking/BookingSummaryView.vue'),
+              meta: {
+                title: 'router.bookings.summary.title',
+                subtitle: 'router.bookings.summary.subtitle'
+              }
+            },
+            {
               path: ':type(desktop|deployment)/:id',
               name: 'booking',
               component: () => import('../views/booking/BookingView.vue'),

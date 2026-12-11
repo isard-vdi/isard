@@ -1,5 +1,13 @@
+<script lang="ts">
+import { ref as sharedRef } from 'vue'
+
+// Identifies the collapsed-mode submenu currently hovered or pinned, so a pinned
+// one closes as soon as the pointer reaches any other sidebar item.
+const activeMenuId = sharedRef<symbol | null>(null)
+</script>
+
 <script setup lang="ts">
-import { computed, type HTMLAttributes } from 'vue'
+import { computed, onBeforeUnmount, ref, watch, type HTMLAttributes } from 'vue'
 import { Icon } from '@/components/icon'
 import {
   SidebarMenuSub,
@@ -46,16 +54,81 @@ const props = withDefaults(defineProps<Props>(), {
 
 const isActive = computed(() => props.selected)
 const iconStrokeColor = computed(() => (isActive.value ? 'secondary-2-500' : 'gray-warm-500'))
+
+const HOVER_CLOSE_DELAY_MS = 150
+const menuOpen = ref(false)
+const openedByHover = ref(false)
+const pinned = ref(false)
+const triggerPressed = ref(false)
+const menuId = Symbol('sidebar-menu')
+watch(activeMenuId, (id) => {
+  if (id !== menuId && (pinned.value || menuOpen.value)) {
+    cancelClose()
+    pinned.value = false
+    openedByHover.value = false
+    menuOpen.value = false
+  }
+})
+const onOtherItemEnter = () => {
+  activeMenuId.value = null
+}
+let closeTimer: ReturnType<typeof setTimeout> | undefined
+
+const cancelClose = () => clearTimeout(closeTimer)
+const onHoverEnter = (event: PointerEvent) => {
+  if (event.pointerType === 'touch') return
+  cancelClose()
+  activeMenuId.value = menuId
+  if (!menuOpen.value) openedByHover.value = true
+  menuOpen.value = true
+}
+const onHoverLeave = (event: PointerEvent) => {
+  if (event.pointerType === 'touch') return
+  cancelClose()
+  if (pinned.value) return
+  closeTimer = setTimeout(() => (menuOpen.value = false), HOVER_CLOSE_DELAY_MS)
+}
+const onMenuOpenChange = (open: boolean) => {
+  cancelClose()
+  // Clicking the trigger while the hover-opened menu is showing pins it open
+  if (!open && triggerPressed.value && openedByHover.value && !pinned.value) {
+    triggerPressed.value = false
+    pinned.value = true
+    return
+  }
+  triggerPressed.value = false
+  if (!open) {
+    openedByHover.value = false
+    pinned.value = false
+  }
+  menuOpen.value = open
+}
+const keepFocus = (event: Event) => {
+  if (openedByHover.value) event.preventDefault()
+}
+onBeforeUnmount(cancelClose)
 </script>
 
 <template>
   <!-- Collapsed mode: use dropdown menu to show sub-items -->
-  <DropdownMenu v-if="props.subItems && props.collapsed">
+  <DropdownMenu
+    v-if="props.subItems && props.collapsed"
+    :open="menuOpen"
+    :modal="false"
+    @update:open="onMenuOpenChange"
+  >
     <SidebarMenuItem>
-      <DropdownMenuTrigger as-child>
+      <DropdownMenuTrigger
+        as-child
+        @pointerdown.capture="triggerPressed = true"
+        @pointerenter="onHoverEnter"
+        @pointerleave="onHoverLeave"
+      >
         <SidebarMenuButton
           :is-active="isActive"
+          :aria-label="props.label"
           :tooltip="props.label"
+          :tooltip-hidden="menuOpen"
           :class="
             cn(
               'w-full',
@@ -72,6 +145,9 @@ const iconStrokeColor = computed(() => (isActive.value ? 'secondary-2-500' : 'gr
         side="right"
         align="start"
         class="min-w-48 bg-sidebar border-gray-warm-300 p-2"
+        @pointerenter="cancelClose"
+        @pointerleave="onHoverLeave"
+        @open-auto-focus="keepFocus"
       >
         <DropdownMenuLabel class="text-base leading-6 font-bold text-gray-warm-800 px-3 py-2">
           {{ props.label }}
@@ -208,6 +284,7 @@ const iconStrokeColor = computed(() => (isActive.value ? 'secondary-2-500' : 'gr
   <SidebarMenuItem
     v-else
     :class="isActive ? '!font-extrabold !text-gray-warm-800' : '!font-semibold !text-gray-warm-600'"
+    @pointerenter="onOtherItemEnter"
   >
     <SidebarMenuButton
       :is-active="isActive"

@@ -126,7 +126,7 @@ export default {
           'menu-hover': 'var(--base-menu-hover)',
           'menu-current': 'var(--base-menu-current)',
           banner: 'var(--base-banner)',
-          border: 'var(--base-border)',
+          border: 'var(--base-border)'
         },
         brand: {
           50: 'var(--brand-50)',
@@ -194,6 +194,48 @@ export default {
           950: 'var(--warning-950)',
           modal: 'var(--warning-modal)'
         },
+        'booking-1': {
+          bg: 'var(--booking-1-bg)',
+          hover: 'var(--booking-1-hover)',
+          border: 'var(--booking-1-border)',
+          text: 'var(--booking-1-text)'
+        },
+        'booking-2': {
+          bg: 'var(--booking-2-bg)',
+          hover: 'var(--booking-2-hover)',
+          border: 'var(--booking-2-border)',
+          text: 'var(--booking-2-text)'
+        },
+        'booking-3': {
+          bg: 'var(--booking-3-bg)',
+          hover: 'var(--booking-3-hover)',
+          border: 'var(--booking-3-border)',
+          text: 'var(--booking-3-text)'
+        },
+        'booking-4': {
+          bg: 'var(--booking-4-bg)',
+          hover: 'var(--booking-4-hover)',
+          border: 'var(--booking-4-border)',
+          text: 'var(--booking-4-text)'
+        },
+        'booking-5': {
+          bg: 'var(--booking-5-bg)',
+          hover: 'var(--booking-5-hover)',
+          border: 'var(--booking-5-border)',
+          text: 'var(--booking-5-text)'
+        },
+        'booking-6': {
+          bg: 'var(--booking-6-bg)',
+          hover: 'var(--booking-6-hover)',
+          border: 'var(--booking-6-border)',
+          text: 'var(--booking-6-text)'
+        },
+        'booking-7': {
+          bg: 'var(--booking-7-bg)',
+          hover: 'var(--booking-7-hover)',
+          border: 'var(--booking-7-border)',
+          text: 'var(--booking-7-text)'
+        },
         info: {
           25: 'var(--info-25)',
           50: 'var(--info-50)',
@@ -229,7 +271,7 @@ export default {
           600: 'var(--secondary-2-600)',
           700: 'var(--secondary-2-700)',
           800: 'var(--secondary-2-800)',
-          900: 'var(--secondary-2-900)',
+          900: 'var(--secondary-2-900)'
         },
         'secondary-3': {
           100: 'var(--secondary-3-100)',
@@ -243,7 +285,7 @@ export default {
         },
         'secondary-4': {
           400: 'var(--secondary-4-400)',
-          500: 'var(--secondary-4-500)',
+          500: 'var(--secondary-4-500)'
         },
         'badges-purple': {
           200: 'var(--badges-purple-200)',
@@ -325,26 +367,26 @@ export default {
         error: 'var(--ring-error-color)'
       },
       screens: {
-        'img-xl': '2000px',
+        'img-xl': '2000px'
       },
       keyframes: {
         float: {
           '0%, 100%': { transform: 'translateY(0)' },
-          '50%': { transform: 'translateY(-10px)' },
+          '50%': { transform: 'translateY(-10px)' }
         },
         // rests off the bar between passes, so it reads as a glint and not a stripe
         'viewer-sheen': {
           '0%': { transform: 'translateX(-100%)' },
-          '60%, 100%': { transform: 'translateX(250%)' },
+          '60%, 100%': { transform: 'translateX(250%)' }
         }
       },
       animation: {
         float: 'float 3s ease-in-out infinite',
-        'viewer-sheen': 'viewer-sheen 2s ease-in-out infinite',
+        'viewer-sheen': 'viewer-sheen 2s ease-in-out infinite'
       },
       maxWidth: {
-        'hero-img': '2000px',
-      },
+        'hero-img': '2000px'
+      }
     }
   },
   plugins: [animate]

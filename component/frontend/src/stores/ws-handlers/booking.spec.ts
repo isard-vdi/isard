@@ -8,6 +8,7 @@ vi.mock('@/gen/oas/apiv4/client.gen', () => ({
 import {
   getBookingDeploymentQueryKey,
   getBookingDesktopQueryKey,
+  getUserBookingsQueryKey,
   getUserDesktopsQueryKey
 } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
 import { bookingEventHandlers } from './booking'
@@ -30,17 +31,19 @@ const invalidated = (queryClient: QueryClient, key: readonly unknown[]) =>
 describe.each([
   [
     'bookingitem',
+    3,
     bookingEventHandlers.bookingitem_add,
     bookingEventHandlers.bookingitem_update,
     bookingEventHandlers.bookingitem_delete
   ],
   [
     'plan',
+    2,
     planningEventHandlers.plan_add,
     planningEventHandlers.plan_update,
     planningEventHandlers.plan_delete
   ]
-])('%s ws events', (_name, add, update, remove) => {
+])('%s ws events', (_name, calls, add, update, remove) => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
@@ -55,9 +58,29 @@ describe.each([
 
     vi.advanceTimersByTime(200)
 
-    expect(spy).toHaveBeenCalledTimes(2)
+    expect(spy).toHaveBeenCalledTimes(calls)
     expect(invalidated(queryClient, desktopKey)).toBe(true)
     expect(invalidated(queryClient, deploymentKey)).toBe(true)
     expect(invalidated(queryClient, unrelatedKey)).toBe(false)
+  })
+})
+
+describe('bookingitem ws events and the bookings summary', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it("refresh the user's bookings summary, which a plan change does not touch", () => {
+    const summaryKey = getUserBookingsQueryKey({ query: range })
+    const queryClient = seededClient()
+    queryClient.setQueryData(summaryKey, [])
+
+    bookingEventHandlers.bookingitem_delete(queryClient, '')
+    vi.advanceTimersByTime(200)
+    expect(invalidated(queryClient, summaryKey)).toBe(true)
+
+    queryClient.setQueryData(summaryKey, [])
+    planningEventHandlers.plan_update(queryClient, '')
+    vi.advanceTimersByTime(200)
+    expect(invalidated(queryClient, summaryKey)).toBe(false)
   })
 })
