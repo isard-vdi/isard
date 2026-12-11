@@ -10,9 +10,11 @@ import type {
   SchedulerCreatePayload,
   SchedulerDragRange,
   SchedulerEvent,
+  SchedulerEventChange,
   SchedulerSplit,
   SchedulerView
 } from './types'
+import { useEventDrag } from './useEventDrag'
 
 interface Props {
   events: SchedulerEvent[]
@@ -50,6 +52,7 @@ const emit = defineEmits<{
   eventClick: [payload: { event: SchedulerEvent; originalEvent: MouseEvent }]
   cellClick: [payload: { date: Date; splitId?: string }]
   dragCreate: [payload: SchedulerCreatePayload]
+  eventChange: [payload: SchedulerEventChange]
 }>()
 
 // view: controlled or uncontrolled
@@ -66,9 +69,26 @@ const anchor = useVModel(props, 'anchor', emit, {
 
 const range = computed(() => computeRange(view.value, anchor.value))
 
+const eventDrag = useEventDrag({
+  view,
+  hourRange: () => props.hourRange,
+  snapToMinutes: () => props.snapToMinutes,
+  readonly: () => props.readonly,
+  onChange: (change) => {
+    const event = props.events.find((candidate) => candidate.id === change.event.id)
+    emit('eventChange', { ...change, event: event ?? change.event })
+  }
+})
+
 const events = computed(() => {
   const { start, end } = range.value
-  return props.events.filter((e) => {
+  const moving = eventDrag.preview.value
+  const shown = moving
+    ? props.events.map((e) =>
+        e.id === moving.eventId ? { ...e, start: moving.start, end: moving.end } : e
+      )
+    : props.events
+  return shown.filter((e) => {
     const eventStart = e.start instanceof Date ? e.start : new Date(e.start)
     const eventEnd = e.end instanceof Date ? e.end : new Date(e.end)
     return eventEnd >= start && eventStart <= end
@@ -217,6 +237,10 @@ provideSchedulerContext({
   setView,
   setAnchor,
   dragRange,
+  preview: eventDrag.preview,
+  interacting: eventDrag.interacting,
+  startEventDrag: eventDrag.start,
+  consumeEventClick: eventDrag.consumeClick,
   now,
   emitEventClick,
   emitCellClick,
