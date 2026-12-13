@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/sirupsen/logrus"
@@ -145,8 +146,24 @@ func (s *WebsocketServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		outcome = func(o Outcome) { s.OnOutcome(r, o) }
 	}
 
-	go wsToGuacd(ws, writer)
-	guacdToWs(ws, reader, outcome)
+	tracker := newSyncTracker(syncRTT, syncSamples)
+	started := time.Now()
+	defer func() {
+		clientIP := r.Header.Get("X-Forwarded-For")
+		if clientIP == "" {
+			clientIP = r.RemoteAddr
+		}
+
+		logrus.WithFields(tracker.fields()).WithFields(logrus.Fields{
+			"client_ip":   clientIP,
+			"target":      r.URL.Query().Get("hostname"),
+			"tunnel":      id,
+			"duration_ms": time.Since(started).Milliseconds(),
+		}).Info("tunnel sync summary")
+	}()
+
+	go wsToGuacd(ws, writer, tracker)
+	guacdToWs(ws, reader, outcome, tracker)
 }
 
 // MessageReader wraps a websocket connection and only permits Reading
@@ -155,12 +172,19 @@ type MessageReader interface {
 	ReadMessage() (int, []byte, error)
 }
 
-func wsToGuacd(ws MessageReader, guacd io.Writer) {
+func wsToGuacd(ws MessageReader, guacd io.Writer, tracker *syncTracker) {
 	for {
 		_, data, err := ws.ReadMessage()
 		if err != nil {
 			logrus.Traceln("Error reading message from ws", err)
 			return
+		}
+
+		if tracker != nil {
+			now := time.Now()
+			for _, ts := range syncTimestamps(data) {
+				tracker.received(ts, now)
+			}
 		}
 
 		if bytes.HasPrefix(data, internalOpcodeIns) {
@@ -181,8 +205,9 @@ type MessageWriter interface {
 	WriteMessage(int, []byte) error
 }
 
-func guacdToWs(ws MessageWriter, guacd InstructionReader, outcome func(Outcome)) {
+func guacdToWs(ws MessageWriter, guacd InstructionReader, outcome func(Outcome), tracker *syncTracker) {
 	buf := bytes.NewBuffer(make([]byte, 0, MaxGuacMessage*2))
+	var syncs []string
 
 	for {
 		ins, err := guacd.ReadSome()
@@ -203,6 +228,10 @@ func guacdToWs(ws MessageWriter, guacd InstructionReader, outcome func(Outcome))
 			continue
 		}
 
+		if tracker != nil && bytes.HasPrefix(ins, syncIns) {
+			syncs = append(syncs, syncTimestamps(ins)...)
+		}
+
 		if _, err = buf.Write(ins); err != nil {
 			logrus.Traceln("Failed to buffer guacd to ws", err)
 			return
@@ -210,6 +239,12 @@ func guacdToWs(ws MessageWriter, guacd InstructionReader, outcome func(Outcome))
 
 		// if the buffer has more data in it or we've reached the max buffer size, send the data and reset
 		if !guacd.Available() || buf.Len() >= MaxGuacMessage {
+			now := time.Now()
+			for _, ts := range syncs {
+				tracker.sent(ts, now)
+			}
+			syncs = syncs[:0]
+
 			if err = ws.WriteMessage(1, buf.Bytes()); err != nil {
 				if err == websocket.ErrCloseSent {
 					return

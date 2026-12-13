@@ -10,7 +10,7 @@ func relayOutcomes(t *testing.T, stream string) []Outcome {
 	t.Helper()
 	var got []Outcome
 	conn := &fakeConn{ToRead: []byte(strings.ReplaceAll(stream, "\n", ""))}
-	guacdToWs(&fakeMessageWriter{}, NewStream(conn, time.Minute), func(o Outcome) { got = append(got, o) })
+	guacdToWs(&fakeMessageWriter{}, NewStream(conn, time.Minute), func(o Outcome) { got = append(got, o) }, nil)
 	return got
 }
 
