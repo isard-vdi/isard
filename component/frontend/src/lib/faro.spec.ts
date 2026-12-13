@@ -177,12 +177,17 @@ describe('user identity', () => {
     const { setFaroUser } = await import('./faro-hook')
     const { initFaro } = await import('./faro')
 
-    setFaroUser({ id: 'local-default-admin-admin', role: 'admin', sessionId: 'abc123' })
+    setFaroUser({
+      id: 'local-default-admin-admin',
+      role: 'admin',
+      sessionId: 'abc123',
+      category: 'default'
+    })
     initFaro('/faro/collect')
 
     expect(setUser).toHaveBeenLastCalledWith({
       id: 'local-default-admin-admin',
-      attributes: { role: 'admin', sessionId: 'abc123' }
+      attributes: { role: 'admin', sessionId: 'abc123', category: 'default' }
     })
   })
 

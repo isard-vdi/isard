@@ -1,11 +1,13 @@
 // @vitest-environment-options {"url": "https://localhost/"}
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp } from 'vue'
+import { createApp, nextTick } from 'vue'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 
 vi.mock('@/gen/oas/authentication', () => ({ renew: vi.fn() }))
+vi.mock('@/lib/faro-hook', () => ({ setFaroUser: vi.fn() }))
 
 import { getBearer, stashToken, takeStashedToken } from '@/lib/auth'
+import { setFaroUser } from '@/lib/faro-hook'
 import { useAuthStore } from './auth'
 import { freshPinia, scopedCookies, stopCookiePollingAfterEach } from '@/testing/cookieScope'
 
@@ -173,5 +175,33 @@ describe('auth store: restoreStashedTokenOnBoot', () => {
     expect(getBearer(scopedCookies())).toBe(other)
     expect(scopedCookies().get('authorization')).toBeUndefined()
     expect(takeStashedToken()).toBeUndefined()
+  })
+})
+
+describe('auth store: faro identity', () => {
+  it('tags the faro user with the category of the login claims', async () => {
+    const token = buildJwt({
+      type: 'login',
+      session_id: 'session-1',
+      exp: Math.floor(Date.now() / 1000) + 600,
+      data: {
+        provider: 'local',
+        user_id: 'local-default-admin-admin',
+        role_id: 'admin',
+        category_id: 'default',
+        group_id: 'default-default',
+        name: 'Administrator'
+      }
+    })
+
+    useAuthStore().setToken(token)
+    await nextTick()
+
+    expect(setFaroUser).toHaveBeenLastCalledWith({
+      id: 'local-default-admin-admin',
+      role: 'admin',
+      sessionId: 'session-1',
+      category: 'default'
+    })
   })
 })

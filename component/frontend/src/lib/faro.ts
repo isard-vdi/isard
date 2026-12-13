@@ -64,6 +64,7 @@ export function initFaro(url: string, options?: { httpSampling?: number }): void
     }
     const attributes: Record<string, string> = { role: user.role }
     if (user.sessionId) attributes.sessionId = user.sessionId
+    if (user.category) attributes.category = user.category
     faro.api.setUser({ id: user.id, attributes })
   })
 

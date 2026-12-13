@@ -2,6 +2,7 @@ export interface FaroUser {
   id: string
   role: string
   sessionId?: string
+  category?: string
 }
 
 let userImpl: ((user: FaroUser | null) => void) | null = null
