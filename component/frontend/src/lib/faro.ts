@@ -9,6 +9,7 @@ import {
   pageIdFor,
   registerFaroApiEventHandler,
   registerFaroErrorHandler,
+  registerFaroMeasurementHandler,
   registerFaroUserSetter,
   registerFaroViewSetter,
   type FaroUser
@@ -104,6 +105,11 @@ export function initFaro(url: string, options?: { httpSampling?: number }): void
         ...(context?.component ? { vue_component: context.component } : {})
       }
     })
+  })
+
+  registerFaroMeasurementHandler((type, values) => {
+    if (!faro) return
+    faro.api.pushMeasurement({ type, values })
   })
 
   registerFaroApiEventHandler((info) => {
