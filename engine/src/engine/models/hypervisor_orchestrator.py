@@ -4,10 +4,8 @@
 # Alberto Larraz Dalmases
 
 
-import os
 import pprint
 import queue
-import shlex
 import socket
 import threading
 import time
@@ -17,7 +15,6 @@ from changefeed_subscribers.engine import EngineSubscriber
 from changefeed_subscribers.hypervisors import HypervisorsSubscriber
 from isardvdi_common.helpers.redact import redact_secrets
 from isardvdi_common.redis_stream import RedisStreamConsumer
-from rethinkdb import r
 
 from engine.config import CONFIG_DICT
 from engine.models.pool_hypervisors import move_actions_to_others_hypers
@@ -30,7 +27,6 @@ from engine.services.db import (
     update_domains_in_deleted_hyper,
     update_domains_started_in_hyp_to_unknown,
 )
-from engine.services.db.db import rethink_conn
 from engine.services.db.hypervisors import (
     get_hyp_hostname_from_id,
     get_hyp_hostname_user_port_from_id,
@@ -58,87 +54,6 @@ def shared_storage_stalled():
         logs.main.error(f"Could not read the shared storage condition: {e}")
         return False
     return isinstance(state, dict) and state.get("active") is True
-
-
-def test_orchestrator(
-    hyp_id,
-    hostname=None,
-    port="2022",
-    cap_disk=True,
-    cap_hyper=True,
-    enabled=False,
-    description="Default hypervisor",
-    browser_port="443",
-    spice_port="80",
-    isard_static_url=os.environ["DOMAIN"],
-    isard_video_url=os.environ["DOMAIN"],
-    isard_proxy_hyper_url="isard-hypervisor",
-):
-    pass
-
-
-def add_hyper_to_db(
-    hyp_id,
-    hostname=None,
-    port="2022",
-    cap_disk=True,
-    cap_hyper=True,
-    enabled=False,
-    description="Default hypervisor",
-    browser_port="443",
-    spice_port="80",
-    isard_static_url=os.environ["DOMAIN"],
-    isard_video_url=os.environ["DOMAIN"],
-    isard_proxy_hyper_url="isard-hypervisor",
-):
-    if hostname is None:
-        hostname = hyp_id
-
-    hypervisor = {
-        "capabilities": {"disk_operations": cap_disk, "hypervisor": cap_hyper},
-        "description": description,
-        "detail": "",
-        "enabled": enabled,
-        "hostname": hostname,
-        "hypervisors_pools": ["default"],
-        "id": hyp_id,
-        "port": port,
-        "status": "Offline",
-        "status_time": False,
-        "uri": "",
-        "user": "root",
-        "viewer": {
-            "static": isard_static_url,  # isard-static nginx
-            "proxy_video": isard_video_url,  # Video Proxy Host
-            "spice_ext_port": spice_port,  # 80
-            "html5_ext_port": browser_port,  # 443
-            "proxy_hyper_host": isard_proxy_hyper_url,  # Viewed from isard-video
-        },
-    }
-
-    with rethink_conn() as r_conn:
-        if cap_disk:
-            for hp in hypervisor["hypervisors_pools"]:
-                paths = r.table("hypervisors_pools").get(hp).run(r_conn)["paths"]
-                for p in paths:
-                    p = shlex.quote(p)
-                    for i, path_data in enumerate(paths[p]):
-                        if hyp_id not in path_data["disk_operations"]:
-                            path_data["disk_operations"].append(hyp_id)
-                            paths[p][i]["disk_operations"] = path_data[
-                                "disk_operations"
-                            ]
-                result = (
-                    r.table("hypervisors_pools")
-                    .get(hp)
-                    .update({"paths": paths, "enabled": False})
-                    .run(r_conn)
-                )
-        result = (
-            r.table("hypervisors").insert(hypervisor, conflict="update").run(r_conn)
-        )
-
-    return result
 
 
 class HypervisorsOrchestratorThread(threading.Thread):
