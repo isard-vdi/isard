@@ -561,6 +561,7 @@ def test_recycle_bin_update_calls_common_helper_with_root_status():
             "id": "root-task",
             "status": "finished",
             "blocked": False,
+            "purge_context_gone": False,
         }
     )
 
@@ -585,6 +586,46 @@ def test_recycle_bin_update_flags_a_purge_refused_by_a_live_child(exc_info, bloc
     with patch.object(media, "RecycleBinHelpers") as mock_helpers:
         media.handle_recycle_bin_update(task, recycle_bin_id="rb-42")
     assert mock_helpers.update_task_status.call_args.args[0]["blocked"] is blocked
+
+
+@pytest.mark.parametrize(
+    "exc_info, gone, blocked",
+    [
+        pytest.param(
+            "Traceback ...\ntask.PurgeContextGoneError: refusing to delete: the purge"
+            " pass lists are gone (purge context r1 is gone)",
+            True,
+            False,
+            id="lists-gone",
+        ),
+        pytest.param(
+            "Traceback ...\ntask.BackingInUseError: refusing to delete /p.qcow2",
+            False,
+            True,
+            id="live-child",
+        ),
+        pytest.param(
+            "Traceback ...\nOSError: [Errno 5] Input/output error",
+            False,
+            False,
+            id="io-error",
+        ),
+    ],
+)
+def test_recycle_bin_update_flags_a_purge_whose_lists_are_gone(exc_info, gone, blocked):
+    from isardvdi_change_handler.task_results import media
+
+    root = SimpleNamespace(id="root-task", status="failed", exc_info=exc_info)
+    task = SimpleNamespace(
+        id="dep-task", dependencies=[SimpleNamespace(dependencies=[root])]
+    )
+
+    with patch.object(media, "RecycleBinHelpers") as mock_helpers:
+        media.handle_recycle_bin_update(task, recycle_bin_id="rb-42")
+
+    report = mock_helpers.update_task_status.call_args.args[0]
+    assert report["purge_context_gone"] is gone
+    assert report["blocked"] is blocked
 
 
 def test_recycle_bin_update_skips_when_recycle_bin_id_missing():

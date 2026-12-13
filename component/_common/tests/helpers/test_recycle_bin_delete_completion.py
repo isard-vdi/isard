@@ -203,6 +203,18 @@ def test_a_purge_refused_by_a_live_child_logs_it_like_the_db_guard(helpers):
     assert out["logs"] == ["delete_blocked_dependents"]
 
 
+def test_a_purge_refused_for_its_gone_lists_logs_its_own_action(helpers):
+    out = helpers(
+        _entry(
+            storages=[{"id": "s1"}],
+            tasks=[{"id": "t2", "status": "failed", "purge_context_gone": True}],
+        ),
+        report=dict(_failed(), purge_context_gone=True),
+    )
+    assert out["flipped"] is True
+    assert out["logs"] == ["delete_purge_context_expired"]
+
+
 def test_a_canceled_task_also_releases_the_entry(helpers):
     out = helpers(
         _entry(storages=[{"id": "s1"}], tasks=[{"id": "t2", "status": "canceled"}]),

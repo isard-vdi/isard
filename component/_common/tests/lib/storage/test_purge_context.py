@@ -1,46 +1,41 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""A purge pass stores its covered and live lists once; the jobs carry a ref."""
+"""A purge pass stores its covered and live lists once, in one key; the jobs carry a ref."""
+
+import re
+import zlib
 
 import pytest
 from isardvdi_common.lib.storage import purge_context
 
 
 class FakeRedis:
+    """One keyspace with ttls, as Redis keeps it."""
+
     def __init__(self):
-        self.sets, self.strings, self.ttls = {}, {}, {}
+        self.data, self.ttls = {}, {}
 
     def pipeline(self, transaction=True):
-        return _Pipe(self)
-
-    def get(self, key):
-        v = self.strings.get(key)
-        return v.encode() if v is not None else None
-
-    def smembers(self, key):
-        return {m.encode() for m in self.sets.get(key, set())}
-
-
-class _Pipe:
-    def __init__(self, r):
-        self.r, self.ops = r, []
-
-    def sadd(self, key, *members):
-        self.ops.append(lambda: self.r.sets.setdefault(key, set()).update(members))
-
-    def expire(self, key, ttl):
-        self.ops.append(lambda: self.r.ttls.__setitem__(key, ttl))
-
-    def set(self, key, value, ex=None):
-        def run():
-            self.r.strings[key] = value
-            self.r.ttls[key] = ex
-
-        self.ops.append(run)
+        return self
 
     def execute(self):
-        for op in self.ops:
-            op()
+        return []
+
+    def set(self, key, value, ex=None):
+        self.data[key] = value.encode() if isinstance(value, str) else value
+        self.ttls[key] = ex
+
+    def get(self, key):
+        return self.data.get(key)
+
+    def sadd(self, key, *members):
+        self.data.setdefault(key, set()).update(m.encode() for m in members)
+
+    def smembers(self, key):
+        return set(self.data.get(key, set()))
+
+    def expire(self, key, ttl):
+        self.ttls[key] = ttl
 
 
 def test_round_trips_both_lists():
@@ -63,19 +58,12 @@ def test_empty_lists_are_stored_not_mistaken_for_gone():
     assert purge_context.load(r, ref) == ([], [])
 
 
-def test_big_lists_are_stored_in_chunks():
+def test_a_pass_is_one_key_with_the_ttl():
     r = FakeRedis()
-    live = [f"uuid-{i}" for i in range(12000)]
-    ref = purge_context.store(r, [], live)
-    _, got = purge_context.load(r, ref)
-    assert len(got) == 12000
 
-
-def test_every_key_gets_a_ttl():
-    r = FakeRedis()
     ref = purge_context.store(r, ["/a"], ["u"], ttl=60)
-    assert set(r.ttls.values()) == {60}
-    assert {f"purge:{ref}:{k}" for k in ("covered", "live", "meta")} <= set(r.ttls)
+
+    assert r.ttls == {f"purge:{ref}": 60}
 
 
 def test_a_gone_ref_raises():
@@ -83,16 +71,23 @@ def test_a_gone_ref_raises():
         purge_context.load(FakeRedis(), "nope")
 
 
-def test_a_pass_that_expires_mid_read_raises():
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param(b"garbage", id="not-compressed"),
+        pytest.param(zlib.compress(b"{not json"), id="not-json"),
+        pytest.param(zlib.compress(b"[]"), id="not-a-mapping"),
+        pytest.param(zlib.compress(b'{"covered": []}'), id="no-live-list"),
+        pytest.param(zlib.compress(b'{"covered": [], "live": {}}'), id="live-a-map"),
+    ],
+)
+def test_an_unreadable_pass_raises_instead_of_reading_as_no_live_disk(value):
     r = FakeRedis()
     ref = purge_context.store(r, ["/a"], ["u"])
-    real = r.smembers
+    r.set(f"purge:{ref}", value)
 
-    def expiring(key):
-        out = real(key)
-        r.strings.pop(f"purge:{ref}:meta", None)
-        return out
-
-    r.smembers = expiring
-    with pytest.raises(purge_context.PurgeContextExpired):
+    with pytest.raises(
+        purge_context.PurgeContextExpired,
+        match=re.escape(f"purge context {ref} is unreadable"),
+    ):
         purge_context.load(r, ref)

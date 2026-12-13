@@ -1008,16 +1008,21 @@ class Helpers(RethinkSharedConnection):
         cls.clear_get_user_amount_cache()
         cls.clear_get_user_recycle_bin_ids_cache()
         tasks = entry.get("tasks") or []
-        blocked = any(t.get("blocked") for t in tasks)
+        if any(t.get("blocked") for t in tasks):
+            action = "delete_blocked_dependents"
+        elif any(t.get("purge_context_gone") for t in tasks):
+            action = "delete_purge_context_expired"
+        else:
+            action = "delete_failed"
         log.warning(
-            "RecycleBin %s update_task_status: %s of %s purge task(s) did not finish%s, back to recycled",
+            "RecycleBin %s update_task_status: %s of %s purge task(s) did not finish (%s), back to recycled",
             recycle_bin_id,
             sum(t["status"] != "finished" for t in tasks),
             len(tasks),
-            " (a disk still backs a live one)" if blocked else "",
+            action,
         )
         Helpers.add_log(
-            "delete_blocked_dependents" if blocked else "delete_failed",
+            action,
             recycle_bin_id,
             entry["agent_type"],
             entry["agent_id"],
@@ -1032,6 +1037,10 @@ class Helpers(RethinkSharedConnection):
 
         # First, atomically update the task status and get the updated document
         start = absolute_start = time.time()
+        outcome = {"status": task["status"]}
+        for flag in ("blocked", "purge_context_gone"):
+            if task.get(flag):
+                outcome[flag] = True
         with cls._rdb_context():
             update_result = (
                 r.table("recycle_bin")
@@ -1041,11 +1050,7 @@ class Helpers(RethinkSharedConnection):
                         "tasks": r.row["tasks"].map(
                             lambda rb_task: r.branch(
                                 rb_task["id"] == task["id"],
-                                rb_task.merge(
-                                    {"status": task["status"]}
-                                    if not task.get("blocked")
-                                    else {"status": task["status"], "blocked": True}
-                                ),
+                                rb_task.merge(outcome),
                                 rb_task,
                             )
                         )
@@ -2361,7 +2366,7 @@ class RecycleBin(RethinkSharedConnection):
                         self.id,
                     )
                     live_uuids = None
-                purge_ref = purge_context.store(Task._redis, covered_paths, live_uuids)
+                purge_ref = None
                 for entry, rb, all_deleted in loaded:
                     if all_deleted:
                         start = time.time()
@@ -2461,6 +2466,10 @@ class RecycleBin(RethinkSharedConnection):
                                 self.agent_role,
                             )
                             continue
+                        if plans and purge_ref is None:
+                            purge_ref = purge_context.store(
+                                Task._redis, covered_paths, live_uuids
+                            )
                         start = time.time()
                         Helpers.update_status(
                             rb.id, self.owner_id, RecycleBinStatusEnum.deleting.value

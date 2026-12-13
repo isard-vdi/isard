@@ -707,3 +707,77 @@ class TestPurgeJobsStayTiny:
         assert all("live_uuids" not in k and "covered_paths" not in k for k in kwargs)
         assert all(len(pickle.dumps(k)) < 16 * 1024 for k in kwargs)
         assert len(stored[0][1]) >= 25000
+
+
+def _record_stores(mod, monkeypatch):
+    stored = []
+    monkeypatch.setattr(
+        mod.purge_context,
+        "store",
+        lambda redis, covered, live: stored.append((covered, live)) or "ref-1",
+    )
+    return stored
+
+
+class TestOnlyAPassThatEnqueuesStoresItsLists:
+    """Blocked, deferred and already-deleted entries leave no stored copy behind."""
+
+    def test_a_blocked_pass_stores_nothing(self, cascade, monkeypatch):
+        mod, events, rb, tables, lane = cascade
+        tables["recycle_bin"] = []
+        monkeypatch.setattr(
+            mod.Storage,
+            "get_children",
+            staticmethod(
+                lambda ids, include_deleted=False: (
+                    [_Child("c-live", "ready")] if "s-self" in ids else []
+                )
+            ),
+        )
+        stored = _record_stores(mod, monkeypatch)
+
+        rb.delete_storage("agent-user")
+
+        assert ("recycled", "rb-self") in events
+        assert stored == []
+
+    def test_a_deferred_pass_stores_nothing(self, cascade, monkeypatch):
+        mod, events, rb, tables, lane = cascade
+        lane["ok"] = False
+        stored = _record_stores(mod, monkeypatch)
+
+        rb.delete_storage("agent-user")
+
+        assert [name for name, _ in events] == ["recycled", "recycled"]
+        assert stored == []
+
+    def test_a_pass_whose_disks_are_all_deleted_stores_nothing(
+        self, cascade, monkeypatch
+    ):
+        mod, events, rb, tables, lane = cascade
+        tables["storage"] = ["deleted"]
+        stored = _record_stores(mod, monkeypatch)
+
+        rb.delete_storage("agent-user")
+
+        assert ("deleted", "rb-self") in events
+        assert stored == []
+
+    def test_a_pass_that_enqueues_stores_its_lists_once(self, cascade, monkeypatch):
+        mod, events, rb, tables, lane = cascade
+        kwargs = []
+        real_task = mod.Task
+
+        def capture(*a, **k):
+            kwargs.append(k["job_kwargs"]["kwargs"])
+            return real_task(*a, **k)
+
+        capture._redis = real_task._redis
+        monkeypatch.setattr(mod, "Task", capture)
+        stored = _record_stores(mod, monkeypatch)
+
+        rb.delete_storage("agent-user")
+
+        assert sorted(_queued(events)) == [("task", "rb-dep"), ("task", "rb-self")]
+        assert len(stored) == 1
+        assert [k["purge_ref"] for k in kwargs] == ["ref-1", "ref-1"]

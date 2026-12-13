@@ -169,11 +169,13 @@ def handle_recycle_bin_update(task, **recycle_bin_dict):
         )
         return
     root = root_dependencies[0]
+    exc_info = root.exc_info or ""
     RecycleBinHelpers.update_task_status(
         {
             "recycle_bin_id": recycle_bin_id,
             "id": root.id,
             "status": root.status,
-            "blocked": "BackingInUseError" in (root.exc_info or ""),
+            "blocked": "BackingInUseError" in exc_info,
+            "purge_context_gone": "PurgeContextGoneError" in exc_info,
         }
     )

@@ -352,13 +352,54 @@ class TestSharedIndexScales:
         assert Path(base).exists()
 
 
+class _FakeKeyRedis:
+    """Strings and sets in one keyspace, enough to hold a stored purge pass."""
+
+    def __init__(self):
+        self.data = {}
+
+    def pipeline(self, transaction=True):
+        return self
+
+    def execute(self):
+        return []
+
+    def set(self, key, value, ex=None):
+        self.data[key] = value.encode() if isinstance(value, str) else value
+
+    def get(self, key):
+        return self.data.get(key)
+
+    def sadd(self, key, *members):
+        self.data.setdefault(key, set()).update(m.encode() for m in members)
+
+    def smembers(self, key):
+        return set(self.data.get(key, set()))
+
+    def expire(self, key, ttl):
+        return key in self.data
+
+
+def _drop_the_pass(redis, ref):
+    for key in [k for k in redis.data if k.startswith(f"purge:{ref}")]:
+        del redis.data[key]
+
+
+def _garble_the_pass(redis, ref):
+    for key in [k for k in redis.data if k.startswith(f"purge:{ref}")]:
+        redis.data[key] = b"garbage"
+
+
+class _FakeJob:
+    retries_left = 2
+
+
 class TestPurgeRef:
     """The purge pass's lists live in one stored copy; the job carries a ref."""
 
     @pytest.fixture(autouse=True)
     def _setup(self, monkeypatch):
         monkeypatch.setattr(task, "_redis_connection", lambda: None)
-        task._PURGE_CONTEXT_CACHE.clear()
 
     def _stored(self, monkeypatch, covered, live):
         from isardvdi_common.lib.storage import purge_context
@@ -412,23 +453,90 @@ class TestPurgeRef:
             raise purge_context.PurgeContextExpired(ref)
 
         monkeypatch.setattr(purge_context, "load", gone)
-        with pytest.raises(task.BackingInUseError):
+        with pytest.raises(task.PurgeContextGoneError):
             task.delete(base, purge_ref="r1")
         assert Path(base).exists()
 
-    def test_a_ref_is_loaded_once_per_worker_process(self, tmp_path, monkeypatch):
+    def test_a_gone_ref_is_not_retried(self, tmp_path, monkeypatch):
         from isardvdi_common.lib.storage import purge_context
 
-        calls = []
-        monkeypatch.setattr(
-            purge_context,
-            "load",
-            lambda redis, ref: calls.append(ref) or ([], None),
-        )
+        job = _FakeJob()
+        monkeypatch.setattr(task, "get_current_job", lambda: job)
+
+        def gone(redis, ref):
+            raise purge_context.PurgeContextExpired(ref)
+
+        monkeypatch.setattr(purge_context, "load", gone)
+        base = _mk(tmp_path / "base.qcow2")
+
+        with pytest.raises(task.PurgeContextGoneError):
+            task.delete(base, purge_ref="r1")
+
+        assert job.retries_left == 0
+
+    def test_a_base_refused_for_a_live_child_keeps_its_retries(
+        self, tmp_path, monkeypatch
+    ):
+        job = _FakeJob()
+        monkeypatch.setattr(task, "get_current_job", lambda: job)
+        base = _mk(tmp_path / "base.qcow2")
+        child = _mk(tmp_path / "child.qcow2", backing=base)
+        monkeypatch.setattr(task, "_dependent_candidates", lambda: [base, child])
+        self._stored(monkeypatch, [], None)
+
+        with pytest.raises(task.BackingInUseError):
+            task.delete(base, purge_ref="r1")
+
+        assert job.retries_left == 2
+
+    def test_a_ref_gone_after_one_job_refuses_the_next_job_in_the_same_process(
+        self, tmp_path, monkeypatch
+    ):
+        from isardvdi_common.lib.storage import purge_context
+
+        refs = {"r1": ([], [])}
+
+        def load(redis, ref):
+            if ref not in refs:
+                raise purge_context.PurgeContextExpired(ref)
+            return refs[ref]
+
+        monkeypatch.setattr(purge_context, "load", load)
         monkeypatch.setattr(task, "_dependent_candidates", lambda: [])
-        for name in ("a", "b", "c"):
-            task.delete(_mk(tmp_path / f"{name}.qcow2"), purge_ref="r1")
-        assert calls == ["r1"]
+        task.delete(_mk(tmp_path / "first.qcow2"), purge_ref="r1")
+        del refs["r1"]
+        second = _mk(tmp_path / "second.qcow2")
+
+        with pytest.raises(task.PurgeContextGoneError):
+            task.delete(second, purge_ref="r1")
+
+        assert Path(second).exists()
+
+    @pytest.mark.parametrize(
+        "damage",
+        [
+            pytest.param(_drop_the_pass, id="gone"),
+            pytest.param(_garble_the_pass, id="unreadable"),
+        ],
+    )
+    def test_a_damaged_pass_never_reads_as_no_live_disk(
+        self, tmp_path, monkeypatch, damage
+    ):
+        from isardvdi_common.lib.storage import purge_context
+
+        live_u = "c0000000-0000-0000-0000-000000000002"
+        base = _mk(tmp_path / "base.qcow2")
+        child = _mk(tmp_path / f"{live_u}.qcow2", backing=base)
+        monkeypatch.setattr(task, "_dependent_candidates", lambda: [base, child])
+        redis = _FakeKeyRedis()
+        monkeypatch.setattr(task, "_redis_connection", lambda: redis)
+        ref = purge_context.store(redis, [], [live_u])
+        damage(redis, ref)
+
+        with pytest.raises(task.PurgeContextGoneError):
+            task.delete(base, purge_ref=ref)
+
+        assert Path(base).exists()
 
     def test_the_old_kwargs_still_work_for_jobs_queued_before_the_upgrade(
         self, tmp_path, monkeypatch
