@@ -36,6 +36,7 @@ services:
       PYROSCOPE_ADDRESS: "${PYROSCOPE_ADDRESS:-http://isard-pyroscope:4040}"
       GRAFANA_TELEGRAM_CHAT_ID: "${GRAFANA_TELEGRAM_CHAT_ID}"
       GRAFANA_TELEGRAM_TOKEN: "${GRAFANA_TELEGRAM_TOKEN}"
+      VIEWER_SLOW_MIN_CONNECTIONS: "${VIEWER_SLOW_MIN_CONNECTIONS:-10}"
 
   isard-victoriametrics:
     container_name: isard-victoriametrics

@@ -57,7 +57,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "**User experience, measured without touching any desktop.** Everything comes from data the platform already collects: users' browsers (Faro, requires `FARO_ENABLED`), service logs (Loki) and the libvirt statistics of each desktop (VictoriaMetrics). Always percentiles: **p50** is the typical user, **p90** the worst one in ten.\n\nRows: **Portal** (page load) · **Actions** (time of each click, seen from the browser) · **Start** (from the click to a running desktop) · **Viewers** · **Inside the desktop** (CPU, disk and memory as the guest feels them) · **Hosts**. The last row lists what is **not** visible yet."
+        "content": "**User experience, measured without touching any desktop.** Everything comes from data the platform already collects: users' browsers (Faro, requires `FARO_ENABLED`), service logs (Loki) and the libvirt statistics of each desktop (VictoriaMetrics). Always percentiles: **p50** is the typical user, **p90** the worst one in ten.\n\nRows: **Portal** (page load) · **Actions** (time of each click, seen from the browser) · **Start** (from the click to a running desktop) · **Viewers** · **Viewer latency** (client RTT, slow connections, retransmits) · **Inside the desktop** (CPU, disk and memory as the guest feels them) · **Hosts**. The last row lists what is **not** visible yet."
       }
     },
     {
@@ -824,13 +824,352 @@
     },
     {
       "type": "row",
+      "title": "Viewer latency (HAProxy, client network)",
+      "id": 30,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 57
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "title": "Client RTT by viewer, p50 and p10",
+      "id": 31,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "description": "Network round trip between the user and the portal, measured by HAProxy when the viewer connection starts. A line is counted when the connection closes. The p10 stands for the base path: if it rises the route changed, if only the p50 and p90 rise there is queueing. novnc includes the SPICE web viewer, which shares its path.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 58
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "spanNulls": true
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.08
+              },
+              {
+                "color": "red",
+                "value": 0.12
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.5, sum by (viewer, le)(increase(loki_process_custom_viewer_client_rtt_seconds_bucket[30m])))",
+          "legendFormat": "p50 {{viewer}}",
+          "range": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.1, sum by (viewer, le)(increase(loki_process_custom_viewer_client_rtt_seconds_bucket[30m])))",
+          "legendFormat": "p10 {{viewer}}",
+          "range": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Client RTT by viewer, p90",
+      "id": 32,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "description": "The worst user in ten. Above 120 ms remote desktops feel sluggish; above 200 ms typing and the mouse lag visibly.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 58
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "spanNulls": true
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.08
+              },
+              {
+                "color": "red",
+                "value": 0.12
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.9, sum by (viewer, le)(increase(loki_process_custom_viewer_client_rtt_seconds_bucket[30m])))",
+          "legendFormat": "{{viewer}}",
+          "range": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Slow viewer connections (client RTT above VIEWER_SLOW_RTT_MS, 120 ms by default)",
+      "id": 33,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "description": "Share of the viewer connections of the last 30 minutes whose client RTT is above the threshold. A rise on one viewer only points to its network path; on all of them, to the users' networks or the uplink.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 66
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "spanNulls": true
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 10
+              },
+              {
+                "color": "red",
+                "value": 20
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "100 * (sum by (viewer)(increase(loki_process_custom_viewer_slow_connections_total[30m])) or 0 * sum by (viewer)(increase(loki_process_custom_viewer_connections_total[30m]))) / sum by (viewer)(increase(loki_process_custom_viewer_connections_total[30m]))",
+          "legendFormat": "{{viewer}}",
+          "range": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Retransmits, lost packets and aborted connections, per 10 min",
+      "id": 34,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "description": "Retransmits and lost packets are read on the outer TCP connection, so only the viewers HAProxy can type there (spice, rdp-gateway) have them. Aborted: viewer connections that did not end with a normal close.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 66
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "spanNulls": true
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum by (viewer)(increase(loki_process_custom_viewer_retransmits_total[10m]))",
+          "legendFormat": "retransmits {{viewer}}",
+          "range": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (viewer)(increase(loki_process_custom_viewer_lost_total[10m]))",
+          "legendFormat": "lost {{viewer}}",
+          "range": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "refId": "B"
+        },
+        {
+          "expr": "sum by (viewer)(increase(loki_process_custom_viewer_aborted_total[10m]))",
+          "legendFormat": "aborted {{viewer}}",
+          "range": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "type": "row",
       "title": "Inside the desktop: what the guest feels (libvirt)",
       "id": 18,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 57
+        "y": 74
       },
       "collapsed": false,
       "panels": []
@@ -848,7 +1187,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 58
+        "y": 75
       },
       "fieldConfig": {
         "defaults": {
@@ -924,7 +1263,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 58
+        "y": 75
       },
       "fieldConfig": {
         "defaults": {
@@ -983,7 +1322,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 66
+        "y": 83
       },
       "fieldConfig": {
         "defaults": {
@@ -1042,7 +1381,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 66
+        "y": 83
       },
       "fieldConfig": {
         "defaults": {
@@ -1102,7 +1441,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 74
+        "y": 91
       },
       "fieldConfig": {
         "defaults": {
@@ -1156,7 +1495,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 74
+        "y": 91
       },
       "fieldConfig": {
         "defaults": {
@@ -1205,7 +1544,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 82
+        "y": 99
       },
       "collapsed": false,
       "panels": []
@@ -1223,7 +1562,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 83
+        "y": 100
       },
       "fieldConfig": {
         "defaults": {
@@ -1282,7 +1621,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 83
+        "y": 100
       },
       "fieldConfig": {
         "defaults": {
@@ -1336,7 +1675,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 91
+        "y": 108
       },
       "collapsed": false,
       "panels": []
@@ -1349,11 +1688,11 @@
         "h": 7,
         "w": 24,
         "x": 0,
-        "y": 92
+        "y": 109
       },
       "options": {
         "mode": "markdown",
-        "content": "- **Guest OS boot and application start times**: not visible from outside. The disk read burst after a start is a good proxy (it settles in about 90-120 s), but it needs each desktop's start time as a metric to be drawn here.\n- **Viewer latency and disconnections**: client RTT and who ends a session need structured proxy logs with timers.\n- **Native SPICE and RDP clients**: Faro only sees the browser; these have to be measured on the server side.\n- **Quality by site**: grouping by each site's public (NAT) address needs a per-connection metric.\n- **Hypervisor CPU and I/O pressure (PSI)**: not exported yet."
+        "content": "- **Guest OS boot and application start times**: not visible from outside. The disk read burst after a start is a good proxy (it settles in about 90-120 s), but it needs each desktop's start time as a metric to be drawn here.\n- **Retransmits of browser viewers**: noVNC and browser RDP travel inside the portal TLS connection, so their retransmits cannot be told apart from the web's.\n- **Quality by site**: grouping by each site's public (NAT) address needs a per-connection metric.\n- **Hypervisor CPU and I/O pressure (PSI)**: not exported yet."
       }
     }
   ]
