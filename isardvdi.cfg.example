@@ -1,4 +1,4 @@
-# Isard main config v3.0.25
+# Isard main config v3.0.26
 
 # ------ Docker Compose ------------------------------------------------------
 
@@ -1024,6 +1024,12 @@ WG_GUESTS_RESERVED_HOSTS=20
 # regular expression. Keep the quotes: this file is read by a shell.
 #   HOST_JOURNAL_EXTRA_DROP="Reloading|nothing to do"
 #HOST_JOURNAL_EXTRA_DROP=""
+
+# ------ Viewer latency ------------------------------------------------
+#
+# Client RTT (ms) above which a viewer connection counts as slow in the
+# viewer_slow_connections_total metric and the "Viewer latency" panels.
+#VIEWER_SLOW_RTT_MS=120
 
 # ------ Central monitor ---------------
 #

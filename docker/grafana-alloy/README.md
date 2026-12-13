@@ -49,6 +49,29 @@ tasks, OOM kills, a cluster resource moving.
   flood Loki; the first lines are the useful ones.
 - **Off switch:** `HOST_JOURNAL_LOGS=false` (the file is removed on the next start).
 
+## Viewer latency
+
+`loki.process "viewer_latency"` reads the HAProxy JSON lines of `isard-portal` and
+`isard-video` that carry a `viewer` field (`novnc`, `rdp-browser`, `spice`,
+`rdp-gateway`) and exports `viewer_client_rtt_seconds` (histogram),
+`viewer_connections_total`, `viewer_slow_connections_total` (RTT above
+`VIEWER_SLOW_RTT_MS`, 120 by default), `viewer_aborted_total`,
+`viewer_retransmits_total` and `viewer_lost_total`.
+
+- **Separate component:** `stage.metrics` labels a metric with every label the entry
+  has at that point, so the pipeline keeps only `viewer`, `frontend` and `backend`.
+  Doing that inside `loki.process "containers"` would strip the same labels from
+  Loki; `containers` forwards a copy instead, and `viewer_latency` forwards nothing.
+- **Names:** Alloy prefixes them with `loki_process_custom_` and they are stored that
+  way, which is how the central contract selects them; the `alloy_self` relabel only
+  removes the `component_*` labels.
+- **RTT:** the inner HTTP line's `client_rtt_ms` (RTT at connection start, passed
+  through a PROXY v2 TLV) and, for the RDP gateway, the outer line's `rtt_ms`. A
+  line is written when the connection closes.
+- **Retransmits and lost packets** exist only on the outer TCP line, so only
+  `spice` and `rdp-gateway` have them; browser viewers share the portal TLS
+  connection with the web.
+
 ## Collector policy
 
 The `set_collectors` lists in `metrics.alloy` are not "everything node_exporter
