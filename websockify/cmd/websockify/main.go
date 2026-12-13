@@ -251,10 +251,10 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	logger.Info().Str("client_ip", clientIP).Str("hypervisor", hyper).Int("port", port).Msg("WebSocket proxy established")
-	proxy(wsConn, tcpConn, fmt.Sprintf("%s:%d", hyper, port), clientIP)
+	proxy(wsConn, tcpConn, fmt.Sprintf("%s:%d", hyper, port), clientIP, validSession(r.URL.Query().Get("session")))
 }
 
-func proxy(wsConn *websocket.Conn, tcpConn net.Conn, target string, clientIP string) {
+func proxy(wsConn *websocket.Conn, tcpConn net.Conn, target string, clientIP string, session string) {
 	connectionStart := time.Now()
 	var totalBytesWsToTcp, totalBytesTcpToWs int64
 	var packetCountWsToTcp, packetCountTcpToWs int64
@@ -305,13 +305,16 @@ func proxy(wsConn *websocket.Conn, tcpConn net.Conn, target string, clientIP str
 	// TCP -> WS
 	defer func() {
 		duration := time.Since(connectionStart)
-		logger.Info().
+		ev := logger.Info().
 			Str("client_ip", clientIP).
 			Str("target", target).
 			Dur("duration", duration).
-			Int64("ws_to_tcp_bytes", totalBytesWsToTcp).
-			Int64("tcp_to_ws_bytes", totalBytesTcpToWs).
-			Msg("Proxy session ended")
+			Int64("ws_to_tcp_bytes", atomic.LoadInt64(&totalBytesWsToTcp)).
+			Int64("tcp_to_ws_bytes", atomic.LoadInt64(&totalBytesTcpToWs))
+		if session != "" {
+			ev = ev.Str("session", session)
+		}
+		ev.Msg("Proxy session ended")
 	}()
 
 	buf := make([]byte, 16384)
@@ -349,8 +352,14 @@ func connQuality(w http.ResponseWriter, r *http.Request) {
 	defer wsConn.Close()
 	logger.Debug().Str("client_ip", clientIP).Msg("Connection quality test WebSocket established")
 
+	probe := newQualityProbe(connQualityRTT, connQualitySamples)
+	started := time.Now()
+	defer func() {
+		probe.logSummary(logger, clientIP, time.Since(started))
+	}()
+
 	for {
-		msg := map[string]interface{}{}
+		msg := map[string]any{}
 		if err := wsConn.ReadJSON(&msg); err != nil {
 			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
 				logger.Warn().Err(err).Str("client_ip", clientIP).Msg("Connection quality test read error")
@@ -362,13 +371,17 @@ func connQuality(w http.ResponseWriter, r *http.Request) {
 
 		t, ok := msg["type"]
 		if ok {
+			probe.setSession(msg["session"])
+
+			now := time.Now()
 			switch t {
 			case "start":
-				msg["server_ts"] = time.Now().UnixMicro()
+				msg["server_ts"] = probe.start(now)
 				logger.Debug().Str("client_ip", clientIP).Msg("Connection quality start message")
 			case "ack":
-				msg["server_ack_ts"] = time.Now().UnixMicro()
-				logger.Debug().Str("client_ip", clientIP).Msg("Connection quality ack message")
+				msg["server_ack_ts"] = now.UnixMicro()
+				rtt, ok := probe.ack(msg["server_ts"], now)
+				logger.Debug().Str("client_ip", clientIP).Bool("valid", ok).Dur("rtt", rtt).Msg("Connection quality ack message")
 			}
 
 			if err := wsConn.WriteJSON(msg); err != nil {
@@ -405,6 +418,8 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	go serveMetrics(ctx, logger)
 
 	errCh := make(chan error, 1)
 	go func() {
