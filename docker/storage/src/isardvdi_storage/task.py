@@ -2447,7 +2447,34 @@ def scan_backing_index(pool_paths):
     }
 
 
-def backing_dependents(path, transitive=False):
+def _scan_roots():
+    try:
+        from storage_lib.scanning import ISARD_DIRS
+    except ModuleNotFoundError:
+        import sys
+
+        if "/utils" not in sys.path:
+            sys.path.insert(0, "/utils")
+        from storage_lib.scanning import ISARD_DIRS
+    return ["/isard"] + [join("/isard", name) for name in ISARD_DIRS]
+
+
+def _out_of_sight(mountpoints):
+    """The pool mountpoints whose files this worker does not scan."""
+    roots = _scan_roots()
+    seen = []
+    for mountpoint in mountpoints or ():
+        m = os.path.normpath(mountpoint)
+        scanned = m == roots[0] or any(
+            m == r or m.startswith(r + "/") for r in roots[1:]
+        )
+        # an empty directory that is not a mount is where a pool would be mounted, not the pool
+        if scanned and isdir(m) and (os.path.ismount(m) or os.listdir(m)):
+            seen.append(mountpoint)
+    return [m for m in mountpoints or () if m not in seen]
+
+
+def backing_dependents(path, transitive=False, mountpoints=()):
     """Read-only on-disk qcow2-header children of ``path``, plus unreadable
     candidates; ``transitive`` follows the chain to any depth, else direct only."""
     from isardvdi_common.lib.storage.dependents import (
@@ -2459,7 +2486,11 @@ def backing_dependents(path, transitive=False):
     dependents, unreadable = dependents_of(
         path, index, transitive=transitive, elsewhere=_reads_another_file
     )
-    return {"dependents": dependents, "unreadable": unreadable}
+    return {
+        "dependents": dependents,
+        "unreadable": unreadable,
+        "out_of_sight": _out_of_sight(mountpoints),
+    }
 
 
 def migration_verify_destination_absent(dst_path):

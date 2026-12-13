@@ -22,7 +22,11 @@ UNREADABLE = [
 def _scan(statuses):
     task = MagicMock()
     task.job_status = "finished"
-    task.result = {"dependents": [], "unreadable": list(UNREADABLE)}
+    task.result = {
+        "dependents": [],
+        "unreadable": list(UNREADABLE),
+        "out_of_sight": [],
+    }
     task_cls = MagicMock(return_value=task)
     task_cls.exists.return_value = True
     lookup = (
@@ -36,6 +40,9 @@ def _scan(statuses):
     ), patch(
         "isardvdi_common.models.storage_pool.StoragePool.get_best_for_action",
         return_value=SimpleNamespace(id="pool-1"),
+    ), patch(
+        "isardvdi_common.models.storage_pool.StoragePool._pool_rows",
+        return_value=[{"id": "pool-1", "mountpoint": "/isard", "enabled": True}],
     ), patch.object(
         StorageProcessed, "_storage_statuses", lookup, create=True
     ):
