@@ -41,7 +41,8 @@ function syncFaroUser (session) {
     setFaroUser({
       id: claims.data.user_id,
       role: claims.data.role_id,
-      sessionId: claims.session_id
+      sessionId: claims.session_id,
+      category: claims.data.category_id
     })
   } catch (err) {
     setFaroUser(null)
