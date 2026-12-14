@@ -34,7 +34,7 @@ def test_guest_perf_endpoints_refuse_non_admins(
     assert response.status_code == 403
 
 
-@pytest.mark.parametrize("role", ["manager", "advanced"])
+@pytest.mark.parametrize("role", ["manager", "admin"])
 def test_bulk_edit_drops_xml_options_from_hardware(monkeypatch, test_client, role):
     captured = {}
 

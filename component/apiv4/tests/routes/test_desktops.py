@@ -69,7 +69,7 @@ def test_retry_failed_desktop(monkeypatch, test_client):
 
 
 def test_bulk_edit_desktops(monkeypatch, test_client):
-    jwt = MockJWT(role_id="advanced")
+    jwt = MockJWT(role_id="manager")
     captured = {}
 
     def fake_bulk_edit(ids, data, payload):
@@ -101,7 +101,7 @@ def test_bulk_edit_desktops(monkeypatch, test_client):
     assert captured == {
         "ids": ["desktop-1", "desktop-2"],
         "data": {"description": "new description"},
-        "payload_role": "advanced",
+        "payload_role": "manager",
     }
 
 
@@ -110,7 +110,7 @@ def test_bulk_edit_desktops_partial_hardware(monkeypatch, test_client):
     # operator actually touched, so the schema must accept a hardware
     # block without ``videos`` / ``interfaces`` and the dump must not
     # inject DomainHardware defaults that would clobber the desktop.
-    jwt = MockJWT(role_id="advanced")
+    jwt = MockJWT(role_id="manager")
     captured = {}
 
     def fake_bulk_edit(ids, data, payload):
@@ -138,6 +138,26 @@ def test_bulk_edit_desktops_partial_hardware(monkeypatch, test_client):
         "hardware": {"vcpus": 2, "memory": 2.5},
         "reservables": {"vgpus": ["NVIDIA-A16-2Q"]},
     }
+
+
+@pytest.mark.parametrize("role", ["user", "advanced"])
+def test_bulk_edit_desktops_is_manager_and_admin_only(monkeypatch, test_client, role):
+    def must_not_run(*args, **kwargs):
+        raise AssertionError("service reached by a non-manager")
+
+    monkeypatch.setattr(
+        "api.services.desktops.DesktopService.bulk_edit_desktops",
+        staticmethod(must_not_run),
+    )
+
+    response = test_client(
+        url="/items/desktops/bulk-edit",
+        method="PUT",
+        body={"ids": ["desktop-1"], "description": "new description"},
+        jwt=MockJWT(role_id=role),
+    )
+
+    assert response.status_code == 403
 
 
 def test_bulk_create_persistent_desktops(monkeypatch, test_client):

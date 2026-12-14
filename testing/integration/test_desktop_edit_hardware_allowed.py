@@ -32,11 +32,12 @@ ADMIN_ONLY_VGPU = "NVIDIA-A16-2Q"
 RESTRICTED_DISK_BUS = "sata"
 # Quotas.user_hardware_allowed caches for 5 s
 ALLOWED_CACHE_TTL = 6
+MANAGER = ("manager01", os.environ.get("E2E_MANAGER01_PASSWORD", "LB`*F9Uw"))
 
 
-def _login(username: str) -> IsardClient:
+def _login(username: str, password: str = PASSWORD) -> IsardClient:
     client = IsardClient()
-    client.login(username, PASSWORD, category_id="default")
+    client.login(username, password, category_id="default")
     return client
 
 
@@ -59,6 +60,11 @@ def user() -> IsardClient:
 @pytest.fixture(scope="module")
 def advanced() -> IsardClient:
     return _login("advanced_e2e_15")
+
+
+@pytest.fixture(scope="module")
+def manager() -> IsardClient:
+    return _login(*MANAGER)
 
 
 def _ids(items) -> list:
@@ -141,8 +147,8 @@ def user_desktop(user: IsardClient, test_namespace: str) -> Iterator[str]:
 
 
 @pytest.fixture(scope="module")
-def advanced_desktops(advanced: IsardClient, test_namespace: str) -> Iterator[list]:
-    yield [_new_desktop(advanced, f"{test_namespace}hwallow_bulk_{n}") for n in (1, 2)]
+def manager_desktops(manager: IsardClient, test_namespace: str) -> Iterator[list]:
+    yield [_new_desktop(manager, f"{test_namespace}hwallow_bulk_{n}") for n in (1, 2)]
 
 
 @pytest.fixture
@@ -235,35 +241,53 @@ def test_user_edit_setting_a_disk_bus_not_allowed_is_403_and_writes_nothing(
     assert after == before, f"refused edit changed the desktop: {before} -> {after}"
 
 
+@pytest.mark.parametrize("role", ["user", "advanced"])
+def test_bulk_edit_by_a_user_or_advanced_is_403_and_writes_nothing(
+    db, request, role: str, user_desktop: str
+):
+    """On main: the route was open to advanced users."""
+    client = request.getfixturevalue(role)
+    before = _stored(db, user_desktop)
+
+    resp = client.raw(
+        "PUT", BULK, json={"ids": [user_desktop], "description": "bulk by " + role}
+    )
+
+    assert resp.status_code == 403, f"{role}: {resp.status_code} {resp.text[:300]}"
+    assert _stored(db, user_desktop) == before
+    desc = r.table("domains").get(user_desktop)["description"].run(db)
+    assert desc != "bulk by " + role
+
+
 def test_bulk_edit_with_a_forbidden_interface_is_refused_as_a_whole(
-    db, advanced: IsardClient, advanced_desktops: list
+    db, manager: IsardClient, manager_desktops: list
 ):
     """On main: 200 and both desktops get the admin-only interface."""
-    before = {d: _stored(db, d) for d in advanced_desktops}
-    first = advanced_desktops[0]
+    before = {d: _stored(db, d) for d in manager_desktops}
+    first = manager_desktops[0]
     hw = _hardware(
         db, first, interfaces=before[first]["interfaces"] + [ADMIN_ONLY_INTERFACE]
     )
 
-    resp = advanced.raw("PUT", BULK, json={"ids": advanced_desktops, "hardware": hw})
+    resp = manager.raw("PUT", BULK, json={"ids": manager_desktops, "hardware": hw})
 
     _forbidden(resp, "hardware_not_allowed", ADMIN_ONLY_INTERFACE)
-    after = {d: _stored(db, d) for d in advanced_desktops}
+    after = {d: _stored(db, d) for d in manager_desktops}
     assert after == before, f"refused bulk edit changed desktops: {before} -> {after}"
 
 
 def test_bulk_edit_with_an_admin_only_vgpu_is_refused(
-    db, advanced: IsardClient, advanced_desktops: list
+    db, manager: IsardClient, manager_desktops: list
 ):
     """On main: the bulk path skipped the vGPU check, 200 and the profile is stored."""
-    before = {d: _stored(db, d) for d in advanced_desktops}
+    before = {d: _stored(db, d) for d in manager_desktops}
 
-    resp = advanced.raw(
+    resp = manager.raw(
         "PUT",
         BULK,
-        json={"ids": advanced_desktops, "reservables": {"vgpus": [ADMIN_ONLY_VGPU]}},
+        json={"ids": manager_desktops, "reservables": {"vgpus": [ADMIN_ONLY_VGPU]}},
     )
 
     _forbidden(resp, "reservable_not_allowed", ADMIN_ONLY_VGPU)
-    after = {d: _stored(db, d) for d in advanced_desktops}
+    after = {d: _stored(db, d) for d in manager_desktops}
     assert after == before, f"refused bulk edit changed desktops: {before} -> {after}"
