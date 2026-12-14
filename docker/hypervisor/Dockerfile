@@ -19,6 +19,8 @@ RUN pip3 install --break-system-packages --no-cache-dir --require-hashes \
 RUN bash /firmware-src/generate-isard-vars.sh
 
 FROM alpine:3.24@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS mdevctl-build
+ARG ALPINE_MIRROR
+RUN if [ -n "$ALPINE_MIRROR" ]; then sed -i -E "s#https?://dl-cdn.alpinelinux.org/alpine#$ALPINE_MIRROR#" /etc/apk/repositories; fi
 RUN apk add --no-cache cargo git make py3-docutils uuidgen
 # mdevctl v1.2.0
 RUN cd /opt && git clone https://github.com/mdevctl/mdevctl && \
@@ -40,6 +42,8 @@ FROM alpine:3.24@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec4
 RUN echo "@edge http://dl-cdn.alpinelinux.org/alpine/edge/main" >> /etc/apk/repositories && \
     echo "@testing http://dl-cdn.alpinelinux.org/alpine/edge/testing" >> /etc/apk/repositories && \
     echo "@community http://dl-cdn.alpinelinux.org/alpine/edge/community" >> /etc/apk/repositories
+ARG ALPINE_MIRROR
+RUN if [ -n "$ALPINE_MIRROR" ]; then sed -i -E "s#https?://dl-cdn.alpinelinux.org/alpine#$ALPINE_MIRROR#" /etc/apk/repositories; fi
 RUN apk -U upgrade --no-cache
 RUN apk add --no-cache alpine-sdk sudo
 
@@ -67,6 +71,8 @@ RUN sudo apk update && abuild -r
 # pve-qemu's 0002-fdmon-io_uring-avoid-idle-event-loop-being-accounted, gated on
 # IORING_FEAT_NO_IOWAIT. Drop this stage once upstream qemu carries an equivalent.
 FROM alpine:3.24@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS qemu-build
+ARG ALPINE_MIRROR
+RUN if [ -n "$ALPINE_MIRROR" ]; then sed -i -E "s#https?://dl-cdn.alpinelinux.org/alpine#$ALPINE_MIRROR#" /etc/apk/repositories; fi
 RUN apk add --no-cache alpine-sdk git python3 sudo && \
     adduser -D builder && addgroup builder abuild && \
     echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
@@ -98,6 +104,8 @@ RUN printf '\nsource="$source fdmon-noiowait.patch"\n' >> APKBUILD && \
 # Alpine's libvirt lacks numactl: it fakes the NUMA topology (all cells id 0) and refuses <numatune>.
 # Same package with numactl-dev; pkgrel is bumped so it outranks the repo one.
 FROM alpine:3.24@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS libvirt-build
+ARG ALPINE_MIRROR
+RUN if [ -n "$ALPINE_MIRROR" ]; then sed -i -E "s#https?://dl-cdn.alpinelinux.org/alpine#$ALPINE_MIRROR#" /etc/apk/repositories; fi
 RUN apk add --no-cache alpine-sdk git sudo && \
     adduser -D builder && addgroup builder abuild && \
     echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
@@ -122,6 +130,8 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02d
 # venv's hard-coded shebangs keep resolving after the cross-stage COPY.
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/.venv
 
+ARG ALPINE_MIRROR
+RUN if [ -n "$ALPINE_MIRROR" ]; then sed -i -E "s#https?://dl-cdn.alpinelinux.org/alpine#$ALPINE_MIRROR#" /etc/apk/repositories; fi
 RUN apk add --no-cache build-base cargo git libffi-dev make musl-dev openssl-dev py3-docutils python3-dev uuidgen
 
 WORKDIR /workspace

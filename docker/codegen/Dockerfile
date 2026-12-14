@@ -27,6 +27,8 @@ ENV UV_COMPILE_BYTECODE=0 \
     UV_PYTHON_DOWNLOADS=never \
     UV_NO_PROGRESS=1 \
     UV_PROJECT_ENVIRONMENT=/venv
+ARG ALPINE_MIRROR
+RUN if [ -n "$ALPINE_MIRROR" ]; then sed -i -E "s#https?://dl-cdn.alpinelinux.org/alpine#$ALPINE_MIRROR#" /etc/apk/repositories; fi
 RUN apk add --no-cache \
         build-base \
         libffi-dev \

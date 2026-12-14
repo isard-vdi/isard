@@ -19,6 +19,8 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02d
 # venv's hard-coded shebangs keep resolving after the cross-stage COPY.
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/.venv
 
+ARG ALPINE_MIRROR
+RUN if [ -n "$ALPINE_MIRROR" ]; then sed -i -E "s#https?://dl-cdn.alpinelinux.org/alpine#$ALPINE_MIRROR#" /etc/apk/repositories; fi
 RUN apk add --no-cache \
     autoconf automake build-base git libffi-dev libtool linux-headers \
     musl-dev openssl-dev python3-dev
@@ -35,6 +37,8 @@ RUN uv sync --frozen --no-dev --package isardvdi-vpn --no-editable
 FROM python:3.14-alpine3.24@sha256:bc62fbcb684904b1bb81a6240041bb60e9c1ee19ddeaf17a6b4297e1cc9c95d2 AS guacd-rdp-build
 ARG GUACAMOLE_SERVER_VERSION=1.6.0
 RUN echo "@community http://dl-cdn.alpinelinux.org/alpine/edge/community" >> /etc/apk/repositories
+ARG ALPINE_MIRROR
+RUN if [ -n "$ALPINE_MIRROR" ]; then sed -i -E "s#https?://dl-cdn.alpinelinux.org/alpine#$ALPINE_MIRROR#" /etc/apk/repositories; fi
 RUN apk -U upgrade --no-cache
 RUN apk add --no-cache \
     build-base cairo-dev freerdp2-dev@community libjpeg-turbo-dev libpng-dev \

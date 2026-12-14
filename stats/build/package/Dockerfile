@@ -15,6 +15,8 @@ RUN go mod download
 
 WORKDIR /
 
+ARG ALPINE_MIRROR
+RUN if [ -n "$ALPINE_MIRROR" ]; then sed -i -E "s#https?://dl-cdn.alpinelinux.org/alpine#$ALPINE_MIRROR#" /etc/apk/repositories; fi
 RUN apk add --no-cache \
     build-base \
     pkgconfig \
