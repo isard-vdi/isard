@@ -23,6 +23,7 @@ ALLOWED = {
     "boot_order": [{"id": "disk"}],
     "isos": [{"id": "iso-shared"}],
     "floppies": [{"id": "floppy-shared"}],
+    "disk_bus": [{"id": "default"}],
 }
 
 QUOTA = {"vcpus": 2, "memory": 2}
@@ -39,6 +40,7 @@ EXISTING = {
     "boot_order": ["disk"],
     "isos": [],
     "floppies": None,
+    "disk_bus": "default",
 }
 
 
@@ -81,6 +83,8 @@ def _forbidden(mod, hardware, payload=USER, existing=EXISTING):
         ({"floppies": [{"id": "floppy-other", "name": "x"}]}, "floppies floppy-other"),
         ({"vcpus": 4}, "vcpus 4"),
         ({"memory": 4}, "memory 4"),
+        ({"disk_bus": "sata"}, "disk_bus sata"),
+        ({"disk_bus": "virtio"}, "disk_bus virtio"),
     ],
 )
 def test_new_item_not_allowed_is_forbidden(mod, hardware, item):
@@ -104,6 +108,7 @@ def test_every_forbidden_item_is_listed(mod):
         {"videos": ["default"], "boot_order": ["disk"]},
         {"vcpus": 2, "memory": 2},
         {"vcpus": 1, "memory": 0.5},
+        {"disk_bus": "default"},
     ],
 )
 def test_allowed_hardware_passes(mod, hardware):
@@ -119,6 +124,7 @@ def test_items_the_desktop_already_had_are_kept(mod):
         "videos": ["vga"],
         "boot_order": ["iso", "disk"],
         "isos": [{"id": "iso-other", "name": "x"}],
+        "disk_bus": "ide",
     }
     mod.validate_hardware_allowed(
         {
@@ -128,6 +134,7 @@ def test_items_the_desktop_already_had_are_kept(mod):
             "videos": ["vga"],
             "boot_order": ["disk", "iso"],
             "isos": [{"id": "iso-other", "name": "x"}],
+            "disk_bus": "ide",
         },
         USER,
         existing,
@@ -168,7 +175,12 @@ def test_admin_and_internal_callers_are_not_checked(mod, payload):
 
 def test_only_the_kinds_that_gained_items_are_looked_up(mod):
     mod.validate_hardware_allowed(
-        {"interfaces": ["default"], "videos": ["default"], "vcpus": 1},
+        {
+            "interfaces": ["default"],
+            "videos": ["default"],
+            "vcpus": 1,
+            "disk_bus": "default",
+        },
         USER,
         EXISTING,
     )
@@ -259,3 +271,9 @@ def test_bulk_edit_checks_every_desktop_before_writing_any(update_mod):
             payload=USER,
         )
     assert update_mod._test_updates == []
+
+
+def test_disk_bus_of_a_desktop_without_one_stored_is_compared_to_default(mod):
+    existing = {k: v for k, v in EXISTING.items() if k != "disk_bus"}
+    mod.validate_hardware_allowed({"disk_bus": "default"}, USER, existing)
+    assert "disk_bus ide" in _forbidden(mod, {"disk_bus": "ide"}, existing=existing)

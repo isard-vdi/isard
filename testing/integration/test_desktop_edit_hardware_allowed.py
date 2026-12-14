@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import os
+import time
 from typing import Iterator
 
 import pytest
@@ -28,6 +29,9 @@ ADMIN_ONLY_VIDEO = "vga"
 ADMIN_ONLY_BOOT = "iso"
 # reservables_vgpus.json: allowed to the admin role only.
 ADMIN_ONLY_VGPU = "NVIDIA-A16-2Q"
+RESTRICTED_DISK_BUS = "sata"
+# Quotas.user_hardware_allowed caches for 5 s
+ALLOWED_CACHE_TTL = 6
 
 
 def _login(username: str) -> IsardClient:
@@ -77,6 +81,8 @@ def _stored(db, desktop_id: str) -> dict:
         "videos": _ids(hw.get("videos")),
         "boot_order": _ids(hw.get("boot_order")),
         "isos": _ids(hw.get("isos")),
+        "disk_bus": hw.get("disk_bus", "default"),
+        "disk_buses": [d.get("bus") for d in hw.get("disks") or []],
         "vgpus": (row["create_dict"].get("reservables") or {}).get("vgpus") or [],
     }
 
@@ -139,6 +145,30 @@ def advanced_desktops(advanced: IsardClient, test_namespace: str) -> Iterator[li
     yield [_new_desktop(advanced, f"{test_namespace}hwallow_bulk_{n}") for n in (1, 2)]
 
 
+@pytest.fixture
+def restricted_disk_bus(db) -> Iterator[str]:
+    bus = r.table("disk_bus").get(RESTRICTED_DISK_BUS)
+    original = bus["allowed"].run(db)
+    bus.update(
+        {
+            "allowed": r.literal(
+                {
+                    "roles": ["admin"],
+                    "categories": False,
+                    "groups": False,
+                    "users": False,
+                }
+            )
+        }
+    ).run(db)
+    time.sleep(ALLOWED_CACHE_TTL)
+    try:
+        yield RESTRICTED_DISK_BUS
+    finally:
+        bus.update({"allowed": r.literal(original)}).run(db)
+        time.sleep(ALLOWED_CACHE_TTL)
+
+
 @pytest.mark.parametrize(
     "kind,item",
     [
@@ -188,6 +218,21 @@ def test_user_edit_keeping_items_the_desktop_already_had_is_200(
     assert ADMIN_ONLY_INTERFACE in _stored(db, did)["interfaces"]
     desc = r.table("domains").get(did)["description"].run(db)
     assert desc == "kept", f"description not saved: {desc!r}"
+
+
+def test_user_edit_setting_a_disk_bus_not_allowed_is_403_and_writes_nothing(
+    db, user: IsardClient, user_desktop: str, restricted_disk_bus: str
+):
+    """On main: 200 and the restricted bus is written to the desktop disk."""
+    before = _stored(db, user_desktop)
+    assert before["disk_bus"] != restricted_disk_bus
+    hw = _hardware(db, user_desktop, disk_bus=restricted_disk_bus)
+
+    resp = user.raw("PUT", EDIT.format(user_desktop), json={"hardware": hw})
+
+    _forbidden(resp, "hardware_not_allowed", f"disk_bus {restricted_disk_bus}")
+    after = _stored(db, user_desktop)
+    assert after == before, f"refused edit changed the desktop: {before} -> {after}"
 
 
 def test_bulk_edit_with_a_forbidden_interface_is_refused_as_a_whole(

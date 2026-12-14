@@ -247,6 +247,17 @@ def validate_hardware_allowed(hardware, payload, existing_hardware=None):
         }
         forbidden += [f"{kind} {item}" for item in added if item not in allowed]
 
+    disk_bus = hardware.get("disk_bus")
+    if disk_bus is not None and disk_bus != existing_hardware.get(
+        "disk_bus", "default"
+    ):
+        allowed = {
+            item["id"]
+            for item in Quotas.user_hardware_allowed(payload, "disk_bus")["disk_bus"]
+        }
+        if disk_bus not in allowed:
+            forbidden.append(f"disk_bus {disk_bus}")
+
     grown = []
     if hardware.get("vcpus") is not None and hardware["vcpus"] > (
         existing_hardware.get("vcpus") or 0
