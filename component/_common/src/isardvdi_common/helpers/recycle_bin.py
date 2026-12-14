@@ -22,6 +22,7 @@ from isardvdi_common.lib import queue_coverage, queue_tiers
 from isardvdi_common.lib.notifications.notifications_data import (
     NotificationsDataProcessed,
 )
+from isardvdi_common.lib.storage import purge_context
 from isardvdi_common.lib.vgpu_state import vgpu_pool_frees_for_domain
 from isardvdi_common.models.storage import Storage
 from isardvdi_common.models.storage_pool import StoragePool
@@ -2360,6 +2361,7 @@ class RecycleBin(RethinkSharedConnection):
                         self.id,
                     )
                     live_uuids = None
+                purge_ref = purge_context.store(Task._redis, covered_paths, live_uuids)
                 for entry, rb, all_deleted in loaded:
                     if all_deleted:
                         start = time.time()
@@ -2527,10 +2529,7 @@ class RecycleBin(RethinkSharedConnection):
                                         "pool_root": StoragePool.mountpoint_for_path(
                                             storage.path
                                         ),
-                                        # Disks going away in this pass, so the
-                                        # worker's on-disk guard does not count them.
-                                        "covered_paths": covered_paths,
-                                        "live_uuids": live_uuids,
+                                        "purge_ref": purge_ref,
                                     },
                                 },
                                 dependents=[

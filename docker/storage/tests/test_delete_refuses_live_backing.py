@@ -350,3 +350,90 @@ class TestSharedIndexScales:
             task.delete(base, covered_paths=[])  # cache warm: no header re-read
         assert reads["n"] == after_first  # zero additional header reads
         assert Path(base).exists()
+
+
+class TestPurgeRef:
+    """The purge pass's lists live in one stored copy; the job carries a ref."""
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, monkeypatch):
+        monkeypatch.setattr(task, "_redis_connection", lambda: None)
+        task._PURGE_CONTEXT_CACHE.clear()
+
+    def _stored(self, monkeypatch, covered, live):
+        from isardvdi_common.lib.storage import purge_context
+
+        monkeypatch.setattr(purge_context, "load", lambda redis, ref: (covered, live))
+
+    def test_delete_with_a_ref_refuses_a_base_that_backs_a_live_disk(
+        self, tmp_path, monkeypatch
+    ):
+        base = _mk(tmp_path / "base.qcow2")
+        child = _mk(tmp_path / "child.qcow2", backing=base)
+        monkeypatch.setattr(task, "_dependent_candidates", lambda: [base, child])
+        self._stored(monkeypatch, [], None)
+        with pytest.raises(task.BackingInUseError):
+            task.delete(base, purge_ref="r1")
+        assert Path(base).exists()
+
+    def test_delete_with_a_ref_proceeds_when_the_child_is_covered(
+        self, tmp_path, monkeypatch
+    ):
+        base = _mk(tmp_path / "base.qcow2")
+        child = _mk(tmp_path / "child.qcow2", backing=base)
+        monkeypatch.setattr(task, "_dependent_candidates", lambda: [base, child])
+        self._stored(monkeypatch, [child], None)
+        task.delete(base, purge_ref="r1")
+        assert not Path(base).exists()
+
+    def test_a_non_live_child_does_not_block_with_a_ref(self, tmp_path, monkeypatch):
+        base = _mk(tmp_path / "base.qcow2")
+        child = _mk(tmp_path / "child.qcow2", backing=base)
+        monkeypatch.setattr(task, "_dependent_candidates", lambda: [base, child])
+        self._stored(monkeypatch, [], ["some-other-uuid"])
+        task.delete(base, purge_ref="r1")
+        assert not Path(base).exists()
+
+    def test_move_delete_with_a_ref_refuses_too(self, tmp_path, monkeypatch):
+        base = _mk(tmp_path / "base.qcow2")
+        child = _mk(tmp_path / "child.qcow2", backing=base)
+        monkeypatch.setattr(task, "_dependent_candidates", lambda: [base, child])
+        self._stored(monkeypatch, [], None)
+        with pytest.raises(task.BackingInUseError):
+            task.move_delete(base, purge_ref="r1")
+        assert Path(base).exists()
+
+    def test_a_gone_ref_refuses_and_unlinks_nothing(self, tmp_path, monkeypatch):
+        from isardvdi_common.lib.storage import purge_context
+
+        base = _mk(tmp_path / "base.qcow2")
+
+        def gone(redis, ref):
+            raise purge_context.PurgeContextExpired(ref)
+
+        monkeypatch.setattr(purge_context, "load", gone)
+        with pytest.raises(task.BackingInUseError):
+            task.delete(base, purge_ref="r1")
+        assert Path(base).exists()
+
+    def test_a_ref_is_loaded_once_per_worker_process(self, tmp_path, monkeypatch):
+        from isardvdi_common.lib.storage import purge_context
+
+        calls = []
+        monkeypatch.setattr(
+            purge_context,
+            "load",
+            lambda redis, ref: calls.append(ref) or ([], None),
+        )
+        monkeypatch.setattr(task, "_dependent_candidates", lambda: [])
+        for name in ("a", "b", "c"):
+            task.delete(_mk(tmp_path / f"{name}.qcow2"), purge_ref="r1")
+        assert calls == ["r1"]
+
+    def test_the_old_kwargs_still_work_for_jobs_queued_before_the_upgrade(
+        self, tmp_path, monkeypatch
+    ):
+        base = _mk(tmp_path / "base.qcow2")
+        monkeypatch.setattr(task, "_dependent_candidates", lambda: [base])
+        task.delete(base, covered_paths=[], live_uuids=[])
+        assert not Path(base).exists()

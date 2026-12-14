@@ -1909,7 +1909,9 @@ def move(
     return _remove_copied_source(origin_path)
 
 
-def move_delete(path, pool_root=None, covered_paths=None, live_uuids=None):
+def move_delete(
+    path, pool_root=None, covered_paths=None, live_uuids=None, purge_ref=None
+):
     """
     Move the disk to a "deleted" subdirectory within the same directory path
 
@@ -1921,8 +1923,10 @@ def move_delete(path, pool_root=None, covered_paths=None, live_uuids=None):
         child's backing, so it carries the same guard.
     :type covered_paths: list or None
     :param live_uuids: see :func:`delete`.
+    :param purge_ref: see :func:`delete`.
     :rtype: int
     """
+    covered_paths, live_uuids = _purge_context(purge_ref, covered_paths, live_uuids)
     if covered_paths is not None:
         _refuse_if_backs_live_disks(path, covered_paths, live_uuids)
     if isfile(path):
@@ -2026,6 +2030,30 @@ def _refuse_if_backs_live_disks(path, covered_paths, live_uuids=None):
             f"disk(s) and {len(blocking_unreadable)} unreadable live candidate(s) "
             f"not part of this deletion (e.g. {(dependents + blocking_unreadable)[:3]})"
         )
+
+
+_PURGE_CONTEXT_CACHE = {}
+_PURGE_CONTEXT_CACHE_MAX = 4
+
+
+def _purge_context(purge_ref, covered_paths, live_uuids):
+    """``(covered_paths, live_uuids)`` of a purge job; a gone ref refuses the delete."""
+    if purge_ref is None:
+        return covered_paths, live_uuids
+    from isardvdi_common.lib.storage import purge_context
+
+    cached = _PURGE_CONTEXT_CACHE.get(purge_ref)
+    if cached is None:
+        try:
+            cached = purge_context.load(_redis_connection(), purge_ref)
+        except purge_context.PurgeContextExpired as e:
+            raise BackingInUseError(
+                f"refusing to delete: the purge pass lists are gone ({e})"
+            ) from e
+        if len(_PURGE_CONTEXT_CACHE) >= _PURGE_CONTEXT_CACHE_MAX:
+            _PURGE_CONTEXT_CACHE.pop(next(iter(_PURGE_CONTEXT_CACHE)))
+        _PURGE_CONTEXT_CACHE[purge_ref] = cached
+    return cached
 
 
 CHECK_WRITER_POLL_S = 2.0
@@ -2511,7 +2539,7 @@ def _absent_on_a_live_volume(path, pool_root=None):
         return next(entries, None) is not None
 
 
-def delete(path, pool_root=None, covered_paths=None, live_uuids=None):
+def delete(path, pool_root=None, covered_paths=None, live_uuids=None, purge_ref=None):
     """
     Delete disk.
 
@@ -2528,7 +2556,10 @@ def delete(path, pool_root=None, covered_paths=None, live_uuids=None):
         database); only a child whose own id is live blocks, so a junk or
         recycled qcow2 never does. ``None`` means unknown -> block on any.
     :type live_uuids: list or None
+    :param purge_ref: the purge pass's stored lists, instead of ``covered_paths`` and ``live_uuids``
+    :type purge_ref: str or None
     """
+    covered_paths, live_uuids = _purge_context(purge_ref, covered_paths, live_uuids)
     if covered_paths is not None:
         _refuse_if_backs_live_disks(path, covered_paths, live_uuids)
     if isfile(path):
