@@ -308,13 +308,26 @@ def test_edit_users_ready_template_proceeds(edit_env):
 # remaining recipe. A not-ready recipe template must therefore be rejected
 # here, before the first write, not later in ``edit_deployment_users``.
 # --------------------------------------------------------------------------- #
+GPUS = ["NVIDIA-A16-2Q", "NVIDIA-A10-2Q"]
+
+
 def _two_recipe_dep():
     return {
         "id": "dep-1",
         "allowed": {"users": ["u-1"], "groups": False},
         "create_dict": [
-            {"name": "ok", "template": "t-ok", "tag_desktop_id": "td-ok"},
-            {"name": "bad", "template": "t-bad", "tag_desktop_id": "td-bad"},
+            {
+                "name": "ok",
+                "template": "t-ok",
+                "tag_desktop_id": "td-ok",
+                "reservables": {"vgpus": GPUS},
+            },
+            {
+                "name": "bad",
+                "template": "t-bad",
+                "tag_desktop_id": "td-bad",
+                "reservables": {"vgpus": None},
+            },
         ],
     }
 
@@ -340,8 +353,21 @@ def validate_env(monkeypatch):
     monkeypatch.setattr(
         mod.DeploymentUsers, "check_no_scheduled_booking", classmethod(_booking)
     )
+
+    def _merge(cls, payload, did, edits):
+        recipes = {recipe["tag_desktop_id"]: recipe for recipe in dep["create_dict"]}
+        for edit in edits:
+            recipes[edit["tag_desktop_id"]] = {
+                **recipes[edit["tag_desktop_id"]],
+                **edit,
+            }
+        return dep["create_dict"], recipes
+
+    monkeypatch.setattr(DP, "_merge_edited_deployment_desktops", classmethod(_merge))
     monkeypatch.setattr(
-        DP, "_parse_new_deployment_desktops", classmethod(lambda cls, *a, **k: [])
+        DP,
+        "_parse_new_deployment_desktops",
+        classmethod(lambda cls, payload, desktops: desktops),
     )
     monkeypatch.setattr(
         DP, "_check_deployment_quota", classmethod(lambda cls, *a, **k: None)
@@ -399,3 +425,70 @@ def test_validate_edit_new_users_ready_templates_proceeds(validate_env):
     # Control: every template ready -> the rest of the checks run.
     DP.validate_deployment_edit({"user_id": "u-1"}, "dep-1", {"allowed": _new_users()})
     assert validate_env["booking_checked"] is True
+
+
+# --------------------------------------------------------------------------- #
+# A booking reserves the vGPUs of every allowed user's desktops. Only an edit
+# that changes the users or those vGPUs has to wait for it to end; the Vue 3
+# form sends every desktop type back, so the vGPUs are compared, not the keys.
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {
+            "desktops_to_edit": [
+                {"tag_desktop_id": "td-ok", "reservables": {"vgpus": ["NVIDIA-A16-4Q"]}}
+            ]
+        },
+        {
+            "desktops_to_edit": [
+                {"tag_desktop_id": "td-bad", "reservables": {"vgpus": GPUS}}
+            ]
+        },
+        {
+            "desktops_to_create": [
+                {"template_id": "t-ok", "name": "new", "reservables": {"vgpus": GPUS}}
+            ]
+        },
+        {"desktops_to_delete": ["td-ok"]},
+    ],
+    ids=[
+        "changed-vgpus",
+        "vgpus-added-to-a-desktop-type",
+        "new-desktop-type-with-vgpus",
+        "deleted-desktop-type-with-vgpus",
+    ],
+)
+def test_validate_edit_of_the_booked_vgpus_checks_the_booking(validate_env, edit):
+    DP.validate_deployment_edit({"user_id": "u-1"}, "dep-1", edit)
+    assert validate_env["booking_checked"] is True
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {
+            "name": "Lab",
+            "description": "Updated",
+            "visible": True,
+            "desktops_to_edit": [
+                {
+                    "tag_desktop_id": "td-ok",
+                    "name": "ok2",
+                    "reservables": {"vgpus": GPUS[::-1]},
+                },
+                {"tag_desktop_id": "td-bad", "reservables": {"vgpus": None}},
+            ],
+        },
+        {"desktops_to_create": [{"template_id": "t-ok", "name": "new"}]},
+        {"desktops_to_delete": ["td-bad"]},
+    ],
+    ids=[
+        "same-vgpus-in-another-order",
+        "new-desktop-type-without-vgpus",
+        "deleted-desktop-type-without-vgpus",
+    ],
+)
+def test_validate_edit_keeping_the_booked_vgpus_skips_the_booking(validate_env, edit):
+    DP.validate_deployment_edit({"user_id": "u-1"}, "dep-1", edit)
+    assert validate_env["booking_checked"] is False

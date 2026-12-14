@@ -3645,6 +3645,10 @@
         "vgpu_profiles_different_models": {
           "title": "Els perfils vGPU han de ser del mateix model",
           "description": "Tots els escriptoris amb perfils vGPU en un desplegament han de tenir el mateix model. Si us plau, assegura't que tots els escriptoris amb perfils vGPU tinguin el mateix model i torna-ho a provar."
+        },
+        "cant_edit_booked_deployment": {
+          "title": "El desplegament té una reserva programada",
+          "description": "Els usuaris i els perfils vGPU no es poden canviar fins que la reserva acabi o s'elimini. La resta es pot continuar editant."
         }
       }
     },

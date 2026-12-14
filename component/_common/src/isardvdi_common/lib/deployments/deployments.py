@@ -26,7 +26,7 @@ import os
 import time
 import traceback
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from datetime import datetime, timedelta, timezone
 
 from cachetools import cached
@@ -2124,6 +2124,16 @@ class DeploymentsProcessed(RethinkSharedConnection):
 
         return added_user_ids
 
+    @staticmethod
+    def _booked_vgpus(recipes: Iterable[dict]) -> list[tuple[str, ...]]:
+        """The vGPUs of each desktop type that has them: what a booking of
+        the deployment reserves for every allowed user. In any order."""
+        return sorted(
+            tuple(sorted(vgpus))
+            for recipe in recipes
+            if (vgpus := (recipe.get("reservables") or {}).get("vgpus"))
+        )
+
     @classmethod
     def validate_deployment_edit(
         cls,
@@ -2148,16 +2158,32 @@ class DeploymentsProcessed(RethinkSharedConnection):
                 exclude_tag_desktop_ids=set(data.get("desktops_to_delete") or []),
             )
 
-        if "allowed" in data:
-            DeploymentUsers.check_no_scheduled_booking(deployment_id)
-
+        edited_recipes = {}
         if data.get("desktops_to_edit"):
-            cls._merge_edited_deployment_desktops(
+            _, edited_recipes = cls._merge_edited_deployment_desktops(
                 payload, deployment_id, copy.deepcopy(data["desktops_to_edit"])
             )
 
+        new_recipes = []
         if desktops_to_create:
-            cls._parse_new_deployment_desktops(payload, desktops_to_create)
+            new_recipes = cls._parse_new_deployment_desktops(
+                payload, desktops_to_create
+            )
+
+        # A booking reserves the vGPUs of every allowed user's desktops, so
+        # only an edit of the users or of the vGPUs waits for it to end
+        deleted = set(data.get("desktops_to_delete") or [])
+        stored_recipes = deployment.get("create_dict") or []
+        edited_vgpus = cls._booked_vgpus(
+            [
+                edited_recipes.get(recipe["tag_desktop_id"], recipe)
+                for recipe in stored_recipes
+                if recipe["tag_desktop_id"] not in deleted
+            ]
+            + new_recipes
+        )
+        if "allowed" in data or edited_vgpus != cls._booked_vgpus(stored_recipes):
+            DeploymentUsers.check_no_scheduled_booking(deployment_id)
 
         # The added users and recipes get new desktops
         if "allowed" in data or desktops_to_create:

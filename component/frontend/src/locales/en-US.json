@@ -3645,6 +3645,10 @@
         "vgpu_profiles_different_models": {
           "title": "vGPU profiles must be of the same model",
           "description": "All desktops with vGPU profiles in a deployment must have the same model. Please make sure all desktops with vGPU profiles have the same model and try again."
+        },
+        "cant_edit_booked_deployment": {
+          "title": "The deployment has a scheduled booking",
+          "description": "Its users and vGPU profiles can't change until the booking ends or is deleted. Everything else can still be edited."
         }
       }
     },
