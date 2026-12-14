@@ -655,7 +655,7 @@ def create_incremental(file_path, backing_path, options):
         return False, "timeout"
 
 
-def sparsify_file(file_path):
+def sparsify_file(file_path, check_base=True):
     """Run virt-sparsify --in-place on a qcow2 file.
 
     Reclaims unused space within the image without creating a copy.
@@ -664,6 +664,13 @@ def sparsify_file(file_path):
     Returns (success: bool, saved_bytes: int, error: str or None).
     """
     file_path = str(file_path)
+    why = None
+    if check_base:
+        from .backing_guard import refusal
+
+        why = refusal(file_path)
+    if why:
+        return False, 0, f"refusing: {why}"
     in_use, lock_err = is_file_in_use(file_path)
     if in_use:
         return False, 0, f"file is in use by hypervisor: {lock_err}"
@@ -720,7 +727,7 @@ def has_backing_file(file_path):
     return bool(info.get("full-backing-filename") or info.get("backing-filename")), None
 
 
-def compress_file(file_path, options):
+def compress_file(file_path, options, check_base=True):
     """Compress a qcow2 file in-place using qemu-img convert -c.
 
     Creates a compressed copy, then replaces the original. Checks that the file
@@ -735,6 +742,13 @@ def compress_file(file_path, options):
     Returns (success: bool, saved_bytes: int, error: str or None).
     """
     file_path = str(file_path)
+    why = None
+    if check_base:
+        from .backing_guard import refusal
+
+        why = refusal(file_path)
+    if why:
+        return False, 0, f"refusing: {why}"
     in_use, lock_err = is_file_in_use(file_path)
     if in_use:
         return False, 0, f"file is in use by hypervisor: {lock_err}"

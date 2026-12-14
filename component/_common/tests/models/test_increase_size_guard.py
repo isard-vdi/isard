@@ -5,7 +5,7 @@ puts the disk into maintenance or enqueues a resize."""
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 from isardvdi_common.helpers.error_factory import Error
@@ -46,6 +46,12 @@ def test_increase_refuses_a_row_with_dependents():
         patch.object(Storage, "create_task") as ct,
         patch.object(Storage, "set_maintenance") as sm,
         patch.object(Storage, "dependents", return_value=[MagicMock()]),
+        patch.object(
+            Storage,
+            "domains",
+            new_callable=PropertyMock,
+            return_value=[MagicMock(kind="template")],
+        ),
     ):
         with pytest.raises(Error):
             s.increase_size("u1", 1)

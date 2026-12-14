@@ -104,6 +104,7 @@ def _run(
     # on the instance rather than patched on the class.
     object.__setattr__(storage, "id", "storage-1")
     object.__setattr__(storage, "status", "ready")
+    object.__setattr__(storage, "perms", ["r", "w"])
 
     from isardvdi_common.models import domain as domain_module
 

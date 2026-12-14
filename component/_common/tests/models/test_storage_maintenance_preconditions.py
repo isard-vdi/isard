@@ -23,6 +23,13 @@ from isardvdi_common.helpers.error_factory import Error
 from isardvdi_common.models.storage import Storage
 
 
+@pytest.fixture(autouse=True)
+def _restore_storage_properties(monkeypatch):
+    # _bare rebinds these on the class; monkeypatch puts the real ones back
+    monkeypatch.setattr(Storage, "domains", Storage.domains)
+    monkeypatch.setattr(Storage, "children", Storage.children)
+
+
 def _bare(status, domains=(), children=()):
     storage = Storage.__new__(Storage)
     storage.__dict__["id"] = "s-1"
@@ -84,6 +91,7 @@ def test_a_running_desktop_refuses_with_a_typed_error():
 def test_a_disk_with_backing_children_refuses_with_a_typed_error():
     """The case that answered 500 on convert and 428 on sparsify."""
     storage = _bare("ready", children=["child-1"])
+    storage.__dict__["perms"] = ["r"]
 
     with pytest.raises(Error) as excinfo:
         storage.set_maintenance("convert")

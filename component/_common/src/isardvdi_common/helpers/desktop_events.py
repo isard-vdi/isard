@@ -180,11 +180,19 @@ class DesktopEvents(RethinkCustomBase):
             )
 
         SharedStorageStall.raise_if_active()
-        if not Domain(desktop_id).storage_ready:
+        desktop = Domain(desktop_id)
+        if not desktop.storage_ready:
             raise Error(
                 error="precondition_required",
                 description="Desktop storages aren't ready",
                 description_code="desktop_storage_not_ready",
+            )
+        refused = desktop.start_refusal()
+        if refused:
+            raise Error(
+                error="precondition_required",
+                description=refused[1],
+                description_code=refused[0],
             )
         qos_disk_id = cls.get_desktop_qos_disk_id(domain)
         target_status = "StartingPaused" if paused else "Starting"

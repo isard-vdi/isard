@@ -155,6 +155,8 @@ def burst(monkeypatch):
             q = _Q()
 
         actions = ui.UiActions.__new__(ui.UiActions)
+
+        actions._start_refusal = lambda id_domain: None
         actions.manager = _Manager()
         xml = DOMAIN_XML.format(kb=int(memory_gb * GIB))
         placed = {h: {"regular": 0, "hugepages": 0} for h in hosts}

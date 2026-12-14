@@ -170,6 +170,8 @@ def test_the_chains_that_park_the_row_finalize_as_its_owner():
         patch.object(Storage, "create_task") as mock_create,
         patch("isardvdi_common.models.storage.StoragePool") as mock_pool,
         patch.object(Storage, "set_maintenance"),
+        patch.object(Storage, "_refusal", return_value=None),
+        patch.object(Storage, "_refuse_if_path_backs_disks"),
         patch.object(
             Storage,
             "path",
@@ -194,6 +196,8 @@ def test_set_path_finds_the_file_at_the_new_path():
         patch.object(Storage, "create_task") as mock_create,
         patch("isardvdi_common.models.storage.StoragePool") as mock_pool,
         patch.object(Storage, "set_maintenance"),
+        patch.object(Storage, "_refusal", return_value=None),
+        patch.object(Storage, "_refuse_if_path_backs_disks"),
         patch.object(
             Storage,
             "path",
@@ -378,10 +382,13 @@ def test_dig_holes_hands_verify_to_the_worker():
 @pytest.mark.parametrize("children, verified", [(["c1"], True), ([], False)])
 def test_a_dig_of_a_base_its_descendants_read_is_always_verified(children, verified):
     template = MagicMock(id="t1", kind="template", status="Stopped")
-    with patch.object(
-        Storage,
-        "get_children",
-        classmethod(lambda cls, ids, include_deleted=False: children),
+    with (
+        patch.object(
+            Storage,
+            "get_children",
+            classmethod(lambda cls, ids, include_deleted=False: children),
+        ),
+        patch.object(Storage, "perms", ["r"], create=True),
     ):
         s, _, create, _ = _dig([template], verify=False)
     assert create.call_args.kwargs["job_kwargs"]["kwargs"]["verify"] is verified

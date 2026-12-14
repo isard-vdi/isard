@@ -2255,12 +2255,23 @@ def _move_deletable_files(categories, output_dir, append=False, dry_run=False):
     start_time = time()
     last_log = start_time
 
+    from storage_lib.backing_guard import refusals
+
+    refused = refusals(
+        [f for _, f in all_files], covered_paths=[f for _, f in all_files]
+    )
+
     open_mode = "a" if append else "w"
     with open(manifest_path, open_mode) as mf, open(failed_path, open_mode) as ff:
         for idx, (cat, f) in enumerate(all_files, 1):
             src = Path(f)
             if not src.exists():
                 ff.write(f"{f}\tnot found\n")
+                failed_count += 1
+                continue
+            if f in refused:
+                log(f"  REFUSED: {refused[f]}")
+                ff.write(f"{f}\t{refused[f]}\n")
                 failed_count += 1
                 continue
 
@@ -2946,9 +2957,15 @@ def cmd_full_cleanup(args):
                     )
                     return
 
+            from storage_lib.backing_guard import refusals
+
+            refused = refusals(healthy_qcow)
             for i, f in enumerate(healthy_qcow, 1):
+                if f in refused:
+                    log(f"    skip {Path(f).name}: refusing: {refused[f]}")
+                    continue
                 if args.sparsify:
-                    ok, saved, err = sparsify_file(f)
+                    ok, saved, err = sparsify_file(f, check_base=False)
                     if ok:
                         sparsified_count += 1
                         total_saved += max(saved, 0)
@@ -2956,7 +2973,9 @@ def cmd_full_cleanup(args):
                         log(f"    sparsify skip {Path(f).name}: {err}")
 
                 if args.compress:
-                    ok, saved, err = compress_file(f, compress_options)
+                    ok, saved, err = compress_file(
+                        f, compress_options, check_base=False
+                    )
                     if ok:
                         compressed_count += 1
                         total_saved += max(saved, 0)
@@ -4674,6 +4693,40 @@ def _migrate_move_file(src, dst, bwlimit, keep_source):
         return False, e.stderr.strip()
 
 
+def _migrate_candidates():
+    """Every qcow2 under the pools, minus the deleted ones, as the worker guard reads them."""
+    from storage_lib.scanning import scan_isard_dirs
+
+    return [
+        p
+        for p in scan_isard_dirs()
+        if p.endswith(".qcow2") and "/deleted/" not in p and "/to_delete/" not in p
+    ]
+
+
+def _migrate_stray_children(sources, known_paths, candidates):
+    """The qcow2 that read through one of ``sources`` and that the run will not rebase, plus unreadable ones."""
+    from isardvdi_common.lib.storage.dependents import (
+        build_backing_index,
+        dependents_of,
+    )
+
+    def elsewhere(backing_path, target_path):
+        try:
+            return not os.path.samefile(backing_path, target_path)
+        except OSError:
+            return False
+
+    index = build_backing_index(candidates)
+    known = set(known_paths)
+    stray = set()
+    for src in sources:
+        dependents, unreadable = dependents_of(src, index, elsewhere=elsewhere)
+        stray.update(p for p in dependents if p not in known)
+        stray.update(unreadable)
+    return sorted(stray)
+
+
 def cmd_migrate_default_pool(args):
     """Relocate the legacy default pool (/isard/{groups,templates,media,volatile})
     to /isard/storage_pools/<leaf>/{desktops,templates,media,volatile}.
@@ -4761,6 +4814,24 @@ def cmd_migrate_default_pool(args):
                 f"ABORT: {len(in_use)} disk(s) in use by a hypervisor; stop all desktops first:"
             )
             for p in in_use[:10]:
+                log(f"  {p}")
+            sys.exit(1)
+
+        # (a) preflight: nothing the run does not rebase may read a disk it moves.
+        stray = _migrate_stray_children(
+            [by_id[sid]["_src"] for sid in migr_ids],
+            {
+                f"{s.get('directory_path', '')}/{s['id']}.{s.get('type') or 'qcow2'}"
+                for s in storages
+            },
+            _migrate_candidates(),
+        )
+        if stray:
+            log(
+                f"ABORT: {len(stray)} qcow2 read through a disk to move, or cannot be read, "
+                "and the run would not rebase them:"
+            )
+            for p in stray[:10]:
                 log(f"  {p}")
             sys.exit(1)
 
@@ -4921,6 +4992,13 @@ def cmd_migrate_default_pool(args):
 # ─── sparsify subcommand ─────────────────────────────────────────────────────
 
 
+def cmd_backs(args):
+    """Refuse (exit 3) any file a qcow2 on disk reads through, or when that cannot be told."""
+    from storage_lib.backing_guard import main as backs_main
+
+    sys.exit(backs_main([*args.paths, "--root", args.root]))
+
+
 def cmd_sparsify(args):
     """Thin wrapper that hands off to the standalone /utils/sparsify script.
 
@@ -5076,6 +5154,15 @@ def build_parser():
         help="Base path for output (default: /logs)",
     )
     p_role.set_defaults(func=cmd_by_role)
+
+    # backs
+    p_backs = subparsers.add_parser(
+        "backs",
+        help="Exit 0 when no qcow2 reads through the given files, 3 otherwise",
+    )
+    p_backs.add_argument("paths", nargs="+")
+    p_backs.add_argument("--root", default="/isard")
+    p_backs.set_defaults(func=cmd_backs)
 
     # repair-chains
     p_repair = subparsers.add_parser(

@@ -12,7 +12,8 @@ The guard asks the one dependents primitive (``dependents_of`` over a
 child that is ITSELF part of the deletion never false-blocks.
 
 Red without this change: ``delete`` takes no ``covered_paths`` and unlinks the
-base regardless of what reads through it."""
+base regardless of what reads through it. Since the single worker guard, the
+direct delete is refused the same way; ``covered_paths`` only narrows it."""
 
 import subprocess
 import sys
@@ -81,7 +82,7 @@ class TestDependentsOverRealQcow2:
     def test_an_unreadable_candidate_is_reported_not_treated_as_safe(self, tmp_path):
         base = _mk(tmp_path / "base.qcow2")
         junk = tmp_path / "junk.qcow2"
-        junk.write_bytes(b"not a qcow2 at all")
+        junk.mkdir()
         deps, unreadable = dependents_of(
             base, build_backing_index([base, str(junk)]), covered_paths=[]
         )
@@ -194,7 +195,7 @@ class TestDeleteRefusesLiveBacking:
         # the base be unlinked silently.
         base = _mk(tmp_path / "base.qcow2")
         junk = tmp_path / "corrupt.qcow2"
-        junk.write_bytes(b"not a qcow2 at all")
+        junk.mkdir()
         monkeypatch.setattr(task, "_dependent_candidates", lambda: [base, str(junk)])
         with pytest.raises(task.BackingInUseError):
             task.delete(base, covered_paths=[])  # live_uuids defaults to None
@@ -206,7 +207,7 @@ class TestDeleteRefusesLiveBacking:
         base = _mk(tmp_path / "base.qcow2")
         live_u = "c0000000-0000-0000-0000-000000000002"
         junk = tmp_path / f"{live_u}.qcow2"
-        junk.write_bytes(b"not a qcow2 at all")
+        junk.mkdir()
         monkeypatch.setattr(task, "_dependent_candidates", lambda: [base, str(junk)])
         with pytest.raises(task.BackingInUseError):
             task.delete(base, covered_paths=[], live_uuids=[live_u])
@@ -220,7 +221,7 @@ class TestDeleteRefusesLiveBacking:
         base = _mk(tmp_path / "base.qcow2")
         junk_u = "d0000000-0000-0000-0000-000000000003"
         junk = tmp_path / f"{junk_u}.qcow2"
-        junk.write_bytes(b"not a qcow2 at all")
+        junk.mkdir()
         monkeypatch.setattr(task, "_dependent_candidates", lambda: [base, str(junk)])
         task.delete(base, covered_paths=[], live_uuids=[])  # nothing is live
         assert not Path(base).exists()
@@ -239,13 +240,15 @@ class TestDeleteRefusesLiveBacking:
             task.delete(base, covered_paths=[])
         assert Path(base).exists()
 
-    def test_delete_without_covered_paths_is_unguarded(self, tmp_path):
-        """Control + backward-compat: the direct delete path (already DB-guarded
-        by ``set_maintenance``) passes no ``covered_paths`` and is unchanged."""
+    def test_delete_without_covered_paths_is_guarded_too(self, tmp_path, monkeypatch):
+        """The direct delete passes no ``covered_paths`` and is refused the same:
+        a producer that skips the model must not unlink a base."""
         base = _mk(tmp_path / "base.qcow2")
-        _mk(tmp_path / "child.qcow2", backing=base)
-        task.delete(base)
-        assert not Path(base).exists()
+        child = _mk(tmp_path / "child.qcow2", backing=base)
+        monkeypatch.setattr(task, "_dependent_candidates", lambda: [base, child])
+        with pytest.raises(task.BackingInUseError):
+            task.delete(base)
+        assert Path(base).exists()
 
     def test_a_move_deleted_child_does_not_block_its_base(self, tmp_path, monkeypatch):
         """a child parked under a sibling ``deleted/`` dir by ``move_delete``

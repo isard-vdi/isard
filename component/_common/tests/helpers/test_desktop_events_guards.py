@@ -51,6 +51,7 @@ def stub(monkeypatch):
     dom = MagicMock(name="Domain")
     dom.return_value.storage_ready = True
     dom.return_value.storages = []
+    dom.return_value.start_refusal.return_value = None
     monkeypatch.setattr(mod, "Domain", dom)
     stall = {"active": False}
     monkeypatch.setattr(
@@ -128,6 +129,17 @@ class TestDesktopStart:
         with pytest.raises(ErrorBase) as exc:
             stub["Cls"].desktop_start("d1")
         assert exc.value.error["description_code"] == "desktop_storage_not_ready"
+        _no_update(stub)
+
+    def test_a_disk_that_is_not_its_own_refused(self, stub):
+        _get_desktop_returns(stub, self._domain("Stopped"))
+        stub["Domain"].return_value.start_refusal.return_value = (
+            "desktop_disk_not_its_own",
+            "Desktop disk s-1 is also a template's disk",
+        )
+        with pytest.raises(ErrorBase) as exc:
+            stub["Cls"].desktop_start("d1")
+        assert exc.value.error["description_code"] == "desktop_disk_not_its_own"
         _no_update(stub)
 
 

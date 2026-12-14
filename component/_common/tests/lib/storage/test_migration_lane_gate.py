@@ -142,6 +142,7 @@ def test_release_deletes_the_source_on_the_reclaim_lane():
         "storage_orig_status": None,
     }
     r = _runner(drainable=True)
+    r._snapshot = [item]
     caps = _instrument(r)
 
     r._release(item)
@@ -150,7 +151,7 @@ def test_release_deletes_the_source_on_the_reclaim_lane():
     action, queue, kwargs = caps["enqueued"][0]
     assert action == "move_delete"
     assert queue.endswith(".reclaim"), f"the delete went to {queue}"
-    assert kwargs == {"path": SRC}
+    assert kwargs == {"path": SRC, "covered_paths": [SRC]}
     assert item["state"] == "released"
     assert item["move_delete_task_id"] == "real-tid"
     assert not item.get("source_retained"), "a placed delete must retain nothing"

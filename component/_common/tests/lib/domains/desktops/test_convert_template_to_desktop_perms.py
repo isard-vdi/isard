@@ -27,6 +27,7 @@ def converted(monkeypatch):
         children=[],
         directory_path_as_usage=lambda usage: f"/isard/{usage}s",
         rsync=MagicMock(name="rsync"),
+        guard=MagicMock(name="guard"),
     )
     template = SimpleNamespace(
         id="tpl-1",

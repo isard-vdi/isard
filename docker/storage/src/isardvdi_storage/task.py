@@ -18,7 +18,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import errno
+import functools
 import hashlib
+import json
 import logging
 import os
 import re
@@ -93,7 +95,7 @@ class BackingChainUnknown(Exception):
 
 
 class BackingInUseError(Exception):
-    """Refused: the disk still backs a live disk on disk."""
+    """Refused: another qcow2 on disk reads through the file."""
 
 
 def _unreadable_chain(storage_id, storage_path, reason):
@@ -269,6 +271,36 @@ def _redis_connection():
     from isardvdi_common.connections.redis_urls import rq_url
 
     return shared_client(rq_url())
+
+
+GUARD_INDEX_TTL_S = 30
+GUARD_INDEX_KEY = "storage:guard_backing_index"
+GUARD_GENERATION_KEY = "storage:guard_backing_generation"
+
+
+def _redis_or_none():
+    try:
+        return _redis_connection()
+    except Exception:
+        return None
+
+
+def _changes_backing(func):
+    """Drop the cached guard index once the task has run, whatever its outcome."""
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        finally:
+            redis = _redis_or_none()
+            try:
+                if redis is not None:
+                    redis.incr(GUARD_GENERATION_KEY)
+            except Exception as e:
+                log.warning("cannot drop the cached guard index: %s", e)
+
+    return wrapper
 
 
 # Headroom every whole-copy action leaves on the destination filesystem, unless
@@ -792,6 +824,7 @@ def task_heartbeat(task_name, interval_s=30, timeout_s=None, **extra):
         thread.join(timeout=1.0)
 
 
+@_changes_backing
 def create(
     storage_path,
     storage_type,
@@ -1609,6 +1642,7 @@ def _run_curl_download(
     return True
 
 
+@_changes_backing
 def download_url(
     media_id,
     url,
@@ -1645,6 +1679,7 @@ def download_url(
         ``DownloadFailed``)
     """
     log.info("download_url: media=%s dest=%s", media_id, dest_path)
+    _refuse_if_base("download_url", dest_path)
 
     def _flush(progress):
         _state_progress(progress)
@@ -1671,6 +1706,7 @@ def download_url(
     }
 
 
+@_changes_backing
 def download_url_for_domain(
     domain_id,
     storage_id,
@@ -1719,6 +1755,7 @@ def download_url_for_domain(
         storage_id,
         dest_path,
     )
+    _refuse_if_base("download_url_for_domain", dest_path)
 
     def _flush(progress):
         _state_progress(progress)
@@ -1779,6 +1816,7 @@ def check_backing_filename():
     return result
 
 
+@_changes_backing
 def move(
     origin_path,
     destination_path,
@@ -1788,6 +1826,7 @@ def move(
     progress_domain_id=None,
     min_free_bytes=None,
     trust_existing_destination=True,
+    desktop_disk=False,
 ):
     """
     Move disk.
@@ -1828,6 +1867,10 @@ def move(
 
     if not isfile(origin_path):
         raise ValueError(f"Path {origin_path} not found")
+
+    if remove_source_file:
+        _refuse_if_base("move", origin_path, desktop_disk=desktop_disk)
+    _refuse_if_base("move", destination_path, desktop_disk=desktop_disk)
 
     if (
         trust_existing_destination
@@ -1909,8 +1952,14 @@ def move(
     return _remove_copied_source(origin_path)
 
 
+@_changes_backing
 def move_delete(
-    path, pool_root=None, covered_paths=None, live_uuids=None, purge_ref=None
+    path,
+    pool_root=None,
+    covered_paths=None,
+    live_uuids=None,
+    purge_ref=None,
+    desktop_disk=False,
 ):
     """
     Move the disk to a "deleted" subdirectory within the same directory path
@@ -1927,8 +1976,9 @@ def move_delete(
     :rtype: int
     """
     covered_paths, live_uuids = _purge_context(purge_ref, covered_paths, live_uuids)
-    if covered_paths is not None:
-        _refuse_if_backs_live_disks(path, covered_paths, live_uuids)
+    _refuse_if_base(
+        "move_delete", path, covered_paths, live_uuids, desktop_disk=desktop_disk
+    )
     if isfile(path):
         delete_path = join(dirname(path), "deleted")
         if not isdir(delete_path):
@@ -1975,7 +2025,26 @@ def _dependent_candidates():
     ]
 
 
-def _shared_backing_index(build_backing_index):
+def _qcow2_listing():
+    """The pool's qcow2 paths from directory entries alone, with no stat per file."""
+    try:
+        from storage_lib.scanning import ISARD_DIRS
+    except ModuleNotFoundError:
+        import sys
+
+        if "/utils" not in sys.path:
+            sys.path.insert(0, "/utils")
+        from storage_lib.scanning import ISARD_DIRS
+    found = []
+    for name in ISARD_DIRS:
+        for root, _dirs, files in walk(join("/isard", name)):
+            if "/deleted" in root or "/to_delete" in root:
+                continue
+            found.extend(join(root, f) for f in files if f.endswith(".qcow2"))
+    return found
+
+
+def _shared_backing_index(build_backing_index, candidates_fn=None):
     """Shared incremental backing index of the pool."""
     from isardvdi_common.lib.storage.backing_index import shared_backing_index
 
@@ -1984,32 +2053,90 @@ def _shared_backing_index(build_backing_index):
     except Exception:
         redis = None
     return shared_backing_index(
-        _dependent_candidates, build_backing_index, redis, log=log.info
+        candidates_fn or _dependent_candidates,
+        build_backing_index,
+        redis,
+        log=log.info,
     )
+
+
+def _reads_another_file(backing_path, target_path):
+    """Whether ``backing_path`` is an existing file other than ``target_path``."""
+    try:
+        return not os.path.samefile(backing_path, target_path)
+    except OSError:
+        return False
+
+
+def _guard_index():
+    """The pool's backing index, reused for 30 s while no qcow2 appeared, went or was repointed."""
+    from isardvdi_common.lib.storage.dependents import build_backing_index
+
+    redis = _redis_or_none()
+    generation = None
+    if redis is not None:
+        try:
+            generation = redis.get(GUARD_GENERATION_KEY)
+            generation = generation.decode() if generation else "0"
+            raw = redis.get(GUARD_INDEX_KEY)
+            if raw:
+                cached = json.loads(raw)
+                if cached.get("generation") == generation and set(
+                    cached["index"]
+                ) == set(_qcow2_listing()):
+                    return cached["index"]
+        except Exception:
+            generation = None
+    candidates = _dependent_candidates()
+    index = _shared_backing_index(build_backing_index, lambda: candidates)
+    if generation is not None:
+        try:
+            redis.set(
+                GUARD_INDEX_KEY,
+                json.dumps({"generation": generation, "index": index}),
+                ex=GUARD_INDEX_TTL_S,
+            )
+        except Exception:
+            pass
+    return index
+
+
+def warm_backing_index():
+    """Read every header of the pool into the shared index so the next guard reads none."""
+    started = time()
+    index = _guard_index()
+    seconds = round(time() - started, 1)
+    log.warning("guard backing index warmed: %d files in %ss", len(index), seconds)
+    return {"files": len(index), "seconds": seconds}
 
 
 def _on_disk_dependents(path, covered_paths, live_uuids=None):
     """``(dependents, unreadable)`` of ``path``, only live ones when ``live_uuids`` is set."""
-    from isardvdi_common.lib.storage.dependents import (
-        build_backing_index,
-        dependents_of,
-    )
+    from isardvdi_common.lib.storage.dependents import dependents_of
 
-    index = _shared_backing_index(build_backing_index)
+    index = _guard_index()
     return dependents_of(
         path,
         index,
         transitive=True,
         covered_paths=covered_paths,
         live_uuids=None if live_uuids is None else set(live_uuids),
+        elsewhere=_reads_another_file,
     )
 
 
-def _refuse_if_backs_live_disks(path, covered_paths, live_uuids=None):
-    """Refuse to remove a base that still backs a live disk outside this deletion."""
+def _refuse_if_base(
+    action, path, covered_paths=(), live_uuids=None, desktop_disk=False
+):
+    """Refuse ``action`` on ``path`` while a qcow2 outside ``covered_paths`` reads through it."""
     from isardvdi_common.lib.storage.dependents import uuid_from_path
 
-    dependents, unreadable = _on_disk_dependents(path, covered_paths or [], live_uuids)
+    # a desktop's disk never has children: the enqueuer marks it and the nightly integrity pass audits it
+    if desktop_disk or not path or not isfile(path):
+        return
+    dependents, unreadable = _on_disk_dependents(
+        path, list(covered_paths or ()), live_uuids
+    )
     if live_uuids is None:
         blocking_unreadable = unreadable
     else:
@@ -2018,17 +2145,17 @@ def _refuse_if_backs_live_disks(path, covered_paths, live_uuids=None):
     skipped = set(unreadable) - set(blocking_unreadable)
     if skipped:
         log.warning(
-            "delete %s: %d unreadable candidate(s) are not live disks, not "
-            "blocking: %s",
+            "%s %s: %d unreadable candidate(s) are not live disks, not " "blocking: %s",
+            action,
             path,
             len(skipped),
             sorted(skipped)[:3],
         )
     if dependents or blocking_unreadable:
         raise BackingInUseError(
-            f"refusing to delete {path}: it still backs {len(dependents)} live "
-            f"disk(s) and {len(blocking_unreadable)} unreadable live candidate(s) "
-            f"not part of this deletion (e.g. {(dependents + blocking_unreadable)[:3]})"
+            f"refusing to {action} {path}: it is the backing file of "
+            f"{len(dependents)} disk(s), and {len(blocking_unreadable)} candidate(s) "
+            f"could not be read (e.g. {(dependents + blocking_unreadable)[:3]})"
         )
 
 
@@ -2124,6 +2251,7 @@ def storage_check(storage_path):
     return {**report, "started_at": started_at}
 
 
+@_changes_backing
 def rebase(child_path, new_backing_path, verify=False):
     """Re-point a qcow2 child's backing file to its parent's NEW path.
 
@@ -2319,7 +2447,34 @@ def scan_backing_index(pool_paths):
     }
 
 
-def backing_dependents(path, transitive=False):
+def _scan_roots():
+    try:
+        from storage_lib.scanning import ISARD_DIRS
+    except ModuleNotFoundError:
+        import sys
+
+        if "/utils" not in sys.path:
+            sys.path.insert(0, "/utils")
+        from storage_lib.scanning import ISARD_DIRS
+    return ["/isard"] + [join("/isard", name) for name in ISARD_DIRS]
+
+
+def _out_of_sight(mountpoints):
+    """The pool mountpoints whose files this worker does not scan."""
+    roots = _scan_roots()
+    seen = []
+    for mountpoint in mountpoints or ():
+        m = os.path.normpath(mountpoint)
+        scanned = m == roots[0] or any(
+            m == r or m.startswith(r + "/") for r in roots[1:]
+        )
+        # an empty directory that is not a mount is where a pool would be mounted, not the pool
+        if scanned and isdir(m) and (os.path.ismount(m) or os.listdir(m)):
+            seen.append(mountpoint)
+    return [m for m in mountpoints or () if m not in seen]
+
+
+def backing_dependents(path, transitive=False, mountpoints=()):
     """Read-only on-disk qcow2-header children of ``path``, plus unreadable
     candidates; ``transitive`` follows the chain to any depth, else direct only."""
     from isardvdi_common.lib.storage.dependents import (
@@ -2328,8 +2483,14 @@ def backing_dependents(path, transitive=False):
     )
 
     index = _shared_backing_index(build_backing_index)
-    dependents, unreadable = dependents_of(path, index, transitive=transitive)
-    return {"dependents": dependents, "unreadable": unreadable}
+    dependents, unreadable = dependents_of(
+        path, index, transitive=transitive, elsewhere=_reads_another_file
+    )
+    return {
+        "dependents": dependents,
+        "unreadable": unreadable,
+        "out_of_sight": _out_of_sight(mountpoints),
+    }
 
 
 def migration_verify_destination_absent(dst_path):
@@ -2347,7 +2508,7 @@ def migration_verify_destination_absent(dst_path):
     return 0
 
 
-def qemu_img_check_repair(storage_path, what):
+def qemu_img_check_repair(storage_path, what, desktop_disk=False):
     """Repair a qcow2 in place with ``qemu-img check -r <what>`` (``leaks``/``all``),
     returning ``{"what", "before", "after", "ok"}`` for the result registry.
 
@@ -2365,6 +2526,7 @@ def qemu_img_check_repair(storage_path, what):
     qcow = _storage_qcow()
     if not isfile(storage_path):
         raise RuntimeError(f"repair: {storage_path} does not exist")
+    _refuse_if_base("repair", storage_path, desktop_disk=desktop_disk)
     # never rewrite a disk a running QEMU holds open (is_file_in_use probes
     # without -U, as rebase does); the model gate makes this a belt to its braces
     in_use, lock_err = qcow.is_file_in_use(storage_path)
@@ -2399,6 +2561,7 @@ def qemu_img_check_repair(storage_path, what):
     }
 
 
+@_changes_backing
 def convert(
     source_disk_path,
     dest_disk_path,
@@ -2441,6 +2604,7 @@ def convert(
 
     if format not in ["qcow2", "vmdk"]:
         raise ValueError(f"{format} is not a valid disk format.")
+    _refuse_if_base("convert", dest_disk_path)
 
     if compression and format == "qcow2":
         compress = ["-c"]
@@ -2539,7 +2703,15 @@ def _absent_on_a_live_volume(path, pool_root=None):
         return next(entries, None) is not None
 
 
-def delete(path, pool_root=None, covered_paths=None, live_uuids=None, purge_ref=None):
+@_changes_backing
+def delete(
+    path,
+    pool_root=None,
+    covered_paths=None,
+    live_uuids=None,
+    purge_ref=None,
+    desktop_disk=False,
+):
     """
     Delete disk.
 
@@ -2547,10 +2719,10 @@ def delete(path, pool_root=None, covered_paths=None, live_uuids=None, purge_ref=
     :type path: str
     :param pool_root: Mountpoint of the disk's storage pool, from the caller
     :type pool_root: str
-    :param covered_paths: When not ``None`` (the recycle-bin purge), the paths
-        this pass is deleting; the worker then refuses (``BackingInUseError``) if
-        ``path`` still backs a live disk outside that set. ``None`` leaves the
-        direct-delete path (already DB-guarded) unchanged and skips the scan.
+    :param covered_paths: The paths this pass also deletes (the recycle-bin
+        purge, a migration's release); a child among them never blocks. The
+        worker refuses (``BackingInUseError``) while ``path`` still backs any
+        other disk on disk.
     :type covered_paths: list or None
     :param live_uuids: active storage ids from the enqueuer (which has the
         database); only a child whose own id is live blocks, so a junk or
@@ -2560,8 +2732,9 @@ def delete(path, pool_root=None, covered_paths=None, live_uuids=None, purge_ref=
     :type purge_ref: str or None
     """
     covered_paths, live_uuids = _purge_context(purge_ref, covered_paths, live_uuids)
-    if covered_paths is not None:
-        _refuse_if_backs_live_disks(path, covered_paths, live_uuids)
+    _refuse_if_base(
+        "delete", path, covered_paths, live_uuids, desktop_disk=desktop_disk
+    )
     if isfile(path):
         remove(path)
         return
@@ -2572,7 +2745,7 @@ def delete(path, pool_root=None, covered_paths=None, live_uuids=None, purge_ref=
     raise FileNotFoundError(f"delete: {path} absent and its volume is unreachable")
 
 
-def virt_win_reg(storage_path, registry_patch):
+def virt_win_reg(storage_path, registry_patch, desktop_disk=False):
     """
     Copy reg file to tmp
     Apply registry patch to qcow2 storage_id disk using virt-win-reg
@@ -2595,6 +2768,7 @@ def virt_win_reg(storage_path, registry_patch):
     # backing chain. NEVER use ``qemu-img convert -O qcow2`` here — that
     # FLATTENS the chain (drops the backing link), doubling disk usage and
     # breaking the template→desktop relationship.
+    _refuse_if_base("virt_win_reg", storage_path, desktop_disk=desktop_disk)
     tmp_path = storage_path + ".regtmp"
     _safe_unlink(tmp_path)  # clear a stale sibling from a prior crashed run
     try:
@@ -2626,7 +2800,7 @@ def virt_win_reg(storage_path, registry_patch):
         raise
 
 
-def resize(storage_path, increment):
+def resize(storage_path, increment, desktop_disk=False):
     """
     Increase disk size
 
@@ -2639,6 +2813,7 @@ def resize(storage_path, increment):
     """
     # Cancel intentionally not wired: qemu-img resize is bounded by the action's
     # own budget, and killing a shrink mid-run risks truncating live qcow2 data.
+    _refuse_if_base("resize", storage_path, desktop_disk=desktop_disk)
     try:
         return run(
             [
@@ -2791,7 +2966,7 @@ def _format_size(kb):
         return f"{kb / (1024 * 1024):.2f} GB"
 
 
-def sparsify(storage_path):
+def sparsify(storage_path, desktop_disk=False):
     """
     Sparsify disk
     `du` is used to get the actual disk usage of the file instead of the apparent size.
@@ -2801,6 +2976,7 @@ def sparsify(storage_path):
     :return: Exit code of virt-sparsify command and saved space
     :rtype: dict
     """
+    _refuse_if_base("sparsify", storage_path, desktop_disk=desktop_disk)
     try:
         old_size = _get_disk_usage(storage_path)
     except Exception as e:
@@ -2962,10 +3138,13 @@ def zero_scan(storage_path):
         return zeros.scan_zeros(storage_path)
 
 
-def dig_holes(storage_path, verify=False):
+def dig_holes(storage_path, verify=False, desktop_disk=False):
     """Punch holes where whole blocks are zeros; no writer may hold or open the file meanwhile."""
     if not isfile(storage_path):
         raise RuntimeError(f"dig_holes: {storage_path} does not exist")
+    # a verified dig fails unless the file reads the same after it, as its children read it
+    if not verify:
+        _refuse_if_base("dig_holes", storage_path, desktop_disk=desktop_disk)
     before = os_stat(storage_path).st_blocks * 512
     try:
         with qemu_locks.no_writers(storage_path), task_heartbeat(
@@ -2996,6 +3175,7 @@ def dig_holes(storage_path, verify=False):
     }
 
 
+@_changes_backing
 def disconnect(
     storage_path,
     *,
@@ -3004,6 +3184,7 @@ def disconnect(
     lazy_refcounts,
     preallocation,
     min_free_bytes=None,
+    desktop_disk=False,
 ):
     """
     Disconnect storage_id from backing file
@@ -3027,6 +3208,7 @@ def disconnect(
     # Cancel intentionally not wired: single-layer qemu-img convert into
     # a sibling temp file followed by an atomic rename; the operation is
     # short and the temp-file cleanup on cancel would need its own logic.
+    _refuse_if_base("disconnect", storage_path, desktop_disk=desktop_disk)
     disconnected_path = storage_path + ".wo_chain"
     _safe_unlink(disconnected_path)  # clear a stale sibling from a prior crashed run
 

@@ -19,6 +19,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 
+import logging
 import os
 import time
 import traceback
@@ -34,6 +35,8 @@ from isardvdi_common.models.storage import Storage
 from isardvdi_common.models.storage_pool import StoragePool
 from isardvdi_common.models.task import Task
 from rethinkdb import r
+
+log = logging.getLogger(__name__)
 
 
 def _on_disk_dependents_deadline():
@@ -144,6 +147,38 @@ class StorageProcessed(RethinkSharedConnection):
         return merged, temps, not failed, failed
 
     @classmethod
+    def _storage_statuses(cls, storage_ids):
+        with cls._rdb_context():
+            return {
+                row["id"]: row.get("status")
+                for row in r.table("storage")
+                .get_all(*storage_ids)
+                .pluck("id", "status")
+                .run(cls._rdb_connection)
+            }
+
+    @classmethod
+    def _live_unreadable(cls, paths):
+        """The unreadable ``paths`` that are a live disk's; all of them if the rows cannot be read."""
+        from isardvdi_common.lib.storage.dependents import uuid_from_path
+
+        ids = {p: uuid_from_path(p) for p in paths}
+        wanted = sorted({i for i in ids.values() if i})
+        if not wanted:
+            return []
+        try:
+            statuses = cls._storage_statuses(wanted)
+        except Exception:
+            log.warning("could not read the rows of %d unreadable file(s)", len(paths))
+            return list(paths)
+        return [
+            p
+            for p in paths
+            if ids[p] in statuses
+            and statuses[ids[p]] not in disk_actions.NON_LIVE_STATUSES
+        ]
+
+    @classmethod
     def scan_on_disk_dependents(
         cls,
         path,
@@ -153,51 +188,100 @@ class StorageProcessed(RethinkSharedConnection):
         deadline=None,
         transitive=False,
     ):
-        """The on-disk qcow2-header children of ``path`` from the worker, as ``{"dependents", "unreadable", "ok", "reason"}``; ``transitive`` follows the chain to any depth, else direct children only. ``ok`` is False (fail closed) with no lane consumer, a failed/gone task, or a passed deadline."""
-        from time import monotonic, sleep
+        """The on-disk qcow2-header children of ``path`` from the workers, as ``{"dependents", "unreadable", "ok", "reason"}``; ``transitive`` follows the chain to any depth, else direct children only. ``ok`` is False (fail closed) with no lane consumer, a failed/gone task, a passed deadline, or an enabled pool no worker that answered can see."""
+        from time import monotonic
 
-        from isardvdi_common.lib import queue_coverage, queue_tiers
         from isardvdi_common.models.storage_pool import StoragePool
-        from isardvdi_common.models.task import Task
 
         if deadline is None:
             deadline = _on_disk_dependents_deadline()
-        tier = queue_tiers.normalize_tier(priority, "backing_dependents")
+        end = monotonic() + deadline
+        empty = {"dependents": [], "unreadable": []}
+        rows = StoragePool._pool_rows()
+        if rows is None:
+            return {**empty, "ok": False, "reason": "pools_unknown"}
+        pools = {
+            row["mountpoint"]: row["id"]
+            for row in rows
+            if row.get("mountpoint") and row.get("enabled", True) is not False
+        }
         pool = StoragePool.get_best_for_action(
             "backing_dependents", path=directory_path or path
         )
-        queue = f"storage.{pool.id}.{tier}"
-        empty = {"dependents": [], "unreadable": []}
+        dependents, unreadable = set(), set()
+        unseen = sorted(pools)
+        asked = set()
+        pool_id = pool.id
+        while True:
+            if pool_id in asked:
+                return {**empty, "ok": False, "reason": "pools_out_of_sight"}
+            asked.add(pool_id)
+            result = cls._ask_backing_dependents(
+                pool_id, path, priority, transitive, unseen, end
+            )
+            if not result["ok"]:
+                return {**empty, "ok": False, "reason": result["reason"]}
+            dependents.update(result["dependents"])
+            unreadable.update(result["unreadable"])
+            unseen = [m for m in unseen if m in set(result["out_of_sight"])]
+            if not unseen:
+                break
+            pool_id = pools[unseen[0]]
+        return {
+            "dependents": sorted(dependents),
+            "unreadable": cls._live_unreadable(sorted(unreadable)),
+            "ok": True,
+            "reason": None,
+        }
+
+    @classmethod
+    def _ask_backing_dependents(
+        cls, pool_id, path, priority, transitive, mountpoints, end
+    ):
+        """One worker's ``backing_dependents`` of ``path``, waited for until ``end``."""
+        from time import monotonic, sleep
+
+        from isardvdi_common.lib import queue_coverage, queue_tiers
+        from isardvdi_common.models.task import Task
+
+        tier = queue_tiers.normalize_tier(priority, "backing_dependents")
+        queue = f"storage.{pool_id}.{tier}"
         decision, ctx = queue_coverage.lane_shed_decision(Task._redis, queue)
         if decision == "reject":
-            return {**empty, "ok": False, "reason": ctx.get("reason")}
+            return {"ok": False, "reason": ctx.get("reason")}
         try:
             task_id = Task(
                 task="backing_dependents",
                 queue=queue,
                 user_id="admin",
-                job_kwargs={"kwargs": {"path": path, "transitive": transitive}},
+                job_kwargs={
+                    "kwargs": {
+                        "path": path,
+                        "transitive": transitive,
+                        "mountpoints": list(mountpoints),
+                    }
+                },
             ).id
         except Exception:
-            return {**empty, "ok": False, "reason": "enqueue_failed"}
-        end = monotonic() + deadline
+            return {"ok": False, "reason": "enqueue_failed"}
         while monotonic() < end:
             if not Task.exists(task_id):
-                return {**empty, "ok": False, "reason": "task_gone"}
+                return {"ok": False, "reason": "task_gone"}
             task = Task(task_id)
             status = task.job_status
             if status == "finished":
                 result = task.result or {}
                 return {
+                    "ok": True,
                     "dependents": result.get("dependents") or [],
                     "unreadable": result.get("unreadable") or [],
-                    "ok": True,
-                    "reason": None,
+                    # a worker that predates the field could not tell: nothing it was asked is seen
+                    "out_of_sight": result.get("out_of_sight", list(mountpoints)),
                 }
             if status in ("failed", "stopped", "canceled"):
-                return {**empty, "ok": False, "reason": "task_" + status}
+                return {"ok": False, "reason": "task_" + status}
             sleep(0.5)
-        return {**empty, "ok": False, "reason": "timeout"}
+        return {"ok": False, "reason": "timeout"}
 
     @classmethod
     def run_integrity_detection(cls, *, flag=True, scan_priority="interactive"):
@@ -216,7 +300,22 @@ class StorageProcessed(RethinkSharedConnection):
         with cls._rdb_context():
             raw = list(
                 r.table(cls._rdb_table)
-                .pluck("id", "status", "user_id", "directory_path", "type")
+                .pluck(
+                    "id",
+                    "status",
+                    "user_id",
+                    "directory_path",
+                    "type",
+                    "parent",
+                    "status_logs",
+                    "status_time",
+                )
+                .run(cls._rdb_connection)
+            )
+            desktops = list(
+                r.table("domains")
+                .get_all("desktop", index="kind")
+                .pluck({"create_dict": {"hardware": {"disks": True}}})
                 .run(cls._rdb_connection)
             )
             live_user_ids = set(
@@ -228,6 +327,9 @@ class StorageProcessed(RethinkSharedConnection):
                 "status": row.get("status"),
                 "user_id": row.get("user_id"),
                 "path": f"{row.get('directory_path')}/{row['id']}.{row.get('type', 'qcow2')}",
+                "parent": row.get("parent"),
+                "status_logs": row.get("status_logs"),
+                "status_time": row.get("status_time"),
             }
             for row in raw
             if row.get("directory_path")
@@ -267,6 +369,29 @@ class StorageProcessed(RethinkSharedConnection):
             findings += integrity.detect_broken_chain(present, index)
             findings += integrity.detect_on_disk_dependents(
                 gone, index, live_uuids=live_uuids
+            )
+            desktop_ids = {
+                disk.get("storage_id")
+                for domain in desktops
+                for disk in (
+                    ((domain.get("create_dict") or {}).get("hardware") or {}).get(
+                        "disks"
+                    )
+                    or []
+                )
+            }
+            findings += integrity.combine_findings(
+                integrity.detect_desktop_with_children(
+                    [
+                        (row["id"], row["path"])
+                        for row in present
+                        if row["id"] in desktop_ids
+                        and row["status"] not in integrity.GONE_STATUSES
+                    ],
+                    rows,
+                    index,
+                ),
+                integrity.detect_base_touched_after_child(rows, index),
             )
             # L5 census: files with no row and rsync debris carry no row to flag,
             # so they are reported, never marked and never turned into a row (D6).

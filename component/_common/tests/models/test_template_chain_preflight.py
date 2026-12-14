@@ -147,6 +147,7 @@ def _chain(unserved_pool=None):
     ):
         storage_global.exists.return_value = True
         storage_global.get.return_value = {"status": "ready"}
+        storage_global.get_children.return_value = []
         storage_global.return_value = parked
         task_cls._redis = MagicMock()
 

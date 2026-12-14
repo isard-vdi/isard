@@ -65,6 +65,7 @@ INTERRUPT_FLAG="$STATE_DIR/interrupt"
 EXCLUDE_PATTERNS_FILE="$STATE_DIR/exclude_patterns.txt"
 # Paths that another qcow2 in the scan reads through; never sparsify these.
 BACKING_FILES_FILE="$STATE_DIR/backing_files.txt"
+SPARSIFY_UTILS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 #-------------------------------------------------------------------------------
 # Color Codes (for terminal output)
@@ -253,27 +254,18 @@ is_backing_file() {
 export -f is_backing_file
 export BACKING_FILES_FILE
 
-#-------------------------------------------------------------------------------
-# Function: build_backing_file_set
-# Description: Collect every path used as a backing file by any qcow2 in the
-#              scan, into BACKING_FILES_FILE (one absolute path per line).
-#              Costs one `qemu-img info` per file, up front. That is the price
-#              of not corrupting derived disks; it is not optional.
-#              -U is deliberate: this reads metadata only, and a file held open
-#              by a running guest is exactly the one whose children we must
-#              protect, so failing to read it would defeat the guard.
-# Arguments: $1 - newline-separated file list
-#-------------------------------------------------------------------------------
+# The paths in $1 another qcow2 reads through, into BACKING_FILES_FILE; 1 when that cannot be told.
 build_backing_file_set() {
     local files="$1"
     : > "$BACKING_FILES_FILE"
 
-    while IFS= read -r f; do
-        [ -n "$f" ] || continue
-        qemu-img info -U --output=json "$f" 2>/dev/null \
-            | grep -o '"full-backing-filename": "[^"]*"' \
-            | cut -d'"' -f4
-    done <<< "$files" | sort -u > "$BACKING_FILES_FILE"
+    local bases
+    if ! bases=$(echo "$files" | PYTHONPATH="$SPARSIFY_UTILS_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m storage_lib.backing_guard \
+        --root "${BACKING_GUARD_ROOT:-/isard}" --bases-from-stdin); then
+        return 1
+    fi
+    [ -n "$bases" ] && echo "$bases" | sort -u > "$BACKING_FILES_FILE"
+    return 0
 }
 
 #-------------------------------------------------------------------------------
@@ -1080,7 +1072,10 @@ main() {
     # reads through must never be sparsified, and the only way to know is to ask
     # every candidate what it backs onto. One `qemu-img info` per file.
     log_message INFO "Resolving backing chains to find files other disks read through..."
-    build_backing_file_set "$qcow2_files"
+    if ! build_backing_file_set "$qcow2_files"; then
+        log_message ERROR "Cannot tell which files other disks read through; refusing to sparsify anything"
+        exit 1
+    fi
     local backing_count=0
     [ -s "$BACKING_FILES_FILE" ] && backing_count=$(wc -l < "$BACKING_FILES_FILE")
     log_message INFO "$backing_count file(s) are a backing file for another disk and will be skipped"

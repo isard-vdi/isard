@@ -18,6 +18,13 @@ from isardvdi_common.models import storage as storage_mod
 from isardvdi_common.models.storage import Storage
 
 
+@pytest.fixture(autouse=True)
+def _restore_storage_properties(monkeypatch):
+    # _bare rebinds these on the class; monkeypatch puts the real ones back
+    monkeypatch.setattr(Storage, "domains", Storage.domains)
+    monkeypatch.setattr(Storage, "children", Storage.children)
+
+
 def _bare(status, domains=(), children=(), pending_actions=None, **extra):
     storage = Storage.__new__(Storage)
     storage.__dict__["id"] = "s-1"
@@ -168,7 +175,7 @@ def _no_persist(monkeypatch):
 
 def test_set_maintenance_repair_accepts_a_damaged_disk(monkeypatch):
     claims = _no_persist(monkeypatch)
-    storage = _bare("damaged", domains=[_Domain("Stopped")])
+    storage = _bare("damaged", domains=[_Domain("Stopped")], perms=["r", "w"])
     storage.set_maintenance("repair")
     assert claims == [("ready", "damaged")]
     assert storage.status == "maintenance"
@@ -177,7 +184,7 @@ def test_set_maintenance_repair_accepts_a_damaged_disk(monkeypatch):
 
 def test_set_maintenance_repair_accepts_a_failed_domain(monkeypatch):
     _no_persist(monkeypatch)
-    storage = _bare("damaged", domains=[_Domain("Failed")])
+    storage = _bare("damaged", domains=[_Domain("Failed")], perms=["r", "w"])
     storage.set_maintenance("repair")  # must not raise
     assert storage.status == "maintenance"
 

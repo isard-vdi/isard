@@ -203,7 +203,11 @@ PENDING_ACTIONS = {
         "cleared_by": "an admin decision, or a check that finds the file",
     },
     "review_dependents": {
-        "flagged_by": ("the integrity on-disk dependents scan",),
+        "flagged_by": (
+            "the integrity on-disk dependents scan",
+            "the integrity desktop-with-children scan",
+            "the integrity base-modified-after-child scan",
+        ),
         "cleared_by": "an admin decision",
     },
     "find": {
@@ -1159,6 +1163,24 @@ class Storage(RethinkCustomBase):
     Tasks
     """
 
+    def _mark_desktop_disk_writes(self, task):
+        """Tell the worker which writes of ``task`` land on this disk's file when it is a desktop's."""
+        writes = disk_actions.worker_writes(task)
+        if not writes:
+            return
+        try:
+            path = self.path
+            own = [kwargs for kwargs, target in writes if target == path]
+            if not own or not disk_actions.is_desktop_disk(
+                self.perms, [getattr(d, "kind", None) for d in self.domains]
+            ):
+                return
+        except Exception:
+            log.warning("storage %s: left the worker guard on", self.id, exc_info=True)
+            return
+        for kwargs in own:
+            kwargs["desktop_disk"] = True
+
     def create_task(self, *args, **kwargs):
         """
         Create a Task for this Storage and return its root task id.
@@ -1182,6 +1204,7 @@ class Storage(RethinkCustomBase):
         # chain LOCKS another row names it here too — that relationship has
         # no place in the single-valued meta.
         kwargs.setdefault("index_owners", [self.id])
+        self._mark_desktop_disk_writes(kwargs)
         if "queue" in kwargs:
             kwargs["queue"] = queue_tiers.retier_queue(
                 kwargs["queue"], kwargs.get("task"), category
@@ -1354,14 +1377,26 @@ class Storage(RethinkCustomBase):
             action,
             status=status,
             domains=[(getattr(d, "kind", None), d.status) for d in domains],
-            has_children=lambda: disk_actions.has_dependents(
-                self, include_deleted=entry.children_include_deleted
-            )
-            or self._blocks_on_header_dependents(action),
+            has_children=lambda: self._has_children_for(
+                action, entry.children_include_deleted
+            ),
             perms=self.perms if entry.refuse_read_only else None,
             has_parent=bool(self.parent) if entry.refuse_without_parent else None,
             storage_id=self.id,
         )
+
+    def _is_desktop_disk(self):
+        return disk_actions.is_desktop_disk(
+            self.perms, [getattr(d, "kind", None) for d in self.domains]
+        )
+
+    def _has_children_for(self, action, include_deleted=False):
+        """Children that stop ``action``; a desktop's disk never has any, so it is not asked."""
+        if action == "template_from_desktop" or self._is_desktop_disk():
+            return False
+        return disk_actions.has_dependents(
+            self, include_deleted=include_deleted
+        ) or self._blocks_on_header_dependents(action)
 
     def _blocks_on_header_dependents(self, action):
         """Whether the worker finds an on-disk qcow2-header child of this disk, or cannot answer (fail closed); memoised per instance."""
@@ -1411,6 +1446,25 @@ class Storage(RethinkCustomBase):
                 "precondition_required", refused[1], description_code=refused[0]
             )
 
+    def refuse_derive(self):
+        """Raise unless a new disk may back onto this one (ready, and a template disk)."""
+        from isardvdi_common.helpers.error_factory import Error
+
+        if disk_actions.refusal("derive", status=self.status):
+            raise Error(
+                "precondition_required",
+                f"Parent storage {self.id} is not ready (status={self.status!r})",
+                description_code="storage_not_ready",
+            )
+        if not disk_actions.is_template_disk(
+            [getattr(d, "kind", None) for d in self.domains], self.perms
+        ):
+            raise Error(
+                "precondition_required",
+                f"Storage {self.id} is not a template disk; only a template's disk has derived disks",
+                description_code="storage_parent_not_template",
+            )
+
     def set_maintenance(self, action="system maintenance", exclude_domains=None):
         """
         Set storage and it's domains to maintenance status.
@@ -1458,6 +1512,23 @@ class Storage(RethinkCustomBase):
                 action, self.id, row.get("status")
             )
             raise Error("precondition_required", message, description_code=code)
+        # a disk derived between the children check and the park is seen here
+        if (
+            not fresh
+            and entry.children_block
+            and not entry.admit_base_with_children
+            and action != "template_from_desktop"
+            and not self._is_desktop_disk()
+            and disk_actions.has_dependents(
+                self, include_deleted=entry.children_include_deleted
+            )
+        ):
+            self._unpark(was)
+            raise Error(
+                "precondition_required",
+                f"Storage {self.id} has children storages that depend on it as backing file",
+                description_code="storage_has_children",
+            )
         if not fresh:
             # a domain may have moved on before the storage row closed: flip only while its status is still allowed
             flipped = []
@@ -1485,6 +1556,13 @@ class Storage(RethinkCustomBase):
                     f"Storage {self.id} must have all domains stopped in order to set it to maintenance. Some desktops are not stopped.",
                     description_code="desktops_not_stopped",
                 )
+
+    def _unpark(self, was):
+        """Put a row this call parked back to ``was``, unless something moved it on since."""
+        if Storage.update_document_if(
+            self.id, {"status": was}, field="status", values=("maintenance",)
+        ):
+            self._update_cache(status=was)
 
     def set_ready(self):
         # Same reason as ``set_maintenance``: a precondition must not reach
@@ -1834,7 +1912,7 @@ class Storage(RethinkCustomBase):
                 f"Storage {self.id} is read-only; not increasing it.",
                 description_code="storage_read_only",
             )
-        if self.dependents():
+        if not self._is_desktop_disk() and self.dependents():
             raise Error(
                 "precondition_required",
                 f"Storage {self.id} has dependents; not increasing it.",
@@ -2145,8 +2223,7 @@ class Storage(RethinkCustomBase):
         base_with_descendants = disk_actions.is_base(
             "dig_holes",
             [(getattr(d, "kind", None), d.status) for d in self.domains],
-            lambda: disk_actions.has_dependents(self, include_deleted=True)
-            or self._blocks_on_header_dependents("dig_holes"),
+            lambda: self._has_children_for("dig_holes", include_deleted=True),
         )
         if base_with_descendants:
             verify = True
@@ -2667,6 +2744,7 @@ class Storage(RethinkCustomBase):
                 )
 
         storage_parent = Storage(self.parent)
+        storage_parent.refuse_derive()
         parent_args = {
             "parent_path": storage_parent.path,
             "parent_type": storage_parent.type,
@@ -2891,12 +2969,7 @@ class Storage(RethinkCustomBase):
                     description_code="parent_storage_not_found",
                 )
             storage_parent = Storage(parent_id)
-            if disk_actions.refusal("derive", status=storage_parent.status):
-                raise Error(
-                    "precondition_required",
-                    "Parent storage is not ready",
-                    description_code="storage_not_ready",
-                )
+            storage_parent.refuse_derive()
             if storage_parent.type != storage_type:
                 raise Error(
                     "precondition_required",
@@ -2914,6 +2987,14 @@ class Storage(RethinkCustomBase):
             parent_id=parent_id or None,
             format=storage_type,
         )
+        if parent_id and (Storage.get(parent_id) or {}).get("status") != "ready":
+            # the parent was parked after the check above and before this row existed
+            Storage.delete(storage.id)
+            raise Error(
+                "precondition_required",
+                "Parent storage is not ready",
+                description_code="storage_not_ready",
+            )
         storage.status_logs = [{"time": int(time()), "status": "created"}]
 
         geometry = qcow2_geometry.policy()
@@ -3081,13 +3162,7 @@ class Storage(RethinkCustomBase):
                     description_code="parent_storage_not_found",
                 )
             storage_parent = Storage(self.parent)
-            if disk_actions.refusal("derive", status=storage_parent.status):
-                raise Error(
-                    "precondition_required",
-                    f"Parent storage {self.parent} is not ready "
-                    f"(status={storage_parent.status!r})",
-                    description_code="storage_not_ready",
-                )
+            storage_parent.refuse_derive()
             if storage_parent.type != self.type:
                 raise Error(
                     "precondition_required",
@@ -3734,6 +3809,13 @@ class Storage(RethinkCustomBase):
         # ``change_handler.task_results.storage.handle_storage_update_dict``:
         # set status, directory_path, qemu-img-info.filename) and root
         # the chain on the first storage task (``touch``).
+        # the row is forced ready below, so every other check runs before it is written
+        refused = self._refusal("set_path", "ready")
+        if refused:
+            raise Error(
+                "precondition_required", refused[1], description_code=refused[0]
+            )
+
         from rethinkdb import r as _r
 
         with self._rdb_context():
@@ -3788,6 +3870,21 @@ class Storage(RethinkCustomBase):
             ],
         )
 
+    def _refuse_if_path_backs_disks(self, path):
+        """Refuse when a qcow2 on disk reads through ``path``, or the worker cannot say."""
+        from isardvdi_common.helpers.error_factory import Error
+        from isardvdi_common.lib.storage.storage import StorageProcessed
+
+        result = StorageProcessed.scan_on_disk_dependents(
+            path, directory_path=self.directory_path
+        )
+        if not result["ok"] or result["dependents"] or result["unreadable"]:
+            raise Error(
+                "precondition_required",
+                f"{path} backs other disks, or its dependents could not be verified",
+                description_code="storage_has_children",
+            )
+
     def delete_path(
         self,
         user_id,
@@ -3822,6 +3919,7 @@ class Storage(RethinkCustomBase):
                 f"Path {path} is the same as the storage path",
             )
 
+        self._refuse_if_path_backs_disks(path)
         self.set_maintenance("delete_path")
         return self.create_task(
             user_id=user_id,

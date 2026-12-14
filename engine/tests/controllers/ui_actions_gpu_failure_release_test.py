@@ -68,6 +68,8 @@ def start(monkeypatch):
             q = MagicMock(workers=workers)
 
         actions = ui.UiActions.__new__(ui.UiActions)
+
+        actions._start_refusal = lambda id_domain: None
         actions.manager = _Manager()
         result = actions.start_domain_from_xml(
             DOMAIN_XML,

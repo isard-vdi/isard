@@ -4,6 +4,7 @@
 "what depends on this disk" query in its direct / transitive / covered / live
 modes."""
 
+import os
 import struct
 
 from isardvdi_common.lib.storage import dependents
@@ -35,6 +36,22 @@ def test_read_backing_reads_the_header(tmp_path):
     assert dependents.read_backing(no_b) == (None, True)
     (tmp_path / "c.qcow2").write_bytes(b"not a qcow2 at all")
     assert dependents.read_backing(str(tmp_path / "c.qcow2")) == (None, False)
+
+
+def test_a_file_with_no_qcow2_header_is_not_an_unreadable_candidate(tmp_path):
+    base = _qcow2(tmp_path / f"{BASE}.qcow2")
+    junk = tmp_path / f"{LEAF}.qcow2"
+    junk.write_bytes(b"0123456789ab")
+    idx = dependents.build_backing_index([base, str(junk)])
+    assert dependents.dependents_of(base, idx) == ([], [])
+
+
+def test_a_file_that_cannot_be_opened_still_is(tmp_path):
+    base = _qcow2(tmp_path / f"{BASE}.qcow2")
+    gone = tmp_path / f"{LEAF}.qcow2"
+    gone.mkdir()
+    idx = dependents.build_backing_index([base, str(gone)])
+    assert dependents.dependents_of(base, idx) == ([], [str(gone)])
 
 
 def test_build_backing_index_shape(tmp_path):
@@ -92,6 +109,24 @@ def test_a_match_by_uuid_survives_a_moved_backing_pointer():
     idx = _index()
     idx[f"{POOL}/{MID}.qcow2"]["backing_raw"] = "/old/location/" + BASE + ".qcow2"
     deps, _ = dependents.dependents_of(f"{POOL}/{BASE}.qcow2", idx)
+    assert deps == [f"{POOL}/{MID}.qcow2"]
+
+
+def test_a_uuid_match_on_a_backing_that_names_another_file_does_not_count():
+    # a migration copy: mid reads <BASE>.qcow2 in another directory, same uuid
+    idx = _index()
+    other = "/other/pool/" + BASE + ".qcow2"
+    idx[f"{POOL}/{MID}.qcow2"]["backing_raw"] = other
+    idx[f"{POOL}/{MID}.qcow2"]["backing_path"] = other
+
+    def exists_elsewhere(backing_path, target_path):
+        return backing_path == other
+
+    deps, _ = dependents.dependents_of(
+        f"{POOL}/{BASE}.qcow2", idx, elsewhere=exists_elsewhere
+    )
+    assert deps == []
+    deps, _ = dependents.dependents_of(other, idx, elsewhere=exists_elsewhere)
     assert deps == [f"{POOL}/{MID}.qcow2"]
 
 
@@ -177,3 +212,9 @@ def test_read_backing_still_finds_a_backing_string_past_the_first_4k(tmp_path):
     p = tmp_path / "far.qcow2"
     p.write_bytes(bytes(head))
     assert dependents.read_backing(str(p)) == ("/isard/templates/far.qcow2", True)
+
+
+def test_build_backing_index_records_the_file_mtime(tmp_path):
+    p = _qcow2(tmp_path / f"{LEAF}.qcow2", backing=None)
+    os.utime(p, (1_700_000_000, 1_700_000_000))
+    assert dependents.build_backing_index([p])[p]["mtime"] == 1_700_000_000

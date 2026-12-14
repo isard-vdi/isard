@@ -112,6 +112,7 @@ def start(monkeypatch):
 
         monkeypatch.setattr(ui, "get_hyp_machine_types", _machine_types)
         actions = ui.UiActions.__new__(ui.UiActions)
+        actions._start_refusal = lambda id_domain: None
         actions.manager = _manager(box, hyp)
         actions.start_domain_from_xml(
             DOMAIN_XML.format(machine=machine), "desktop-1", pool_id="default"
@@ -180,6 +181,7 @@ def test_a_failure_in_the_lookup_never_blocks_the_start(start, monkeypatch):
 
     monkeypatch.setattr(ui, "get_hyp_machine_types", _boom)
     actions = ui.UiActions.__new__(ui.UiActions)
+    actions._start_refusal = lambda id_domain: None
     actions.manager = _manager(box)
     actions.start_domain_from_xml(
         DOMAIN_XML.format(machine="pc-i440fx-2.8"), "desktop-1", pool_id="default"

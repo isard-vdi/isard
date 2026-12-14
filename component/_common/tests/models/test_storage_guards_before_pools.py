@@ -28,6 +28,7 @@ def disk(monkeypatch):
         "directory_path": "/isard/groups",
         "user_id": "u-1",
         "type": "qcow2",
+        "perms": ["r"],
     }
     storage = Storage.__new__(Storage)
     storage.__dict__.update(row)

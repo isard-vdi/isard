@@ -10,10 +10,15 @@ findings. ``dependents_of`` is the single engine for "what backs onto this
 disk" (D2); no level answers that question any other way.
 """
 
+import os
+
 from isardvdi_common.lib.storage.dependents import dependents_of
 
 #: Statuses the database uses for a disk it treats as gone from service.
 GONE_STATUSES = frozenset({"deleted", "orphan", "broken_chain"})
+
+#: Seconds a base's mtime must exceed its first child's creation to count as a write.
+TOUCH_SLACK_S = 600
 
 
 def detect_coherence(rows, *, live_user_ids, storages_used_by_live_domains):
@@ -129,3 +134,96 @@ def detect_on_disk_dependents(gone_disks, backing_index, *, live_uuids):
                 )
             )
     return findings
+
+
+def creation_time(row):
+    """When the row appeared: its first ``status_logs`` time, else ``status_time`` (never earlier than creation), else None."""
+    for entry in row.get("status_logs") or []:
+        stamp = entry.get("time")
+        if isinstance(stamp, (int, float)) and stamp > 0:
+            return stamp
+    stamp = row.get("status_time")
+    return stamp if isinstance(stamp, (int, float)) and stamp > 0 else None
+
+
+def _db_children(rows):
+    """``{parent_id: [child rows]}`` over rows not deleted."""
+    children = {}
+    for row in rows:
+        if row.get("parent") and row.get("status") != "deleted":
+            children.setdefault(row["parent"], []).append(row)
+    return children
+
+
+def detect_desktop_with_children(desktop_disks, rows, backing_index):
+    """``review_dependents`` for each present desktop disk a row or a qcow2 header reads through."""
+
+    def elsewhere(resolved, target):
+        return resolved in backing_index and resolved != os.path.normpath(target)
+
+    children = _db_children(rows)
+    findings = []
+    for storage_id, path in desktop_disks:
+        if path not in backing_index:
+            continue
+        row_children = sorted(c["id"] for c in children.get(storage_id, []))
+        on_disk, unreadable = dependents_of(path, backing_index, elsewhere=elsewhere)
+        if row_children or on_disk:
+            findings.append(
+                (
+                    storage_id,
+                    "review_dependents",
+                    {
+                        "reason": "a desktop uses this disk and it has children",
+                        "path": path,
+                        "children": row_children,
+                        "dependents": on_disk,
+                        "unreadable": unreadable,
+                    },
+                )
+            )
+    return findings
+
+
+def detect_base_touched_after_child(rows, backing_index, *, slack=TOUCH_SLACK_S):
+    """``review_dependents`` for each base whose file changed ``slack`` seconds after its first child row."""
+    children = _db_children(rows)
+    findings = []
+    for row in rows:
+        kids = children.get(row["id"])
+        entry = backing_index.get(row.get("path"))
+        if not kids or not entry or row.get("status") in GONE_STATUSES:
+            continue
+        mtime = entry.get("mtime")
+        known = [(creation_time(k), k["id"]) for k in kids]
+        known = [(t, kid) for t, kid in known if t is not None]
+        if not isinstance(mtime, (int, float)) or not known:
+            continue
+        first, first_id = min(known)
+        if mtime > first + slack:
+            findings.append(
+                (
+                    row["id"],
+                    "review_dependents",
+                    {
+                        "reason": "the base file changed after its first child appeared",
+                        "path": row["path"],
+                        "mtime": mtime,
+                        "first_child": first_id,
+                        "first_child_created": first,
+                    },
+                )
+            )
+    return findings
+
+
+def combine_findings(*groups):
+    """Merge findings of one disk and action into a single ``{"reasons": [...]}`` so flagging one does not overwrite the other."""
+    merged = {}
+    for group in groups:
+        for storage_id, action, detail in group:
+            merged.setdefault((storage_id, action), []).append(detail)
+    return [
+        (sid, action, details[0] if len(details) == 1 else {"reasons": details})
+        for (sid, action), details in merged.items()
+    ]

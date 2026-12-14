@@ -140,6 +140,7 @@ def _bare(monkeypatch, status, domains=(), children=()):
     storage = Storage.__new__(Storage)
     storage.__dict__["id"] = "s-1"
     storage.__dict__["status"] = status
+    storage.__dict__["perms"] = ["r"]
     return storage
 
 

@@ -22,6 +22,7 @@ from isardvdi_common.lib import queue_coverage, queue_tiers
 from isardvdi_common.lib.notifications.notifications_data import (
     NotificationsDataProcessed,
 )
+from isardvdi_common.lib.storage import actions as disk_actions
 from isardvdi_common.lib.storage import purge_context
 from isardvdi_common.lib.vgpu_state import vgpu_pool_frees_for_domain
 from isardvdi_common.models.storage import Storage
@@ -42,7 +43,7 @@ _DELETE_TASK_RETRY = (
 _DELETE_TASK_RETRY_INTERVALS = [30, 120]
 
 # every other status counts as a live disk that blocks its base's purge
-_PURGE_NON_LIVE_STATUSES = frozenset({"deleted", "orphan", "broken_chain", "recycled"})
+_PURGE_NON_LIVE_STATUSES = disk_actions.NON_LIVE_STATUSES
 
 _PURGE_TASK_TERMINAL_STATUSES = frozenset({"finished", "failed", "canceled"})
 

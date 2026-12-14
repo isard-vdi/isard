@@ -102,6 +102,7 @@ def start(monkeypatch):
         monkeypatch.setattr(ui, "update_vgpu_uuid_domain_action", lambda *a, **k: True)
         monkeypatch.setattr(ui, "recreate_xml_if_gpu", lambda xml, *a, **k: xml)
         actions = ui.UiActions.__new__(ui.UiActions)
+        actions._start_refusal = lambda id_domain: None
         actions.manager = _manager(box, extra_info)
         xml = DOMAIN_XML.replace("<os>", cputune + "<os>")
         actions.start_domain_from_xml(

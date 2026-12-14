@@ -99,9 +99,7 @@ DISK_ACTIONS = {
         Access.WRITE, statuses=None, domains=None, children_block=False
     ),
     "delete": DiskAction(Access.WRITE, statuses=None),
-    "template_from_desktop": DiskAction(
-        Access.WRITE, domains=None, children_block=False
-    ),
+    "template_from_desktop": DiskAction(Access.WRITE, domains=None),
     "resize": _WRITER,
     "virt_win_reg": _WRITER,
     "sparsify": _COSTLY_WRITER,
@@ -172,11 +170,56 @@ def needs_domains(action):
     )
 
 
+#: rows a file may still carry the id of without being a live disk
+NON_LIVE_STATUSES = frozenset({"deleted", "orphan", "broken_chain", "recycled"})
+
+#: worker tasks that write a disk file in place, by the kwarg naming that file
+WORKER_WRITE_TARGETS = {
+    "move": "origin_path",
+    "move_delete": "path",
+    "delete": "path",
+    "qemu_img_check_repair": "storage_path",
+    "virt_win_reg": "storage_path",
+    "resize": "storage_path",
+    "sparsify": "storage_path",
+    "dig_holes": "storage_path",
+    "disconnect": "storage_path",
+}
+
+
+def is_desktop_disk(perms, domain_kinds):
+    """Whether a disk is a desktop's: writable, used by a desktop and by no template."""
+    kinds = list(domain_kinds)
+    return "w" in (perms or ()) and "desktop" in kinds and "template" not in kinds
+
+
+def worker_writes(task):
+    """``(kwargs, path)`` of every task in ``task`` and its dependents that writes a disk file in place."""
+    found, pending = [], [task]
+    while pending:
+        current = pending.pop()
+        kwargs = (current.get("job_kwargs") or {}).get("kwargs") or {}
+        target = WORKER_WRITE_TARGETS.get(current.get("task"))
+        if target and kwargs.get(target):
+            found.append((kwargs, kwargs[target]))
+        pending.extend(current.get("dependents") or ())
+    return found
+
+
 def has_dependents(storage, include_deleted=False):
     """Whether any disk row backs onto ``storage``; ``include_deleted`` counts deleted ones too."""
     if not include_deleted:
         return bool(storage.children)
     return bool(storage.get_children([storage.id], include_deleted=True))
+
+
+def is_template_disk(domain_kinds, perms):
+    """Whether a disk may have derived disks: only templates use it and its ``perms`` lack ``w``."""
+    return (
+        perms is not None
+        and "w" not in perms
+        and all(kind == "template" for kind in domain_kinds)
+    )
 
 
 def status_refusal(action, storage_id, status):

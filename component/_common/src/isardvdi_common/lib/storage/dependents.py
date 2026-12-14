@@ -75,44 +75,64 @@ def read_backing(path, _read=4096):
 
 
 def build_backing_index(paths):
-    """Map every qcow2 in *paths* to its uuid, size and backing reference.
+    """Map every qcow2 in *paths* to its uuid, size, mtime and backing reference, from headers only.
 
-    Reads headers only (see :func:`read_backing`) -- no qemu-img. Returns
-    ``{path: {"uuid", "size", "backing_raw", "backing_uuid", "readable"}}``."""
+    Returns ``{path: {"uuid", "size", "mtime", "backing_raw", "backing_path", "backing_uuid",
+    "readable", "qcow2"}}``; ``mtime`` is None when unknown, ``qcow2`` False only for a file
+    that opens without the qcow2 magic."""
     index = {}
     for p in paths:
         backing_raw, readable = read_backing(p)
         try:
-            size = os.stat(p).st_size
+            st = os.stat(p)
+            size, mtime = st.st_size, st.st_mtime
         except OSError:
-            size = 0
+            size, mtime = 0, None
         index[p] = {
             "uuid": uuid_from_path(p),
             "size": size,
+            "mtime": mtime,
             "backing_raw": backing_raw,
             # resolved so a relative pointer compares to an absolute target
             "backing_path": full_backing_filename(p, backing_raw),
             "backing_uuid": uuid_from_path(backing_raw) if backing_raw else None,
             "readable": readable,
+            "qcow2": readable or not _opens_without_qcow2_magic(p),
         }
     return index
 
 
-def _reads_through(entry, target_path, target_uuid):
-    """Whether the entry's backing resolves to target, by uuid, path or raw string."""
-    if target_uuid and entry.get("backing_uuid") == target_uuid:
-        return True
-    raw = entry.get("backing_raw")
-    if not raw:
+def _opens_without_qcow2_magic(path):
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(4) != QCOW2_MAGIC
+    except OSError:
         return False
-    if raw == target_path:
-        return True
+
+
+def _reads_through(entry, target_path, target_uuid, elsewhere=None):
+    """Whether the entry's backing resolves to target, by path, raw string or uuid."""
+    # a backing naming another existing file reads that one, whatever its uuid
+    raw = entry.get("backing_raw")
     resolved = entry.get("backing_path")
-    return bool(resolved) and resolved == os.path.normpath(target_path)
+    if raw and (
+        raw == target_path
+        or (bool(resolved) and resolved == os.path.normpath(target_path))
+    ):
+        return True
+    if not (target_uuid and entry.get("backing_uuid") == target_uuid):
+        return False
+    return not (elsewhere and resolved and elsewhere(resolved, target_path))
 
 
 def dependents_of(
-    target_path, index, *, transitive=False, covered_paths=(), live_uuids=None
+    target_path,
+    index,
+    *,
+    transitive=False,
+    covered_paths=(),
+    live_uuids=None,
+    elsewhere=None,
 ):
     """The disks in *index* that read through *target_path*: the single
     "what depends on this disk" query.
@@ -120,12 +140,16 @@ def dependents_of(
     ``transitive`` follows the chain to any depth, else direct children only.
     ``covered_paths`` are paths the caller already removes (a purge taking them
     too); never counted, and *target_path* is always skipped. ``live_uuids``, if
-    given, keeps only candidates whose own uuid is live. Returns
+    given, keeps only candidates whose own uuid is live. ``elsewhere`` is the
+    caller's test for a backing that names another existing file (see
+    :func:`_reads_through`); without it a uuid match always counts. Returns
     ``(dependents, unreadable)``, both sorted path lists; an unreadable candidate
-    is reported, never silently treated as not-a-dependent."""
+    is reported, never silently treated as not-a-dependent, unless it is not a qcow2."""
     skip = set(covered_paths) | {target_path}
     unreadable = sorted(
-        p for p, e in index.items() if p not in skip and not e["readable"]
+        p
+        for p, e in index.items()
+        if p not in skip and not e["readable"] and e.get("qcow2", True)
     )
     found = set()
     frontier = [(target_path, uuid_from_path(target_path))]
@@ -136,7 +160,7 @@ def dependents_of(
             continue
         walked.add(tp)
         for p, e in index.items():
-            if p in skip or not _reads_through(e, tp, tu):
+            if p in skip or not _reads_through(e, tp, tu, elsewhere):
                 continue
             # keep walking THROUGH a non-live intermediate to reach a live leaf;
             # the live filter only decides what counts, not what to traverse
