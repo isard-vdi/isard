@@ -9,6 +9,7 @@ import pytest
 from rethinkdb import r
 
 from .helpers import bookings as bk
+from .helpers.rethink import db_connect
 
 pytestmark = pytest.mark.real
 
@@ -69,7 +70,7 @@ def test_edit_moves_the_booking(owner, desktop):
 
 
 def test_edit_reprograms_scheduler_jobs(owner, desktop):
-    conn = bk.db_connect()
+    conn = db_connect()
     booking_id, start = _create(owner, desktop)
     before = _job_times(conn, booking_id)
     assert before.get("in_reservable"), "booking did not schedule its boundary jobs"

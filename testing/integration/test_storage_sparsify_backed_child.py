@@ -12,10 +12,10 @@ import pytest
 from isardvdi_apiv4_client.api.role_manager import admin_get_templates
 from isardvdi_apiv4_client.api.role_user import create_desktop, get_desktop_details
 from isardvdi_apiv4_client.models.create_desktop_request import CreateDesktopRequest
-from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 from .helpers.client import IsardClient
 from .helpers.responses import created_id, expect
+from .helpers.rethink import db_connect
 from .helpers.seed import derivable
 from .helpers.waits import poll_for
 
@@ -27,19 +27,6 @@ SPARSIFY_TIMEOUT = int(os.environ.get("E2E_SPARSIFY_TIMEOUT", "600"))
 # big enough that the L2 tables a trim over the base's clusters needs are MBs
 BASE_SIZE = os.environ.get("E2E_SPARSIFY_BASE_SIZE", "120G")
 TASK_DONE = {"finished", "failed", "canceled"}
-
-
-def _connect():
-    host = os.environ.get("RETHINKDB_HOST", "isard-db")
-    port = int(os.environ.get("RETHINKDB_PORT", "28015"))
-    try:
-        return r.connect(
-            **rethink_connect_kwargs(
-                host=host, port=port, db=os.environ.get("RETHINKDB_DB", "isard")
-            )
-        )
-    except Exception as exc:  # pragma: no cover - environment guard
-        pytest.skip(f"RethinkDB not reachable at {host}:{port}: {exc}")
 
 
 def _storage(script: str, timeout: int = 600) -> str:
@@ -91,7 +78,7 @@ def _stopped_disk(client: IsardClient, name: str) -> str:
 def test_sparsify_of_a_child_of_an_ext4_base(
     admin_client: IsardClient, test_namespace: str, child: str
 ):
-    conn = _connect()
+    conn = db_connect()
     storage_id = _stopped_disk(admin_client, f"{test_namespace}sp_{child[:4]}")
     row = r.table("storage").get(storage_id).run(conn)
     path = f"{row['directory_path']}/{storage_id}.qcow2"

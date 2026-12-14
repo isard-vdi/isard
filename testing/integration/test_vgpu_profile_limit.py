@@ -4,17 +4,15 @@
 
 from __future__ import annotations
 
-import os
 from typing import Iterator
 
 import pytest
-from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 from .helpers.client import IsardClient
+from .helpers.rethink import db_connect
 
 rethinkdb = pytest.importorskip("rethinkdb")
 from rethinkdb import r  # noqa: E402
-from rethinkdb.errors import ReqlAuthError  # noqa: E402
 
 pytestmark = pytest.mark.real
 
@@ -23,21 +21,6 @@ CARD_MODEL = "NVIDIA-L40"
 PROFILES = [
     f"NVIDIA-L40-{p}" for p in ("1Q", "2Q", "3Q", "4Q", "6Q", "8Q", "12Q", "16Q", "24Q")
 ]
-
-
-def _connect():
-    host = os.environ.get("RETHINKDB_HOST", "isard-db")
-    port = int(os.environ.get("RETHINKDB_PORT", "28015"))
-    try:
-        return r.connect(
-            **rethink_connect_kwargs(
-                host=host, port=port, db=os.environ.get("RETHINKDB_DB", "isard")
-            )
-        )
-    except ReqlAuthError:
-        raise
-    except Exception as exc:  # pragma: no cover - environment guard
-        pytest.skip(f"RethinkDB not reachable at {host}:{port}: {exc}")
 
 
 @pytest.fixture(scope="module")
@@ -88,7 +71,7 @@ def _edit_vgpus(admin: IsardClient, desktop_id: str, vgpus: list[str]):
 
 
 def _stored_vgpus(desktop_id: str) -> list[str]:
-    conn = _connect()
+    conn = db_connect()
     try:
         row = r.table("domains").get(desktop_id).run(conn) or {}
     finally:

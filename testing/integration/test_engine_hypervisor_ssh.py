@@ -12,7 +12,6 @@ import subprocess
 import time
 
 import pytest
-from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 rethinkdb = pytest.importorskip("rethinkdb")
 from rethinkdb import r  # noqa: E402
@@ -108,16 +107,9 @@ def _result(stdout):
 def hyper():
     if shutil.which("docker") is None:
         pytest.skip("needs the docker CLI to exec into the engine and the hypervisor")
-    host = os.environ.get("RETHINKDB_HOST", "isard-db")
-    port = int(os.environ.get("RETHINKDB_PORT", "28015"))
-    try:
-        conn = r.connect(
-            **rethink_connect_kwargs(
-                host=host, port=port, db=os.environ.get("RETHINKDB_DB", "isard")
-            )
-        )
-    except Exception as exc:  # pragma: no cover - environment guard
-        pytest.skip(f"RethinkDB not reachable at {host}:{port}: {exc}")
+    from .helpers.rethink import db_connect
+
+    conn = db_connect()
     deadline = time.monotonic() + ONLINE_TIMEOUT
     with conn:
         while True:

@@ -10,8 +10,8 @@ from typing import Iterator
 
 import pytest
 
-from .helpers.bookings import db_connect
 from .helpers.client import IsardClient
+from .helpers.rethink import db_connect
 
 rethinkdb = pytest.importorskip("rethinkdb")
 from rethinkdb import r  # noqa: E402

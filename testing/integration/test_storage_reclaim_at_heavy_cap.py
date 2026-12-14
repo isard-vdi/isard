@@ -11,10 +11,10 @@ import pytest
 from isardvdi_apiv4_client.api.role_manager import admin_get_templates
 from isardvdi_apiv4_client.api.role_user import create_desktop, get_desktop_details
 from isardvdi_apiv4_client.models.create_desktop_request import CreateDesktopRequest
-from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 from .helpers.client import IsardClient
 from .helpers.responses import created_id, expect
+from .helpers.rethink import db_connect
 from .helpers.seed import derivable
 from .helpers.waits import poll_for
 
@@ -32,19 +32,6 @@ CONFIG = "/api/v4/admin/item/queues/storage_scheduler/config"
 GOVERNED_ROLES = ("storage-elastic:", "storage-template:")
 FLOOR_ROLE = "storage-bgfloor:"  # ungoverned by design, it may take a delete too
 TASK_DONE = {"finished", "failed", "canceled"}
-
-
-def _connect():
-    host = os.environ.get("RETHINKDB_HOST", "isard-db")
-    port = int(os.environ.get("RETHINKDB_PORT", "28015"))
-    try:
-        return r.connect(
-            **rethink_connect_kwargs(
-                host=host, port=port, db=os.environ.get("RETHINKDB_DB", "isard")
-            )
-        )
-    except Exception as exc:  # pragma: no cover - environment guard
-        pytest.skip(f"RethinkDB not reachable at {host}:{port}: {exc}")
 
 
 def _redis():
@@ -186,7 +173,7 @@ def _loose_disks(client: IsardClient, conn, parent_disk: str) -> list[str]:
 def test_deletes_finish_on_a_governed_worker_while_the_heavy_cap_is_full(
     admin_client: IsardClient, test_namespace: str
 ):
-    conn = _connect()
+    conn = db_connect()
     rq = _redis()
     saved = r.table("config").get(1)["storage_scheduler"].default(None).run(conn)
     heavy = []

@@ -12,9 +12,9 @@ import uuid
 from typing import Callable, Iterator
 
 import pytest
-from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 from .helpers.client import IsardClient
+from .helpers.rethink import db_connect
 from .helpers.sockets import SocketIOListener
 from .helpers.waits import poll_for
 
@@ -44,19 +44,6 @@ while os.path.exists(sys.argv[2]) and time.time() < deadline:
 """
 
 
-def _connect():
-    host = os.environ.get("RETHINKDB_HOST", "isard-db")
-    port = int(os.environ.get("RETHINKDB_PORT", "28015"))
-    try:
-        return r.connect(
-            **rethink_connect_kwargs(
-                host=host, port=port, db=os.environ.get("RETHINKDB_DB", "isard")
-            )
-        )
-    except Exception as exc:  # pragma: no cover - environment guard
-        pytest.skip(f"RethinkDB not reachable at {host}:{port}: {exc}")
-
-
 def _in_storage(*args: str) -> list[str]:
     if shutil.which("docker") is None:
         pytest.skip("needs docker to reach the disk files in isard-storage")
@@ -65,7 +52,7 @@ def _in_storage(*args: str) -> list[str]:
 
 @pytest.fixture
 def conn():
-    connection = _connect()
+    connection = db_connect()
     try:
         yield connection
     finally:

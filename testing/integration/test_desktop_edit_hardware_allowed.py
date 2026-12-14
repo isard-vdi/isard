@@ -9,9 +9,9 @@ import time
 from typing import Iterator
 
 import pytest
-from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 from .helpers.client import IsardClient
+from .helpers.rethink import db_connect
 from .helpers.seed import DISKLESS_TEMPLATE_ID
 
 rethinkdb = pytest.importorskip("rethinkdb")
@@ -43,11 +43,7 @@ def _login(username: str, password: str = PASSWORD) -> IsardClient:
 
 @pytest.fixture(scope="module")
 def db():
-    kwargs = rethink_connect_kwargs()
-    try:
-        conn = r.connect(**kwargs)
-    except Exception as exc:  # pragma: no cover - environment guard
-        pytest.skip(f"RethinkDB not reachable at {kwargs['host']}: {exc}")
+    conn = db_connect()
     yield conn
     conn.close()
 

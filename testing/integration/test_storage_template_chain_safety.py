@@ -25,11 +25,11 @@ from isardvdi_apiv4_client.api.role_user import (
 from isardvdi_apiv4_client.models.allowed_base_input import AllowedBaseInput
 from isardvdi_apiv4_client.models.create_desktop_request import CreateDesktopRequest
 from isardvdi_apiv4_client.models.new_template_request import NewTemplateRequest
-from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 from .helpers.client import IsardClient
 from .helpers.fsck import fsck_damage
 from .helpers.responses import created_id
+from .helpers.rethink import db_connect
 from .helpers.waits import poll_for
 
 rethinkdb = pytest.importorskip("rethinkdb")
@@ -51,14 +51,6 @@ MiB = 1 << 20
 #: the source template has qemu-guest-agent: check the descendants from inside
 GUEST_AGENT = os.environ.get("CHAIN_GUEST_AGENT") == "1"
 GUEST_FILE = "/var/tmp/chain-ctl"
-
-
-def _connect():
-    host = os.environ.get("RETHINKDB_HOST", "isard-db")
-    try:
-        return r.connect(**rethink_connect_kwargs(host=host, port=28015, db="isard"))
-    except Exception as exc:  # pragma: no cover - environment guard
-        pytest.skip(f"RethinkDB not reachable at {host}: {exc}")
 
 
 def _exec(container, *argv, timeout=1800):
@@ -504,7 +496,7 @@ def _discard_prepared(client, conn, storage_id):
 def test_no_operation_on_a_template_breaks_its_descendants(
     admin_client: IsardClient, test_namespace: str
 ):
-    conn = _connect()
+    conn = db_connect()
     if r.table("domains").get(SOURCE).run(conn) is None:
         pytest.skip(f"no bootable source template {SOURCE!r} (CHAIN_SOURCE_TEMPLATE)")
     chain = Chain(admin_client, conn, test_namespace)
@@ -833,7 +825,7 @@ def test_a_template_chain_migrated_between_pools_keeps_its_descendants(
 ):
     if not POOLS:
         pytest.skip("no CHAIN_POOLS: the box has no other pool with a worker")
-    conn = _connect()
+    conn = db_connect()
     if r.table("domains").get(SOURCE).run(conn) is None:
         pytest.skip(f"no bootable source template {SOURCE!r} (CHAIN_SOURCE_TEMPLATE)")
     for pool_id in POOLS:

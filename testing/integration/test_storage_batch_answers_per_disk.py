@@ -8,9 +8,9 @@ import os
 from typing import Iterator
 
 import pytest
-from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 from .helpers.client import IsardClient
+from .helpers.rethink import db_connect
 from .helpers.waits import poll_for
 
 rethinkdb = pytest.importorskip("rethinkdb")
@@ -23,19 +23,6 @@ TASK_TIMEOUT = int(os.environ.get("E2E_STORAGE_TASK_TIMEOUT", "120"))
 TASK_DONE = {"finished", "failed", "canceled"}
 OWNER = "local-default-admin-admin"
 NO_SUCH_STATUS = "e2e-no-disk-has-this-status"
-
-
-def _connect():
-    host = os.environ.get("RETHINKDB_HOST", "isard-db")
-    port = int(os.environ.get("RETHINKDB_PORT", "28015"))
-    try:
-        return r.connect(
-            **rethink_connect_kwargs(
-                host=host, port=port, db=os.environ.get("RETHINKDB_DB", "isard")
-            )
-        )
-    except Exception as exc:  # pragma: no cover - environment guard
-        pytest.skip(f"RethinkDB not reachable at {host}:{port}: {exc}")
 
 
 def _said(resp) -> str:
@@ -89,7 +76,7 @@ def ready_disk(admin_client: IsardClient) -> Iterator[str]:
         },
     )
     storage_id = body["storage_id"]
-    conn = _connect()
+    conn = db_connect()
     try:
         poll_for(
             lambda: r.table("storage").get(storage_id).run(conn) or {},

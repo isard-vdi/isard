@@ -4,18 +4,16 @@
 
 from __future__ import annotations
 
-import os
 from datetime import datetime, timedelta, timezone
 from typing import Iterator
 
 import pytest
-from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 from .helpers.client import IsardClient
+from .helpers.rethink import db_connect
 
 rethinkdb = pytest.importorskip("rethinkdb")
 from rethinkdb import r  # noqa: E402
-from rethinkdb.errors import ReqlAuthError  # noqa: E402
 
 pytestmark = pytest.mark.real
 
@@ -44,21 +42,6 @@ def _login(username: str, password: str, category: str) -> IsardClient:
     return client
 
 
-def _connect():
-    host = os.environ.get("RETHINKDB_HOST", "isard-db")
-    port = int(os.environ.get("RETHINKDB_PORT", "28015"))
-    try:
-        return r.connect(
-            **rethink_connect_kwargs(
-                host=host, port=port, db=os.environ.get("RETHINKDB_DB", "isard")
-            )
-        )
-    except ReqlAuthError:
-        raise
-    except Exception as exc:  # pragma: no cover - environment guard
-        pytest.skip(f"RethinkDB not reachable at {host}:{port}: {exc}")
-
-
 def _set_template_allowed(admin_client: IsardClient, allowed: dict) -> None:
     admin_client.post(
         "/api/v4/item/allowed/update/domains",
@@ -68,7 +51,7 @@ def _set_template_allowed(admin_client: IsardClient, allowed: dict) -> None:
 
 
 def _template_allowed() -> dict:
-    conn = _connect()
+    conn = db_connect()
     try:
         return r.table("domains").get(SHARED_TEMPLATE_ID)["allowed"].run(conn)
     finally:
@@ -76,7 +59,7 @@ def _template_allowed() -> dict:
 
 
 def _swap_global_pool(category: str, value):
-    conn = _connect()
+    conn = db_connect()
     try:
         table = r.table("categories").get(category)
         previous = table["gpu_use_global_pool"].default(None).run(conn)
@@ -236,7 +219,7 @@ def test_another_category_cannot_book_a_delegated_card(world: dict):
     assert (
         resp.json().get("description_code") == "booking_does_not_fit_date"
     ), resp.text[:300]
-    conn = _connect()
+    conn = db_connect()
     try:
         rows = list(r.table("bookings").filter({"item_id": world["d_other"]}).run(conn))
     finally:
@@ -275,7 +258,7 @@ def test_owner_category_books_its_delegated_card(world: dict):
     try:
         plans = resp.json().get("plans") or []
         if not plans:
-            conn = _connect()
+            conn = db_connect()
             try:
                 plans = (
                     r.table("bookings").get(resp.json()["id"]).run(conn) or {}
@@ -290,7 +273,7 @@ def test_owner_category_books_its_delegated_card(world: dict):
 
 
 def _booking_cards(booking_id: str) -> list:
-    conn = _connect()
+    conn = db_connect()
     try:
         row = r.table("bookings").get(booking_id).run(conn) or {}
     finally:

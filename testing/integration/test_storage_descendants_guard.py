@@ -9,9 +9,9 @@ import uuid
 from typing import Iterator
 
 import pytest
-from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 from .helpers.client import IsardClient
+from .helpers.rethink import db_connect
 from .helpers.waits import poll_for
 
 rethinkdb = pytest.importorskip("rethinkdb")
@@ -24,19 +24,6 @@ TASK_TIMEOUT = int(os.environ.get("E2E_DIG_HOLES_TIMEOUT", "180"))
 TASK_DONE = {"finished", "failed", "canceled"}
 OWNER = "local-default-admin-admin"
 STALE_RECLAIMABLE = 123 * 1024 * 1024
-
-
-def _connect():
-    host = os.environ.get("RETHINKDB_HOST", "isard-db")
-    port = int(os.environ.get("RETHINKDB_PORT", "28015"))
-    try:
-        return r.connect(
-            **rethink_connect_kwargs(
-                host=host, port=port, db=os.environ.get("RETHINKDB_DB", "isard")
-            )
-        )
-    except Exception as exc:  # pragma: no cover - environment guard
-        pytest.skip(f"RethinkDB not reachable at {host}:{port}: {exc}")
 
 
 def _said(resp) -> str:
@@ -110,7 +97,7 @@ def _delete(client: IsardClient, conn, storage_id: str):
 
 @pytest.fixture
 def conn():
-    connection = _connect()
+    connection = db_connect()
     yield connection
     connection.close()
 

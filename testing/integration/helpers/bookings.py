@@ -7,7 +7,6 @@ from __future__ import annotations
 import time
 from datetime import datetime, timedelta, timezone
 
-from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from rethinkdb import r
 
 from .client import IsardClient
@@ -88,16 +87,6 @@ def book(client: IsardClient, item_id: str, item_type: str, start, end, **extra)
     }
     body.update(extra)
     return client.raw("POST", "/api/v4/item/booking/event", json=body)
-
-
-def db_connect():
-    """A RethinkDB connection to the live stack, or skip the test."""
-    import pytest
-
-    try:
-        return r.connect(**rethink_connect_kwargs())
-    except Exception as exc:  # pragma: no cover
-        pytest.skip(f"RethinkDB not reachable: {exc}")
 
 
 def deployment_desktop_statuses(conn, deployment_id: str) -> list[str]:

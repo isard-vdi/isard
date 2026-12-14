@@ -10,9 +10,9 @@ import subprocess
 import time
 
 import pytest
-from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 from .helpers.client import IsardClient
+from .helpers.rethink import db_connect
 from .helpers.waits import poll_for
 
 rethinkdb = pytest.importorskip("rethinkdb")
@@ -28,19 +28,6 @@ PASSWORD = "Cap-Share-Test-9!"
 # the lane reads as a fleet gap and admits everything
 FLOOD_BUDGET_S = 12
 DRAIN_TIMEOUT = int(os.environ.get("E2E_CAP_DRAIN_TIMEOUT", "300"))
-
-
-def _connect():
-    host = os.environ.get("RETHINKDB_HOST", "isard-db")
-    port = int(os.environ.get("RETHINKDB_PORT", "28015"))
-    try:
-        return r.connect(
-            **rethink_connect_kwargs(
-                host=host, port=port, db=os.environ.get("RETHINKDB_DB", "isard")
-            )
-        )
-    except Exception as exc:  # pragma: no cover - environment guard
-        pytest.skip(f"RethinkDB not reachable at {host}:{port}: {exc}")
 
 
 def _redis():
@@ -138,7 +125,7 @@ def _flood(client: IsardClient, parent: str, user_id: str, created: list) -> dic
 def test_a_category_fills_only_its_share_and_another_reaches_the_global_cap(
     admin_client: IsardClient, test_namespace: str
 ):
-    conn = _connect()
+    conn = db_connect()
     rq = _redis()
     global_cap = _apiv4_int("STORAGE_SHED_HARD_INTERACTIVE", 60)
     share = _apiv4_int("STORAGE_SHED_CAT_HARD_INTERACTIVE", max(1, global_cap * 2 // 3))
