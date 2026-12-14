@@ -1,16 +1,25 @@
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
-import { getBookingPriorityDesktopOptions } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
+import {
+  getBookingPriorityDeploymentOptions,
+  getBookingPriorityDesktopOptions
+} from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
 import { parsePriority } from '@/lib/booking/adapter'
+import type { BookingItemType } from '@/lib/booking/constants'
 
-export function useBookingPriority(itemId: MaybeRefOrGetter<string | null>) {
+export function useBookingPriority(
+  itemType: MaybeRefOrGetter<BookingItemType>,
+  itemId: MaybeRefOrGetter<string | null>
+) {
   const query = useQuery(
-    computed(() => ({
-      ...getBookingPriorityDesktopOptions({
-        path: { item_id: toValue(itemId) ?? '' }
-      }),
-      enabled: Boolean(toValue(itemId))
-    }))
+    computed(() => {
+      const opts = { path: { item_id: toValue(itemId) ?? '' } }
+      const base =
+        toValue(itemType) === 'deployment'
+          ? getBookingPriorityDeploymentOptions(opts)
+          : getBookingPriorityDesktopOptions(opts)
+      return { ...base, enabled: Boolean(toValue(itemId)), retry: false }
+    })
   )
 
   const priority = computed(() => {

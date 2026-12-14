@@ -1,39 +1,13 @@
+import { cva } from 'class-variance-authority'
 import type {
   AvailabilityResponse,
   BookingEventResponse,
   UserBookingResponse
 } from '@/gen/oas/apiv4'
-import type { Role } from '@/lib/auth'
+import type { SchedulerEvent, SchedulerEventVariant } from '@/components/scheduler'
+import { toDate } from '@/components/scheduler/helpers'
 import { i18n } from '@/lib/i18n'
-import {
-  BOOKING_SPLIT_AVAILABILITY,
-  BOOKING_SPLIT_EVENTS,
-  type BookingEventClass,
-  type BookingTimeframe,
-  type BookingViewType
-} from './constants'
-import {
-  utcToLocalTime,
-  getMinutesBetweenDates,
-  addMinutes,
-  dateIsBefore,
-  dateIsAfter
-} from './date-utils'
-
-export interface CalendarEvent {
-  id: string
-  itemId: string
-  itemType: string
-  title: string
-  subtitle: string
-  start: string
-  end: string
-  eventType: string
-  class: BookingEventClass
-  split: 1 | 2
-  editable: boolean
-  units: number
-}
+import { parseApiDate } from './date-utils'
 
 export type ApiBookingInput = UserBookingResponse | BookingEventResponse | AvailabilityResponse
 
@@ -45,7 +19,7 @@ interface ApiBookingShape {
   start: string
   end: string
   event_type?: string
-  units: number | 'Enough' | string
+  user_id?: string
 }
 
 const t = i18n.global.t
@@ -55,7 +29,7 @@ function getItemTitle(eventType: string | undefined): string {
     case 'available':
       return t('components.bookings.item.event-titles.available')
     case 'unavailable':
-      return t('components.bookings.item.event-titles.unavailable')
+      return t('components.bookings.item.event-titles.full')
     case 'overridable':
       return t('components.bookings.item.event-titles.overridable')
     default:
@@ -63,31 +37,139 @@ function getItemTitle(eventType: string | undefined): string {
   }
 }
 
-export function toCalendarEvent(input: ApiBookingInput): CalendarEvent {
+export type BookingLayer = 'availability' | 'bookings'
+
+// The full and no-plan cards take the pointer on purpose: they show the blocked cursor.
+const windowVariants = cva('', {
+  variants: {
+    window: {
+      available: 'bg-success-50 hover:bg-success-50 border-l-4 border-success-600 text-success-900',
+      overridable:
+        'bg-warning-50 hover:bg-warning-50 border-l-4 border-warning-600 text-warning-900',
+      full: [
+        'bg-error-50 hover:bg-error-50 border-l-4 border-error-600 text-error-900',
+        'bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--error-200)_6px_7px)]',
+        'pointer-events-auto cursor-not-allowed'
+      ],
+      noPlan: [
+        'bg-gray-warm-100 hover:bg-gray-warm-100 text-gray-warm-500',
+        'bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--gray-warm-300)_6px_7px)]',
+        'pointer-events-auto cursor-not-allowed [&>*]:sr-only'
+      ]
+    }
+  }
+})
+
+const AVAILABILITY_VARIANT: Record<string, SchedulerEventVariant> = {
+  available: 'success',
+  overridable: 'warning'
+}
+
+export type BookingSchedulerEvent = SchedulerEvent & {
+  layer: BookingLayer
+  full?: boolean
+  overridable?: boolean
+  itemId?: string
+  itemType?: string
+  userId?: string
+}
+
+export function toSchedulerEvent(input: ApiBookingInput): BookingSchedulerEvent | null {
   const item = input as ApiBookingShape
   const eventType = item.event_type ?? 'event'
-  const eventClass = (
-    ['event', 'available', 'overridable', 'unavailable'].includes(eventType) ? eventType : 'event'
-  ) as BookingEventClass
-  const units = typeof item.units === 'number' ? item.units : 0
+  const id = item.id ?? `${eventType}-${item.start}`
+  const base = {
+    id,
+    start: parseApiDate(item.start),
+    end: parseApiDate(item.end),
+    itemId: item.item_id,
+    itemType: item.item_type
+  }
+  if (eventType === 'unavailable') {
+    return {
+      ...base,
+      title: getItemTitle(eventType),
+      variant: 'destructive',
+      class: windowVariants({ window: 'full' }),
+      background: true,
+      layer: 'availability',
+      full: true
+    }
+  }
+  if (eventType !== 'event') {
+    return {
+      ...base,
+      title: getItemTitle(eventType),
+      variant: AVAILABILITY_VARIANT[eventType] ?? 'success',
+      class: windowVariants({ window: eventType === 'overridable' ? 'overridable' : 'available' }),
+      background: true,
+      layer: 'availability',
+      overridable: eventType === 'overridable'
+    }
+  }
   return {
-    id: item.id ?? '',
-    itemId: item.item_id ?? '',
-    itemType: item.item_type ?? '',
-    title: eventType === 'event' ? (item.title ?? '') : getItemTitle(eventType),
-    subtitle: t('components.bookings.item.enough-units'),
-    start: utcToLocalTime(item.start),
-    end: utcToLocalTime(item.end),
-    eventType,
-    class: eventClass,
-    split: eventType === 'event' ? BOOKING_SPLIT_EVENTS : BOOKING_SPLIT_AVAILABILITY,
-    editable: eventType === 'event',
-    units
+    ...base,
+    title: item.title ?? '',
+    variant: 'default',
+    background: false,
+    layer: 'bookings',
+    userId: item.user_id
   }
 }
 
-export function toCalendarEvents(items: ApiBookingInput[] | undefined): CalendarEvent[] {
-  return (items ?? []).map(toCalendarEvent)
+export function toSchedulerEvents(items: ApiBookingInput[] | undefined): BookingSchedulerEvent[] {
+  return (items ?? [])
+    .map(toSchedulerEvent)
+    .filter((event): event is BookingSchedulerEvent => event !== null)
+    .filter((event) => toDate(event.end) > toDate(event.start))
+}
+
+export function availabilityWindows(
+  events: BookingSchedulerEvent[],
+  range: { start: Date; end: Date }
+): { start: Date; end: Date }[] {
+  return events
+    .filter((event) => event.layer === 'availability' && !event.full)
+    .map((event) => ({ start: toDate(event.start), end: toDate(event.end) }))
+    .filter((window) => window.start < range.end && window.end > range.start)
+    .sort((a, b) => a.start.getTime() - b.start.getTime())
+}
+
+export function overridableWindows(events: BookingSchedulerEvent[]): { start: Date; end: Date }[] {
+  return events
+    .filter((event) => event.overridable)
+    .map((event) => ({ start: toDate(event.start), end: toDate(event.end) }))
+}
+
+/** Cards for every part of `range` that neither a plan window nor a full slot covers. */
+export function unavailableEvents(
+  range: { start: Date; end: Date },
+  events: BookingSchedulerEvent[]
+): BookingSchedulerEvent[] {
+  const windows = events
+    .filter((event) => event.layer === 'availability')
+    .map((event) => ({ start: toDate(event.start), end: toDate(event.end) }))
+    .sort((a, b) => a.start.getTime() - b.start.getTime())
+  const gaps: { start: Date; end: Date }[] = []
+  let cursor = range.start
+  for (const window of windows) {
+    if (window.end <= cursor) continue
+    if (window.start >= range.end) break
+    if (window.start > cursor) gaps.push({ start: cursor, end: window.start })
+    cursor = window.end
+    if (cursor >= range.end) break
+  }
+  if (cursor < range.end) gaps.push({ start: cursor, end: range.end })
+  return gaps.map((gap) => ({
+    id: `unavailable-${gap.start.toISOString()}`,
+    title: t('components.bookings.item.event-titles.no-plan'),
+    start: gap.start,
+    end: gap.end,
+    variant: 'destructive',
+    class: windowVariants({ window: 'noPlan' }),
+    background: true,
+    layer: 'availability'
+  }))
 }
 
 export interface BookingPriority {
@@ -98,95 +180,12 @@ export interface BookingPriority {
 
 export function parsePriority(raw: {
   forbid_time?: number
-  max_time?: number
-  max_items?: number
+  max_time?: number | null
+  max_items?: number | null
 }): BookingPriority {
   return {
     forbidTime: raw.forbid_time ?? 0,
     maxTime: raw.max_time ?? 0,
     maxItems: raw.max_items ?? 0
   }
-}
-
-export function checkForbidTime(start: string | Date, forbidTime: number): boolean {
-  return dateIsAfter(start, addMinutes(new Date(), forbidTime))
-}
-
-export function checkMaxTime(start: string | Date, end: string | Date, maxTime: number): boolean {
-  return getMinutesBetweenDates(start, end) <= maxTime
-}
-
-export function priorityAllowed(
-  payload: { start: string | Date; end?: string | Date },
-  priority: BookingPriority
-): { allowed: boolean; error: string } {
-  if (!checkForbidTime(payload.start, priority.forbidTime)) {
-    return { allowed: false, error: t('components.bookings.errors.forbid') }
-  }
-  if (payload.end && !checkMaxTime(payload.start, payload.end, priority.maxTime)) {
-    return { allowed: false, error: t('components.bookings.errors.maximum-time') }
-  }
-  return { allowed: true, error: '' }
-}
-
-export function canCreate(
-  candidate: { id?: string; start: string | Date; end?: string | Date },
-  events: CalendarEvent[]
-): boolean {
-  return events.every((other) => {
-    if (candidate.id && other.id === candidate.id) return true
-    if (other.eventType === 'available' || other.eventType === 'overridable') return true
-    if (!candidate.end) {
-      return dateIsBefore(candidate.start, other.start) || dateIsAfter(candidate.start, other.end)
-    }
-    return dateIsBefore(candidate.end, other.start) || dateIsAfter(candidate.start, other.end)
-  })
-}
-
-type RolePermissionMatrix = Record<
-  Role,
-  Record<BookingTimeframe, Record<Exclude<BookingViewType, 'summary'>, boolean>>
->
-
-const uniformRoleMatrix = (value: {
-  month: { item: boolean; resume: boolean }
-  week: { item: boolean; resume: boolean }
-  day: { item: boolean; resume: boolean }
-}): RolePermissionMatrix => ({
-  admin: value,
-  manager: value,
-  advanced: value,
-  user: value
-})
-
-export const bookingEventsSettings = {
-  eventClickActive: uniformRoleMatrix({
-    month: { item: true, resume: false },
-    week: { item: true, resume: false },
-    day: { item: true, resume: false }
-  }),
-  cellDoubleClickActive: uniformRoleMatrix({
-    month: { item: false, resume: false },
-    week: { item: true, resume: false },
-    day: { item: true, resume: false }
-  }),
-  cellDragActive: uniformRoleMatrix({
-    month: { item: false, resume: false },
-    week: { item: true, resume: false },
-    day: { item: true, resume: false }
-  }),
-  showAvailabilitySplit: uniformRoleMatrix({
-    month: { item: false, resume: false },
-    week: { item: true, resume: false },
-    day: { item: true, resume: false }
-  })
-}
-
-export function getPermission(
-  kind: keyof typeof bookingEventsSettings,
-  role: Role,
-  timeframe: BookingTimeframe,
-  viewType: Exclude<BookingViewType, 'summary'>
-): boolean {
-  return bookingEventsSettings[kind][role][timeframe][viewType]
 }

@@ -1,225 +1,264 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, nextTick, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useForm } from '@tanstack/vue-form'
-import { provideFormSchema } from '@/composables/useFormSchema'
+import { CircleAlert, TriangleAlert } from 'lucide-vue-next'
+
 import { Modal } from '@/components/modal'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { FieldLabel } from '@/components/ui/field'
-import { bookingEventSchema } from '@/lib/booking/schema'
-import type { BookingEventDraft, BookingModalMode } from '@/stores/booking'
+import { InputGroup } from '@/components/ui/input-group'
+import { provideFormSchema } from '@/composables/useFormSchema'
+import { bookingEventSchema, toLocalDate, type BookingEventDraft } from '@/lib/booking/schema'
 
 interface Props {
   open: boolean
-  mode: BookingModalMode
   draft: BookingEventDraft
-  submitting?: boolean
+  mode?: 'create' | 'details'
+  deletable?: boolean
   deleting?: boolean
+  submitting?: boolean
   apiError?: string
+  notice?: string
+  overridableWindows?: { start: Date; end: Date }[]
 }
 
-const props = withDefaults(defineProps<Props>(), {
-  submitting: false,
-  deleting: false,
-  apiError: ''
-})
+const {
+  open,
+  draft,
+  mode = 'create',
+  deletable = true,
+  deleting = false,
+  submitting = false,
+  apiError = '',
+  notice = '',
+  overridableWindows = []
+} = defineProps<Props>()
 
 const emit = defineEmits<{
   close: []
   submit: [draft: BookingEventDraft]
-  delete: [draft: BookingEventDraft]
+  delete: []
 }>()
 
 const { t } = useI18n()
 
+type FieldName = keyof BookingEventDraft
+
+const uid = useId()
+const formId = `${uid}-form`
+const apiErrorId = `${uid}-api-error`
+const inputId = (name: FieldName) => `${uid}-${name}`
+const errorId = (name: FieldName) => `${uid}-${name}-error`
+
 provideFormSchema(bookingEventSchema)
 const form = useForm({
-  defaultValues: { ...props.draft },
-  validators: { onChange: bookingEventSchema },
-  onSubmit: ({ value }) => {
-    emit('submit', { ...value })
-  }
+  defaultValues: { ...draft },
+  validators: { onChange: bookingEventSchema, onSubmit: bookingEventSchema },
+  onSubmit: ({ value }) => emit('submit', { ...value })
 })
 
 watch(
-  () => [props.open, props.draft] as const,
-  ([open]) => {
-    if (open) form.reset({ ...props.draft })
+  () => [open, draft] as const,
+  ([isOpen]) => {
+    if (isOpen) form.reset({ ...draft })
   },
   { immediate: true }
 )
 
-const readOnly = computed(() => props.mode === 'view' || props.mode === 'edit')
-
-const titleKey = computed(() => {
-  const mode = props.mode === 'edit' ? 'view' : props.mode
-  return `components.bookings.item.modal.${mode}.modal-title`
+const values = form.useStore((state) => state.values)
+const readonly = computed(() => mode === 'details')
+const touchesOverridable = computed(() => {
+  if (readonly.value || !overridableWindows.length) return false
+  const start = toLocalDate(values.value.startDate, values.value.startTime)
+  const end = toLocalDate(values.value.endDate, values.value.endTime)
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return false
+  return overridableWindows.some((window) => window.start < end && window.end > start)
 })
 
-const submitLabelKey = computed(() => `components.bookings.item.modal.${props.mode}.button`)
+const formElement = useTemplateRef<HTMLFormElement>('formElement')
 
-function onDelete() {
-  emit('delete', { ...form.state.values })
+async function onSubmit() {
+  if (readonly.value) return
+  await form.handleSubmit()
+  if (form.state.isValid) return
+  await nextTick()
+  formElement.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
 }
 
-function fieldLabel(field: string): string {
-  const labels: Record<string, string> = {
-    startDate: t('components.bookings.item.modal.start-date'),
-    startTime: t('components.bookings.item.modal.start-time'),
-    endDate: t('components.bookings.item.modal.end-date'),
-    endTime: t('components.bookings.item.modal.end-time'),
-    title: t('components.bookings.item.modal.title')
-  }
-  return labels[field] ?? field
+interface FieldMeta {
+  isTouched: boolean
+  isValid: boolean
+  errors: readonly unknown[]
 }
 
-function fieldErrorText(field: string, errors: readonly unknown[]): string {
-  if (!errors.length) return ''
+const showsError = (meta: FieldMeta) =>
+  !readonly.value && (meta.isTouched || form.state.submissionAttempts > 0) && !meta.isValid
+
+const BOOKING_ERROR_CODES = ['past-booking', 'end-before-start', 'minimum-time']
+
+const fieldLabel = (name: FieldName) =>
+  t(
+    {
+      title: 'components.bookings.item.modal.title',
+      startDate: 'components.bookings.item.modal.start-date',
+      startTime: 'components.bookings.item.modal.start-time',
+      endDate: 'components.bookings.item.modal.end-date',
+      endTime: 'components.bookings.item.modal.end-time'
+    }[name]
+  )
+
+function errorText(name: FieldName, errors: readonly unknown[]): string {
   const first = errors[0] as { message?: string } | string | undefined
   const code = typeof first === 'string' ? first : first?.message
   if (!code) return ''
-  const customKeys = ['past-booking', 'end-before-start', 'minimum-time']
-  if (customKeys.includes(code)) {
-    return t(`components.bookings.errors.${code}`)
-  }
-  return t(`validations.${code}`, { property: fieldLabel(field) })
+  if (BOOKING_ERROR_CODES.includes(code)) return t(`components.bookings.errors.${code}`)
+  const field = fieldLabel(name)
+  if (code === 'max-length') return t('components.form.validation.max-length', { field, max: 80 })
+  if (code === 'required') return t('components.form.validation.required', { field })
+  return t('components.form.validation.invalid-value', { field })
 }
 
-function isInvalid(errors: readonly unknown[]): boolean {
-  return errors.length > 0
-}
+const describedBy = (name: FieldName, meta: FieldMeta) =>
+  [showsError(meta) && errorId(name), apiError && apiErrorId].filter(Boolean).join(' ') || undefined
+
+const fields: { name: FieldName; type: 'text' | 'date' | 'time'; required: boolean }[] = [
+  { name: 'startDate', type: 'date', required: true },
+  { name: 'startTime', type: 'time', required: true },
+  { name: 'endDate', type: 'date', required: true },
+  { name: 'endTime', type: 'time', required: true }
+]
 </script>
 
 <template>
-  <Modal :open="props.open" size="lg" :title="t(titleKey)" @close="emit('close')">
+  <Modal
+    :open="open"
+    size="lg"
+    :title="t(`components.bookings.item.modal.${readonly ? 'details' : 'create'}.modal-title`)"
+    :description="readonly ? undefined : t('components.bookings.item.modal.create.description')"
+    @close="emit('close')"
+  >
+    <slot name="details" />
     <form
-      id="booking-event-form"
-      class="grid grid-cols-2 gap-4 pt-2 pb-4"
-      @submit.prevent.stop="form.handleSubmit"
+      :id="formId"
+      ref="formElement"
+      data-slot="booking-event-form"
+      class="grid grid-cols-1 gap-4 pt-2 pb-4 sm:grid-cols-2"
+      novalidate
+      @submit.prevent.stop="onSubmit"
     >
-      <form.Field name="title">
-        <template #default="{ field }">
-          <div class="col-span-2">
-            <FieldLabel for="title">{{ t('components.bookings.item.modal.title') }}</FieldLabel>
+      <form.Field v-slot="{ field }" name="title">
+        <Field class="sm:col-span-2" :data-invalid="showsError(field.state.meta)">
+          <FieldLabel :for="inputId('title')" :required="false">
+            {{ fieldLabel('title') }}
+          </FieldLabel>
+          <InputGroup :readonly="readonly" :destructive="showsError(field.state.meta)">
             <Input
-              id="title"
+              :id="inputId('title')"
+              :name="field.name"
               :model-value="field.state.value"
-              :disabled="readOnly"
-              placeholder="Enter a title"
-              @update:model-value="(v) => field.handleChange(String(v ?? ''))"
+              autocomplete="off"
+              maxlength="80"
+              :readonly="readonly"
+              :placeholder="t('components.bookings.item.modal.title-placeholder')"
+              :aria-invalid="showsError(field.state.meta)"
+              :aria-describedby="describedBy('title', field.state.meta)"
+              @blur="field.handleBlur"
+              @update:model-value="(value) => field.handleChange(String(value ?? ''))"
             />
-          </div>
-        </template>
+          </InputGroup>
+          <FieldError
+            v-if="showsError(field.state.meta)"
+            :id="errorId('title')"
+            :errors="[errorText('title', field.state.meta.errors)]"
+          />
+        </Field>
       </form.Field>
-      <form.Field name="startDate">
-        <template #default="{ field }">
-          <div>
-            <FieldLabel for="startDate">{{
-              t('components.bookings.item.modal.start-date')
-            }}</FieldLabel>
+      <form.Field v-for="item in fields" :key="item.name" v-slot="{ field }" :name="item.name">
+        <Field :data-invalid="showsError(field.state.meta)">
+          <FieldLabel :for="inputId(item.name)" :required="item.required && !readonly">
+            {{ fieldLabel(item.name) }}
+          </FieldLabel>
+          <InputGroup :readonly="readonly" :destructive="showsError(field.state.meta)">
             <Input
-              id="startDate"
-              type="date"
+              :id="inputId(item.name)"
+              :name="field.name"
+              :type="item.type"
               :model-value="field.state.value"
-              :disabled="readOnly"
-              :data-invalid="isInvalid(field.state.meta.errors)"
-              @update:model-value="(v) => field.handleChange(String(v ?? ''))"
+              :readonly="readonly"
+              :aria-required="item.required && !readonly"
+              :aria-invalid="showsError(field.state.meta)"
+              :aria-describedby="describedBy(item.name, field.state.meta)"
+              @blur="field.handleBlur"
+              @update:model-value="(value) => field.handleChange(String(value ?? ''))"
             />
-            <p v-if="isInvalid(field.state.meta.errors)" class="text-error-700 text-xs mt-1">
-              {{ fieldErrorText('startDate', field.state.meta.errors) }}
-            </p>
-          </div>
-        </template>
+          </InputGroup>
+          <FieldError
+            v-if="showsError(field.state.meta)"
+            :id="errorId(item.name)"
+            :errors="[errorText(item.name, field.state.meta.errors)]"
+          />
+        </Field>
       </form.Field>
-      <form.Field name="startTime">
-        <template #default="{ field }">
-          <div>
-            <FieldLabel for="startTime">{{
-              t('components.bookings.item.modal.start-time')
-            }}</FieldLabel>
-            <Input
-              id="startTime"
-              type="time"
-              :model-value="field.state.value"
-              :disabled="readOnly"
-              :data-invalid="isInvalid(field.state.meta.errors)"
-              @update:model-value="(v) => field.handleChange(String(v ?? ''))"
-            />
-            <p v-if="isInvalid(field.state.meta.errors)" class="text-error-700 text-xs mt-1">
-              {{ fieldErrorText('startTime', field.state.meta.errors) }}
-            </p>
-          </div>
-        </template>
-      </form.Field>
-      <form.Field name="endDate">
-        <template #default="{ field }">
-          <div>
-            <FieldLabel for="endDate">{{
-              t('components.bookings.item.modal.end-date')
-            }}</FieldLabel>
-            <Input
-              id="endDate"
-              type="date"
-              :model-value="field.state.value"
-              :disabled="readOnly"
-              :data-invalid="isInvalid(field.state.meta.errors)"
-              @update:model-value="(v) => field.handleChange(String(v ?? ''))"
-            />
-            <p v-if="isInvalid(field.state.meta.errors)" class="text-error-700 text-xs mt-1">
-              {{ fieldErrorText('endDate', field.state.meta.errors) }}
-            </p>
-          </div>
-        </template>
-      </form.Field>
-      <form.Field name="endTime">
-        <template #default="{ field }">
-          <div>
-            <FieldLabel for="endTime">{{
-              t('components.bookings.item.modal.end-time')
-            }}</FieldLabel>
-            <Input
-              id="endTime"
-              type="time"
-              :model-value="field.state.value"
-              :disabled="readOnly"
-              :data-invalid="isInvalid(field.state.meta.errors)"
-              @update:model-value="(v) => field.handleChange(String(v ?? ''))"
-            />
-            <p v-if="isInvalid(field.state.meta.errors)" class="text-error-700 text-xs mt-1">
-              {{ fieldErrorText('endTime', field.state.meta.errors) }}
-            </p>
-          </div>
-        </template>
-      </form.Field>
-      <div v-if="props.apiError" class="col-span-2 text-error-700 text-sm">
-        {{ props.apiError }}
-      </div>
+      <Alert
+        v-if="notice"
+        variant="destructive"
+        role="status"
+        data-slot="booking-start-adjusted"
+        class="sm:col-span-2"
+      >
+        <CircleAlert class="size-5 text-error-600" aria-hidden="true" />
+        <AlertDescription class="text-error-700">{{ notice }}</AlertDescription>
+      </Alert>
+      <Alert
+        v-if="touchesOverridable"
+        variant="warning"
+        role="status"
+        data-slot="booking-overridable-warning"
+        class="sm:col-span-2"
+      >
+        <TriangleAlert class="size-5 text-warning-600" aria-hidden="true" />
+        <AlertDescription class="text-warning-900">
+          {{ t('components.bookings.item.modal.create.overridable-warning') }}
+        </AlertDescription>
+      </Alert>
+      <Alert
+        v-if="apiError"
+        :id="apiErrorId"
+        variant="destructive"
+        data-slot="booking-api-error"
+        class="sm:col-span-2"
+      >
+        <CircleAlert class="size-5 text-error-600" aria-hidden="true" />
+        <AlertDescription class="text-error-700">{{ apiError }}</AlertDescription>
+      </Alert>
     </form>
     <template #footer>
-      <div class="w-full flex justify-between">
+      <div class="flex w-full justify-end gap-2">
+        <Button hierarchy="secondary-gray" @click="emit('close')">
+          {{ t('components.bookings.item.modal.cancel') }}
+        </Button>
         <Button
-          v-if="props.mode === 'edit'"
+          v-if="readonly && deletable"
           hierarchy="destructive"
-          :disabled="props.deleting"
-          @click="onDelete"
+          :disabled="deleting"
+          :aria-busy="deleting"
+          @click="emit('delete')"
         >
           {{ t('components.bookings.item.modal.delete.button') }}
         </Button>
-        <div class="ml-auto flex gap-2">
-          <Button hierarchy="link-gray" @click="emit('close')">
-            {{ t('components.bookings.item.modal.cancel') }}
-          </Button>
-          <Button
-            v-if="props.mode === 'create'"
-            hierarchy="primary"
-            type="submit"
-            form="booking-event-form"
-            :disabled="props.submitting"
-          >
-            {{ t(submitLabelKey) }}
-          </Button>
-        </div>
+        <Button
+          v-else-if="!readonly"
+          hierarchy="primary"
+          type="submit"
+          :form="formId"
+          :disabled="submitting"
+          :aria-busy="submitting"
+        >
+          {{ t('components.bookings.item.modal.create.button') }}
+        </Button>
       </div>
     </template>
   </Modal>

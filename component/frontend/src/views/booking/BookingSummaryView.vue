@@ -1,171 +1,242 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import BookingCalendar from '@/components/booking/BookingCalendar.vue'
-import type { CalendarView } from '@/components/booking/BookingCalendar.vue'
-import type { CalendarEvent } from '@/lib/booking/adapter'
+import BookingEventModal from '@/components/booking/BookingEventModal.vue'
+import BookingScheduler from '@/components/booking/BookingScheduler.vue'
+import { Icon } from '@/components/icon'
+import { PageContainer } from '@/components/page'
+import { SearchableTags } from '@/components/searchable-tags'
 import {
-  localTimeToUtc,
-  pastMonday,
-  nextSunday,
-  formatAsLocalDateTime
-} from '@/lib/booking/date-utils'
-import { useBookingsSummary } from '@/composables/useBookingCalendar'
-import { useBookingStore } from '@/stores/booking'
+  computeRange,
+  toDate,
+  type SchedulerEvent,
+  type SchedulerView
+} from '@/components/scheduler'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { toast } from '@/components/ui/toast'
+import { describeApiError } from '@/lib/api-errors'
+import { formatAsDate, formatAsTime } from '@/lib/booking/date-utils'
+import { bookingLoadError } from '@/lib/booking/load-error'
+import { domainKindStyle } from '@/lib/domainKind'
+import { bookingItemColor } from '@/lib/booking/item-color'
+import type { BookingEventDraft } from '@/lib/booking/schema'
+import { useBookingMutations } from '@/composables/useBookingMutations'
+import { useBookingSummary, type SummaryEvent } from '@/composables/useBookingSummary'
 
-const { t } = useI18n()
-const bookingStore = useBookingStore()
+const i18n = useI18n()
+const { t } = i18n
 
-const initialStart = localTimeToUtc(formatAsLocalDateTime(pastMonday()))
-const initialEnd = localTimeToUtc(formatAsLocalDateTime(nextSunday()))
-
-bookingStore.setItem(null, 'all')
-bookingStore.setView({
-  timeframe: 'week',
-  viewType: 'summary',
-  start: initialStart,
-  end: initialEnd
-})
-
-const range = ref({ start: initialStart, end: initialEnd })
-
-const { events, isPending, isError } = useBookingsSummary(range)
-
-const calendarView = computed<CalendarView>(() => ({
-  timeframe: bookingStore.view.timeframe,
-  type: bookingStore.view.timeframe,
-  viewType: bookingStore.view.viewType
+const view = ref<SchedulerView>('month')
+const anchor = ref(new Date())
+const visibleRange = computed(() => computeRange(view.value, anchor.value))
+const range = computed(() => ({
+  start: visibleRange.value.start.toISOString(),
+  end: visibleRange.value.end.toISOString()
 }))
 
-const onViewChanged = (event: Record<string, unknown>) => {
-  const start = localTimeToUtc(String(event.startDate ?? event.firstCellDate ?? ''))
-  const end = localTimeToUtc(String(event.endDate ?? event.lastCellDate ?? ''))
-  const timeframe = (event.view as 'month' | 'week' | 'day') ?? bookingStore.view.timeframe
-  bookingStore.setView({ timeframe, start, end })
-  range.value = { start, end }
+const {
+  events: allEvents,
+  items: allItems,
+  isPending,
+  isError,
+  error,
+  refetch
+} = useBookingSummary(range)
+const loadErrorMessage = computed(() => bookingLoadError([error.value], i18n))
+
+// The sidebar's desktops icon, not the persistent-desktop one: a booking is not about persistence.
+const kindIcon = (type: 'desktop' | 'deployment') =>
+  type === 'deployment' ? domainKindStyle('deployment').icon : 'monitor-02'
+
+// Ids the user turned off; anything new shows by default.
+const hidden = ref<string[]>([])
+const shownIds = computed(() =>
+  allItems.value.filter((item) => !hidden.value.includes(item.id)).map((item) => item.id)
+)
+const filterTags = computed(() =>
+  allItems.value.map((item) => ({
+    value: item.id,
+    label: item.name,
+    swatch: item.color.swatch,
+    icon: kindIcon(item.type),
+    group: t(`components.bookings.summary.filter.group-${item.type}`)
+  }))
+)
+const setShown = (ids: string[]) => {
+  hidden.value = allItems.value.map((item) => item.id).filter((id) => !ids.includes(id))
+}
+const events = computed(() =>
+  allEvents.value.filter((event) => !hidden.value.includes(event.itemId ?? ''))
+)
+
+const { deleteEvent } = useBookingMutations()
+
+const selected = ref<{ event: SummaryEvent; draft: BookingEventDraft } | null>(null)
+const detailError = ref('')
+
+const onEventClick = ({ event }: { event: SchedulerEvent }) => {
+  const booking = events.value.find((candidate) => candidate.id === event.id)
+  if (!booking) return
+  detailError.value = ''
+  const start = toDate(booking.start)
+  const end = toDate(booking.end)
+  selected.value = {
+    event: booking,
+    draft: {
+      title: booking.bookingTitle,
+      startDate: formatAsDate(start),
+      startTime: formatAsTime(start),
+      endDate: formatAsDate(end),
+      endTime: formatAsTime(end)
+    }
+  }
 }
 
-const onEventClicked = (_event: CalendarEvent) => {
-  // Modal flows arrive in Phase 2. Summary stays read-only, matching Vue 2.
+const closeDetail = () => {
+  selected.value = null
+  detailError.value = ''
 }
 
-const onCellDragged = (_event: Record<string, unknown>) => {
-  // Read-only in summary view.
+const confirmDelete = () => {
+  if (!selected.value) return
+  detailError.value = ''
+  deleteEvent.mutate(
+    { path: { booking_id: selected.value.event.id } },
+    {
+      onSuccess: () => {
+        closeDetail()
+        toast.success(t('components.bookings.item.modal.delete.success'))
+      },
+      onError: (failure: unknown) => {
+        detailError.value = describeApiError(failure, i18n, 'booking')
+      }
+    }
+  )
 }
 
-watch(
-  () => bookingStore.view,
-  () => {
-    /* Keep store view in sync; consumed by watchers elsewhere. */
-  },
-  { deep: true }
+const itemKind = computed(() =>
+  selected.value?.event.itemType === 'deployment' ? 'deployment' : 'desktop'
 )
 </script>
 
 <template>
-  <div class="calendar-container">
-    <div class="text-center mb-4">
-      <h4 class="text-2xl font-semibold">
-        {{ t('components.bookings.summary.title') }}
-      </h4>
+  <PageContainer>
+    <div
+      v-if="isPending"
+      data-slot="booking-summary-loading"
+      class="flex flex-col gap-4 rounded-lg border border-gray-warm-300 bg-base-white px-8 py-4"
+    >
+      <Skeleton class="h-6 w-2/3" />
+      <Skeleton class="h-96 w-full" />
     </div>
-    <div class="calendar-row-container">
-      <div v-if="isError" class="text-error-700">
-        {{ t('api.loading-error') }}
+    <div
+      v-else
+      class="flex flex-col gap-4 rounded-lg border border-gray-warm-300 bg-base-white px-8 py-4"
+    >
+      <div
+        v-if="isError"
+        role="alert"
+        data-slot="booking-summary-load-error"
+        class="flex items-center gap-3 py-2 text-error-700"
+      >
+        <span>{{ loadErrorMessage }}</span>
+        <Button hierarchy="secondary-gray" size="sm" @click="() => refetch()">
+          {{ t('components.calendar.retry') }}
+        </Button>
       </div>
-      <BookingCalendar
-        v-else
-        :disabled-split="1"
-        :events="events"
-        :view="calendarView"
-        :snap-to-time="15"
-        @view-changed="onViewChanged"
-        @event-clicked="onEventClicked"
-        @cell-dragged="onCellDragged"
-      />
-      <div v-if="isPending" class="text-gray-warm-500 text-sm mt-2">
-        {{ t('api.loading') }}
-      </div>
+      <template v-else>
+        <p
+          v-if="!allItems.length"
+          role="status"
+          data-slot="booking-summary-empty"
+          class="text-sm text-gray-warm-600"
+        >
+          {{ t('components.bookings.summary.empty') }}
+        </p>
+        <p
+          v-else-if="!events.length"
+          role="status"
+          data-slot="booking-summary-all-hidden"
+          class="text-sm text-gray-warm-600"
+        >
+          {{ t('components.bookings.summary.filter.all-hidden') }}
+        </p>
+        <BookingScheduler
+          v-model:view="view"
+          v-model:anchor="anchor"
+          readonly
+          :events="events"
+          @event-click="onEventClick"
+        >
+          <template v-if="allItems.length" #toolbar>
+            <div data-slot="booking-summary-filter" class="w-64 max-w-full">
+              <SearchableTags
+                :tags="filterTags"
+                :model-value="shownIds"
+                :placeholder="t('components.bookings.summary.filter.placeholder')"
+                :aria-label="t('components.bookings.summary.filter.label')"
+                tags-display="wrap"
+                :max-visible-tags="1"
+                single-line
+                content-class="w-96 max-w-[calc(100vw-2rem)]"
+                @update:model-value="setShown"
+              />
+            </div>
+          </template>
+        </BookingScheduler>
+      </template>
     </div>
-  </div>
+    <BookingEventModal
+      :open="selected !== null"
+      mode="details"
+      :draft="
+        selected?.draft ?? {
+          title: '',
+          startDate: '',
+          startTime: '',
+          endDate: '',
+          endTime: ''
+        }
+      "
+      :deletable="selected?.event.manageable ?? false"
+      :deleting="deleteEvent.isPending.value"
+      :api-error="detailError"
+      @close="closeDetail"
+      @delete="confirmDelete"
+    >
+      <template v-if="selected" #details>
+        <div
+          data-slot="booking-summary-item"
+          class="flex flex-wrap items-center justify-between gap-2"
+        >
+          <span class="flex items-center gap-2 font-semibold text-gray-warm-900">
+            <span
+              aria-hidden="true"
+              class="inline-block size-3 rounded-full"
+              :class="bookingItemColor(selected.event.itemId ?? '').swatch"
+            />
+            <Icon
+              :name="kindIcon(itemKind)"
+              size="sm"
+              stroke-color="gray-warm-700"
+              aria-hidden="true"
+              data-slot="booking-summary-item-icon"
+              :data-kind="itemKind"
+            />
+            {{ selected.event.itemName }}
+          </span>
+          <RouterLink
+            v-if="selected.event.manageable"
+            :to="{ name: 'booking', params: { type: itemKind, id: selected.event.itemId } }"
+            class="text-sm font-medium text-brand-700 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+            @click="closeDetail"
+          >
+            {{ t(`components.bookings.summary.open-${itemKind}`) }}
+          </RouterLink>
+        </div>
+      </template>
+    </BookingEventModal>
+  </PageContainer>
 </template>
-
-<style scoped>
-.calendar-container {
-  height: 100vh;
-  width: 95%;
-  padding: 1rem;
-}
-
-.calendar-row-container {
-  height: calc(100vh - 15rem);
-}
-</style>
-
-<style>
-.vuecal__menu {
-  background-color: transparent;
-  border-bottom-color: #ced3d6;
-  border-top-color: #ced3d6;
-  border-right-color: transparent;
-  border-left-color: transparent;
-}
-
-.vuecal__view-btn {
-  background: none;
-  padding: 0 10px;
-  margin: 6px 4px;
-  border-radius: 30px;
-  height: 1.6rem;
-  line-height: 20px;
-  font-size: 0.9rem;
-  text-transform: uppercase;
-  border: none;
-  color: inherit;
-}
-
-.vuecal__view-btn--active {
-  background: #87ad69;
-  color: #fff;
-}
-
-.vuecal__title-bar {
-  background: #ced3d6;
-}
-
-.weekday-label {
-  margin: 0.1rem;
-}
-
-.split-availability {
-  color: #ed9a9a;
-}
-
-.split-schedule {
-  color: #c0c4de;
-}
-
-.vuecal__cell .split-availability {
-  background-color: #f1d5d5;
-  color: rgba(0, 0, 0, 0.25);
-  cursor: not-allowed;
-}
-
-.vuecal__now-line {
-  color: rgb(143, 12, 12);
-}
-
-.vuecal__cell--selected {
-  background-color: inherit !important;
-}
-
-.vuecal__cell--today {
-  background-color: inherit !important;
-}
-
-.vuecal__time-cell {
-  color: rgb(26, 25, 25) !important;
-  margin-right: 0.2rem;
-}
-</style>

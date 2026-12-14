@@ -33,23 +33,38 @@ def _docs(monkeypatch, mapping):
     )
 
 
+def _booking_docs(monkeypatch, *, owner, item_type="desktop", item_id="d-1", **tables):
+    """Like ``_docs`` for a booking, which is read by one key and then by two."""
+
+    def get(cls, table, item_id_, keys=None, invalidate=False):
+        if table == "bookings":
+            if owner is None:
+                return None
+            if keys == ["user_id"]:
+                return owner
+            return {"item_type": item_type, "item_id": item_id}
+        return tables.get(table)
+
+    monkeypatch.setattr(mod.Caches, "get_document", classmethod(get))
+
+
 class TestOwnsBookingId:
     def test_admin_passes(self, monkeypatch):
         _docs(monkeypatch, {})
         assert H.owns_booking_id({"role_id": "admin"}, "b-1") == "b-1"
 
     def test_missing_booking_not_found(self, monkeypatch):
-        _docs(monkeypatch, {"bookings": None})
+        _booking_docs(monkeypatch, owner=None)
         with pytest.raises(Error) as exc:
             H.owns_booking_id({"role_id": "user", "user_id": "u-1"}, "b-1")
         assert exc.value.error["description_code"] == "not_found"
 
     def test_owner_passes(self, monkeypatch):
-        _docs(monkeypatch, {"bookings": "u-1"})
+        _booking_docs(monkeypatch, owner="u-1")
         assert H.owns_booking_id({"role_id": "user", "user_id": "u-1"}, "b-1") == "b-1"
 
     def test_manager_same_category_passes(self, monkeypatch):
-        _docs(monkeypatch, {"bookings": "u-owner", "users": "cat-1"})
+        _booking_docs(monkeypatch, owner="u-owner", users="cat-1")
         assert (
             H.owns_booking_id(
                 {"role_id": "manager", "user_id": "u-mgr", "category_id": "cat-1"},
@@ -59,10 +74,48 @@ class TestOwnsBookingId:
         )
 
     def test_non_owner_forbidden(self, monkeypatch):
-        _docs(monkeypatch, {"bookings": "u-owner"})
+        _booking_docs(monkeypatch, owner="u-owner")
         with pytest.raises(Error) as exc:
             H.owns_booking_id({"role_id": "user", "user_id": "u-other"}, "b-1")
         assert exc.value.error["error"] == "forbidden"
+        assert exc.value.error["description_code"] == "not_enough_rights_booking"
+
+    @pytest.mark.parametrize("user_id", ["u-deployment-owner", "u-co-owner"])
+    def test_deployment_owner_and_co_owner_pass(self, monkeypatch, user_id):
+        _booking_docs(
+            monkeypatch,
+            owner="u-booker",
+            item_type="deployment",
+            item_id="dep-1",
+            deployments={"user": "u-deployment-owner", "co_owners": ["u-co-owner"]},
+        )
+        assert (
+            H.owns_booking_id({"role_id": "advanced", "user_id": user_id}, "b-1")
+            == "b-1"
+        )
+
+    def test_other_deployment_user_forbidden(self, monkeypatch):
+        _booking_docs(
+            monkeypatch,
+            owner="u-booker",
+            item_type="deployment",
+            item_id="dep-1",
+            deployments={"user": "u-deployment-owner", "co_owners": ["u-co-owner"]},
+        )
+        with pytest.raises(Error) as exc:
+            H.owns_booking_id({"role_id": "advanced", "user_id": "u-other"}, "b-1")
+        assert exc.value.error["description_code"] == "not_enough_rights_booking"
+
+    def test_deployment_owner_does_not_pass_for_a_desktop_booking(self, monkeypatch):
+        _booking_docs(
+            monkeypatch,
+            owner="u-booker",
+            deployments={"user": "u-deployment-owner", "co_owners": []},
+        )
+        with pytest.raises(Error) as exc:
+            H.owns_booking_id(
+                {"role_id": "advanced", "user_id": "u-deployment-owner"}, "b-1"
+            )
         assert exc.value.error["description_code"] == "not_enough_rights_booking"
 
 

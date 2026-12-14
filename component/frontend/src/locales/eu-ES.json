@@ -4,6 +4,16 @@
     "no_equivalent": "Ez dago baliokiderik interfaze zaharrean"
   },
   "router": {
+    "bookings": {
+      "item": {
+        "title": "Erreserbak",
+        "subtitle": "Erreserbatu denbora mahaigain edo hedaketa batean"
+      },
+      "summary": {
+        "title": "Erreserben laburpena",
+        "subtitle": "Zure erreserba guztiak egutegi bakarrean"
+      }
+    },
     "login": {
       "title": "Saioa hasi"
     },
@@ -71,20 +81,6 @@
         "title": "Zakarrontziko elementua"
       }
     },
-    "bookings": {
-      "summary": {
-        "title": "Erreserbak",
-        "subtitle": "Ikusi zure hurrengo eta azken erreserbak"
-      },
-      "item": {
-        "title": "Erreserbak",
-        "subtitle": "Erreserbatu denbora mahaigain edo hedaketa batean"
-      }
-    },
-    "planning": {
-      "title": "Plangintza",
-      "subtitle": "Plangintzatu erreserbagarri diren baliabideen erabilgarritasuna"
-    },
     "notification-title-template": "({n}) {title}",
     "forgot-password": {
       "title": "Pasahitza ahaztu duzu?"
@@ -136,6 +132,10 @@
     "deployment-visibility": {
       "title": "Mahaigainen ikusgaitasuna",
       "subtitle": "Aukeratu hedapen honetako erabiltzaile bakoitzak zein mahaigain ikus ditzakeen"
+    },
+    "planning": {
+      "title": "Plangintza",
+      "subtitle": "Aukeratu GPU txartel bakoitzak zein profil eskaintzen duen, eta noiz"
     }
   },
   "views": {
@@ -2158,6 +2158,10 @@
       "template-sources": {
         "title": "Ez dago txantiloi bihurtzeko prest dagoen mahaigainik",
         "description": "Hedapen batean sartuta ez dauden mahaigain iraunkor geldituak baino ezin dira txantiloi bihurtu."
+      },
+      "gpu-cards": {
+        "title": "Ez dago GPU txartelik",
+        "description": "Oraindik ez dago planifikatu dezakezun GPU txartelik."
       }
     },
     "filters": {
@@ -2713,68 +2717,6 @@
         "cancel": "Itzuli euskarriei"
       }
     },
-    "bookings": {
-      "errors": {
-        "end-before-start": "Erreserba amaitzeko ordua ezin da hasiera-ordua baino lehenagokoa izan",
-        "forbid": "Denbora gehiago behar duzu erreserba sortzeko",
-        "maximum-time": "Ezin duzu hain erreserba luzea sortu",
-        "minimum-time": "Erreserbak gutxienez 5 minutu iraun behar du",
-        "past-booking": "Ezin duzu erreserba bat sortu iraganean",
-        "no-availability": "Ez dago erabilgarritasunik hautatutako ordu-tartean"
-      },
-      "item": {
-        "enough-units": "Behar adina unitate",
-        "event-titles": {
-          "available": "Erabilgarri",
-          "overridable": "Ordezkagarria",
-          "unavailable": "Ez dago eskuragarri"
-        },
-        "modal": {
-          "cancel": "Ezeztatu",
-          "create": {
-            "button": "Gehitu erreserba",
-            "modal-title": "Gehitu erreserba"
-          },
-          "delete": {
-            "button": "Ezabatu"
-          },
-          "edit": {
-            "button": "Gorde aldaketak",
-            "modal-title": "Editatu erreserba"
-          },
-          "end-date": "Amaiera-data",
-          "end-time": "Amaitzeko ordua",
-          "profile": "Profila",
-          "select-profile": "Mesedez, hautatu profil bat",
-          "start-date": "Hasiera-data",
-          "start-time": "Hasiera-ordua",
-          "title": "Izenburua",
-          "view": {
-            "modal-title": "Ikusi erreserba"
-          }
-        },
-        "new-planning": {
-          "bookable-item": "Elementuaren izena",
-          "bookable-type": "Erreserba daitekeen mota"
-        },
-        "split-labels": {
-          "availability": "Prestasuna",
-          "bookings": "Erreserbak"
-        },
-        "status-bar": {
-          "buttons": {
-            "add-booking": "Gehitu erreserba"
-          },
-          "forbid-time": "Behar den aurrerapen-denbora",
-          "max-items": "Erreserben maximoa",
-          "max-time": "Erreserbaren gehienezko denbora"
-        },
-        "units": "unitate"
-      },
-      "summary": {
-        "title": "Zure erreserba guztiak"
-      }
-    },
     "form-header": {
       "cancel-creation": "Utzi sorkuntza",
       "cancel-edit": "Utzi edizioa",
@@ -3149,6 +3091,178 @@
         "manage": "Joan hedapenen kudeaketara"
       }
     },
+    "bookings": {
+      "item": {
+        "event-titles": {
+          "available": "Eskuragarri",
+          "full": "Dena okupatuta",
+          "no-plan": "Plangintzarik gabe",
+          "overridable": "Gaindiezina"
+        },
+        "split-labels": {
+          "availability": "Erabilgarritasun",
+          "bookings": "Erreserbak"
+        },
+        "status-bar": {
+          "buttons": {
+            "add-booking": "Gehitu erreserba"
+          },
+          "forbid-time": "Aurreratzeko denbora behar da",
+          "max-time": "Erreserbak egiteko gehienezko denbora",
+          "max-items": "Erreserbak gehienez",
+          "minutes": "{count} min"
+        },
+        "no-gpu-profile": {
+          "title": "Ez dago ezer erreserbatzeko",
+          "desktop": "Mahaigain honek ez du GPU profilik, eta ezin da erreserbatu.",
+          "deployment": "Hedapen honek ez du GPU profilik, eta ezin da erreserbatu."
+        },
+        "nothing-bookable": "Ezin da ezer erreserbatu data hauetan.",
+        "all-booked": "Data hauetan dena erreserbatuta dago.",
+        "modal": {
+          "title": "Izenburu",
+          "title-placeholder": "Sartu izenburu bat",
+          "start-date": "Hasiera-data",
+          "start-time": "Hasteko ordua",
+          "end-date": "Amaiera-data",
+          "end-time": "Azken ordua",
+          "create": {
+            "button": "Gehitu erreserba",
+            "modal-title": "Gehitu erreserba",
+            "success": "Erreserba sortu da",
+            "description": "Aukeratu noiz hasten eta amaitzen den erreserba.",
+            "overridable-warning": "Ordutegi honek lehentasun txikiagoko erreserbak ditu. Jarraitzen baduzu, kaltetuta gera daitezke.",
+            "start-adjusted": "Hasiera {time}-etara aldatu da, erreserbak {minutes} minutuko aurrerapena behar duelako.",
+            "overlap": "Dagoeneko badago erreserba bat ordutegi horretan."
+          },
+          "details": {
+            "modal-title": "Erreserba"
+          },
+          "delete": {
+            "button": "Ezabatu",
+            "success": "Erreserba ezabatu da"
+          },
+          "cancel": "Utzi"
+        }
+      },
+      "errors": {
+        "past-booking": "Ezin da erreserbarik sortu iraganean",
+        "end-before-start": "Erreserbaren amaiera-ordua ezin da izan hasiera-ordua baino lehenagokoa",
+        "minimum-time": "Erreserbak 5 minutu iraun behar du gutxienez"
+      },
+      "summary": {
+        "empty": "Ez duzu erreserbarik aldi honetan.",
+        "open-desktop": "Ireki mahaigainaren erreserbak",
+        "open-deployment": "Ireki hedapenaren erreserbak",
+        "filter": {
+          "label": "Erakutsi hauen erreserbak",
+          "placeholder": "Bilatu mahaigainak eta hedapenak",
+          "group-desktop": "Mahaigainak",
+          "group-deployment": "Hedapenak",
+          "all-hidden": "Elementu guztiak ezkutuan daude. Aukeratu bat goian haren erreserbak ikusteko."
+        }
+      }
+    },
+    "calendar": {
+      "previous": "Aurrekoa",
+      "today": "Gaur",
+      "next": "Hurrengoa",
+      "views": {
+        "month": "Hilabetea",
+        "week": "Astea",
+        "day": "Eguna"
+      },
+      "retry": "Saiatu berriro",
+      "more": "+{count} gehiago",
+      "label": "Egutegia",
+      "views-label": "Egutegiaren ikuspegia"
+    },
+    "scheduler": {
+      "month": "Hilabetea",
+      "year": "Urtea"
+    },
+    "timeline": {
+      "day": "Eguna",
+      "week-short": "A{number}",
+      "zoom-label": "Denbora-eskala",
+      "zooms": {
+        "hour": "Ordua",
+        "day": "Eguna",
+        "week": "Astea",
+        "month": "Hilabetea"
+      }
+    },
+    "planning": {
+      "modal": {
+        "create-title": "Plan berria",
+        "edit-title": "Plana",
+        "create-description": "Egin GPU txartel bat profil baterako erabilgarri denbora-tarte batean.",
+        "card": "GPU txartela",
+        "select-card": "Aukeratu GPU txartel bat",
+        "profile": "Profila",
+        "select-profile": "Aukeratu profil bat",
+        "start-date": "Hasiera-data",
+        "start-time": "Hasteko ordua",
+        "end-date": "Amaiera-data",
+        "end-time": "Amaitzeko ordua",
+        "started": "Plan hau hasi da dagoeneko; amaiera soilik alda daiteke.",
+        "finished": "Plan hau amaitu da; ezabatu baino ezin da egin.",
+        "moved-to-now": "Aukeratutako ordua igaro da dagoeneko; beraz, plana hurrengo ordu erabilgarrian hasiko da. Egiaztatu datak sortu aurretik.",
+        "bookings": "Plan honetako erreserbak: {count}",
+        "cancel": "Utzi",
+        "create": "Sortu plana",
+        "save": "Gorde",
+        "delete": "Ezabatu",
+        "back": "Atzera"
+      },
+      "new": "Plan berria",
+      "units": "{n} unitate | {n} unitate",
+      "timeline": {
+        "label": "GPU plangintza",
+        "row-header": "GPU txartela"
+      },
+      "forbidden": {
+        "title": "Ezin dituzu planak kudeatu",
+        "description": "Eskatu administratzaile bati zure kategoriako GPU planak kudeatzeko baimena."
+      },
+      "errors": {
+        "finished": "Amaitutako plan bat ezin da aldatu.",
+        "started": "Plan hau hasi da dagoeneko; amaiera soilik alda daiteke.",
+        "past-start": "Plan bat ezin da iraganean hasi.",
+        "end-before-start": "Amaierak hasieraren ondoren izan behar du.",
+        "too-short": "Plan batek gutxienez 5 minutu iraun behar du.",
+        "overlap": "Beste plan batek erabiltzen du dagoeneko GPU txartel hau une horretan."
+      },
+      "confirm": {
+        "change-title": "Plan hau aldatu nahi duzu?",
+        "change-dates": "Plana {start}(e)tik {end}(e)ra arte izango da.",
+        "change-count": "Erreserba {n} data berrietatik kanpo geratzen da eta bertan behera utziko da. | {n} erreserba data berrietatik kanpo geratzen dira eta bertan behera utziko dira.",
+        "change-unknown": "Data berrietatik kanpo geratzen diren erreserbak bertan behera utziko dira.",
+        "change-none": "Ez du erreserbarik ukitzen.",
+        "change": "Aldatu plana",
+        "delete-title": "Plan hau ezabatu nahi duzu?",
+        "delete-count": "Bere erreserba bertan behera utziko da. | Bere {n} erreserbak bertan behera utziko dira.",
+        "delete-none": "Ez du erreserbarik.",
+        "delete-unknown": "Bere erreserba guztiak bertan behera utziko dira.",
+        "delete": "Ezabatu plana"
+      },
+      "toasts": {
+        "created": "Plana sortu da",
+        "updated": "Plana eguneratu da",
+        "updated-cancelled": "Plana eguneratu da. Erreserba {n} bertan behera utzi da. | Plana eguneratu da. {n} erreserba bertan behera utzi dira.",
+        "deleted": "Plana ezabatu da"
+      },
+      "bookings-table": {
+        "search": "Bilatu erreserbak",
+        "user": "Erabiltzailea",
+        "category": "Kategoria",
+        "title": "Izenburua",
+        "units": "Unitateak",
+        "start": "Hasiera",
+        "end": "Amaiera",
+        "no-results": "Ez dago bilaketarekin bat datorren erreserbarik."
+      }
+    },
     "notification-modal": {
       "title": "Jakinarazpenak"
     },
@@ -3296,6 +3410,9 @@
     },
     "locale-switch": {
       "save-error": "Ezin izan da hizkuntza gorde. Aurrekoa mantentzen da."
+    },
+    "modal": {
+      "close": "Itxi"
     }
   },
   "authentication": {
@@ -3528,21 +3645,15 @@
         "conflict": "Erreserba ez dator bat eskatutako datarekin",
         "generic": "Errore bat gertatu da",
         "not_found": "Erreserba ez da aurkitu",
-        "booking_exceeds_max_time": "Ezin duzu GPUa hainbeste denboraz erreserbatu. Hautatu lehenagoko amaiera-ordu bat."
-      }
-    },
-    "planning": {
-      "errors": {
-        "conflict": "Plana lehendik dagoen plan bati gainjartzen zaio",
-        "generic": "Errore bat gertatu da",
-        "incorrect_new_plan_body_data": "Planaren datuak ez dira zuzenak",
-        "invalid_date_range": "Data-tartea ez da baliozkoa",
-        "invalid_end_date": "Amaiera-datak ez du balio",
-        "invalid_start_date": "Hasiera-datak ez du balio",
-        "no_available_profile": "Ez dago profilik elementu honetarako",
-        "not_found": "Ez da planik aurkitu",
-        "reservable_item_not_found": "Ez da aurkitu erreserbatu daitekeen elementua",
-        "unable_to_insert": "Ezin izan da plana sortu"
+        "booking_exceeds_max_time": "Ezin duzu GPUa hainbeste denboraz erreserbatu. Hautatu lehenagoko amaiera-ordu bat.",
+        "deployment_reservables_not_equal": "Hedapen honetako mahaigainek GPU profil desberdinak dituzte, eta ezin da erreserbatu.",
+        "booking_overlaps": "Zure erreserba GPU honetako beste erreserba batekin gainjartzen da",
+        "booking_too_short": "Erreserbak 5 minutu iraun behar du gutxienez",
+        "booking_in_the_past": "Ezin da erreserbarik sortu iraganean",
+        "booking_within_forbid_time": "Denbora gehiago behar duzu erreserba sortzeko",
+        "booking_end_before_start": "Erreserbaren amaiera-ordua ezin da izan hasiera-ordua baino lehenagokoa",
+        "booking_now_deployment": "Hedapen bateko kideak ezin du mahaigain hau orain erreserbatu",
+        "no_reservables": "Mahaigain honek ez du GPU profilik erreserbatzeko."
       }
     },
     "new-media": {
@@ -3654,6 +3765,23 @@
         "storage_fix_not_needed": "Biltegiak ez du zuzenketa hau behar orain.",
         "storage_fix_in_progress": "Diskoa jada lanpetuta dago. Itxaron amaitu arte.",
         "generic": "Ezin izan da diskoa konpondu. Saiatu berriro."
+      }
+    },
+    "planning": {
+      "errors": {
+        "generic": "Errore bat gertatu da",
+        "conflict": "Beste plan batek erabiltzen du dagoeneko GPU txartel hau une horretan.",
+        "not_found": "Ez da plana aurkitu",
+        "forbidden": "Ez duzu GPU txartel honetako planak kudeatzeko baimenik.",
+        "insufficient_permissions": "Ez duzu GPU txartel honetako planak kudeatzeko baimenik.",
+        "invalid_date_range": "Amaierak hasieraren ondoren izan behar du.",
+        "invalid_start_date": "Hasiera-data ez da baliozkoa.",
+        "invalid_end_date": "Amaiera-data ez da baliozkoa.",
+        "plan_in_the_past": "Plan bat ezin da iraganean amaitu.",
+        "subitem_not_enabled_on_item": "GPU txartel honek ez du profil hori eskaintzen.",
+        "reservable_item_not_found": "Ez da GPU txartela aurkitu",
+        "incorrect_new_plan_body_data": "Planaren datuak ez dira baliozkoak.",
+        "unable_to_insert": "Ezin izan da plana gorde."
       }
     }
   },

@@ -1,305 +1,454 @@
 <script setup lang="ts">
-import { computed, ref, watch, onUnmounted } from 'vue'
+import { computed, reactive, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useNow } from '@vueuse/core'
+import { useQueryClient } from '@tanstack/vue-query'
 
-import BookingCalendar from '@/components/booking/BookingCalendar.vue'
-import type { CalendarView, CalendarSplit } from '@/components/booking/BookingCalendar.vue'
+import { EmptyState, PageContainer } from '@/components/page'
 import PlanningEventModal from '@/components/planning/PlanningEventModal.vue'
-import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
-import type { CalendarEvent } from '@/lib/booking/adapter'
-import {
-  formatAsDate,
-  formatAsLocalDateTime,
-  formatAsTime,
-  localTimeToUtc,
-  nextSunday,
-  pastMonday
-} from '@/lib/booking/date-utils'
-import { usePlanningStore, type PlanningEventDraft } from '@/stores/planning'
-import {
-  useReservableTypes,
-  useReservableItems,
-  useReservableSubitems,
-  useItemPlans
-} from '@/composables/usePlanningData'
-import { usePlanningMutations } from '@/composables/usePlanningMutations'
+import PlanningTimeline from '@/components/planning/PlanningTimeline.vue'
+import { addDays } from '@/components/scheduler/helpers'
+import type {
+  TimelineCreatePayload,
+  TimelineItem,
+  TimelineItemChange,
+  TimelineRange,
+  TimelineZoom
+} from '@/components/timeline'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { toast } from '@/components/ui/toast'
+import { getPlanBookingsOptions } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
 import { describeApiError } from '@/lib/api-errors'
+import { formatAsDate, formatAsTime } from '@/lib/booking/date-utils'
+import {
+  planState,
+  toCardOptions,
+  toDraft,
+  toPlanBooking,
+  toServerWindow,
+  toTimelineItems,
+  toTimelineRows,
+  type Plan,
+  type PlanBooking,
+  type RawPlanBooking
+} from '@/lib/planning/adapter'
+import { validatePlanChange, type PlanRuleError } from '@/lib/planning/rules'
+import {
+  emptyPlanningDraft,
+  toLocalDate,
+  type PlanningConfirmStep,
+  type PlanningDraft,
+  type PlanningModalMode
+} from '@/lib/planning/schema'
+import { useCardPlans, useReservableGpus } from '@/composables/usePlanningData'
+import { usePlanningMutations } from '@/composables/usePlanningMutations'
+import { useAuthStore } from '@/stores/auth'
+
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
 
 const i18n = useI18n()
 const { t } = i18n
-const planningStore = usePlanningStore()
+const authStore = useAuthStore()
+const isAdmin = computed(() => authStore.user?.role_id === 'admin')
+const queryClient = useQueryClient()
 
-const initialStart = localTimeToUtc(formatAsLocalDateTime(pastMonday()))
-const initialEnd = localTimeToUtc(formatAsLocalDateTime(nextSunday()))
+const zoom = ref<TimelineZoom>('day')
+const range = ref<TimelineRange | null>(null)
+const now = useNow({ interval: MINUTE })
 
-planningStore.setView({
-  timeframe: 'week',
-  start: initialStart,
-  end: initialEnd
-})
-
-const range = ref({ start: initialStart, end: initialEnd })
-
-const selectedType = computed({
-  get: () => planningStore.selectedReservableType,
-  set: (value: string) => planningStore.setReservableType(value)
-})
-const selectedItemId = computed({
-  get: () => planningStore.selectedReservableItemId,
-  set: (value: string) => planningStore.setReservableItem(value)
-})
-
-const { types } = useReservableTypes()
-const reservableTypeRef = computed(() => selectedType.value)
-const reservableItemIdRef = computed(() => selectedItemId.value)
-const { items } = useReservableItems(reservableTypeRef)
-const { subitems } = useReservableSubitems(reservableTypeRef, reservableItemIdRef)
-const { events } = useItemPlans(reservableItemIdRef, range)
-
+const {
+  cards,
+  isPending: cardsPending,
+  isError: cardsError,
+  error: cardsFailure,
+  refetch: refetchCards
+} = useReservableGpus()
+const { plans, isError: plansError, refetch: refetchPlans } = useCardPlans(cards, range)
 const { createPlan, updatePlan, deletePlan } = usePlanningMutations()
 
-const eventModalOpen = ref(false)
-const modalMode = ref<'view' | 'edit' | 'create'>('create')
-const modalDraft = ref<PlanningEventDraft>({
-  id: '',
-  subitemId: '',
-  startDate: '',
-  startTime: '',
-  endDate: '',
-  endTime: ''
-})
-const apiError = ref('')
-
-let dragEnd = ''
-let dragEndDate = ''
-let dragEndTime = ''
-
-const splitDays = ref<CalendarSplit[]>([])
-
-const calendarView = computed<CalendarView>(() => ({
-  timeframe: planningStore.view.timeframe,
-  type: planningStore.view.timeframe
-}))
-
-const cellsInteractive = computed(
-  () => planningStore.view.timeframe !== 'month' && selectedItemId.value !== ''
+const forbidden = computed(
+  () => (cardsFailure.value as { error?: string } | null)?.error === 'forbidden'
 )
 
-const onViewChanged = (event: Record<string, unknown>) => {
-  const start = localTimeToUtc(String(event.startDate ?? event.firstCellDate ?? ''))
-  const end = localTimeToUtc(String(event.endDate ?? event.lastCellDate ?? ''))
-  const timeframe = (event.view as 'month' | 'week' | 'day') ?? planningStore.view.timeframe
-  planningStore.setView({ timeframe, start, end })
-  range.value = { start, end }
-}
+const pending = ref<{ planId: string; start: Date; end: Date } | null>(null)
+const shownPlans = computed(() =>
+  plans.value.map((plan) =>
+    pending.value?.planId === plan.id
+      ? { ...plan, start: pending.value.start, end: pending.value.end }
+      : plan
+  )
+)
 
-const onCellDragged = (event: Record<string, unknown>) => {
-  const end = event.end as Date | string
-  dragEnd = end instanceof Date ? end.toString() : String(end)
-  dragEndDate = formatAsDate(dragEnd)
-  dragEndTime = formatAsTime(dragEnd)
-}
+const rows = computed(() => toTimelineRows(cards.value, isAdmin.value))
+const items = computed(() =>
+  toTimelineItems(shownPlans.value, now.value, (units) => t('components.planning.units', units))
+)
+const cardOptions = computed(() => toCardOptions(cards.value))
 
-const openCreateModal = (start: Date | string, endDate = '', endTime = '') => {
-  apiError.value = ''
-  modalMode.value = 'create'
-  modalDraft.value = {
-    id: '',
-    subitemId: '',
-    startDate: formatAsDate(start),
-    startTime: formatAsTime(start),
-    endDate,
-    endTime
+const planById = (id: string) => plans.value.find((plan) => plan.id === id)
+const plansOn = (cardId: string) => plans.value.filter((plan) => plan.cardId === cardId)
+const ruleError = (code: PlanRuleError) => t(`components.planning.errors.${code}`)
+const apiError = (err: unknown) => describeApiError(err, i18n, 'planning')
+
+async function planBookings(planId: string): Promise<PlanBooking[] | null> {
+  if (!isAdmin.value) return null
+  try {
+    const bookings = await queryClient.fetchQuery({
+      ...getPlanBookingsOptions({ path: { plan_id: planId } }),
+      staleTime: 0
+    })
+    return (bookings as unknown as RawPlanBooking[]).map(toPlanBooking)
+  } catch {
+    return null
   }
-  eventModalOpen.value = true
 }
 
-const onCellClicked = (event: Record<string, unknown>) => {
-  if (!cellsInteractive.value) return
-  const raw = (event.date ?? event.start) as Date | string
-  let start = raw instanceof Date ? raw : new Date(String(raw))
-  if (start < new Date()) {
-    start = new Date(Date.now() + 5 * 60_000)
+async function requestChange(
+  plan: Plan,
+  start: Date,
+  end: Date,
+  report: (message: string) => void,
+  open?: () => void
+) {
+  const reason = validatePlanChange({
+    start,
+    end,
+    now: new Date(),
+    plans: plansOn(plan.cardId),
+    current: plan
+  })
+  if (reason) return report(ruleError(reason))
+  if (start.getTime() === plan.start.getTime() && end.getTime() === plan.end.getTime()) {
+    modal.open = false
+    return
   }
-  openCreateModal(start, dragEndDate, dragEndTime)
-  dragEnd = ''
-  dragEndDate = ''
-  dragEndTime = ''
+  open?.()
+  pending.value = { planId: plan.id, start, end }
+  const bookings = await planBookings(plan.id)
+  if (!modal.open || modal.planId !== plan.id) return
+  modal.bookings = bookings
+  const kept = toServerWindow(start, end)
+  const outside =
+    bookings?.filter((booking) => booking.start < kept.start || booking.end > kept.end) ?? null
+  const lost = outside?.length ?? null
+
+  const update = () =>
+    updatePlan.mutate(
+      { path: { plan_id: plan.id, start: start.toISOString(), end: end.toISOString() } },
+      {
+        onSuccess: () => {
+          toast.success(
+            lost
+              ? t('components.planning.toasts.updated-cancelled', lost)
+              : t('components.planning.toasts.updated')
+          )
+          modal.open = false
+        },
+        onError: (err) => {
+          modal.error = apiError(err)
+        },
+        onSettled: () => {
+          pending.value = null
+        }
+      }
+    )
+
+  const formatDate = new Intl.DateTimeFormat(i18n.locale.value, {
+    dateStyle: 'medium',
+    timeStyle: 'short'
+  }).format
+  let bookingsLine = t('components.planning.confirm.change-unknown')
+  if (lost === 0) bookingsLine = t('components.planning.confirm.change-none')
+  else if (lost !== null) bookingsLine = t('components.planning.confirm.change-count', lost)
+  showStep(
+    {
+      title: t('components.planning.confirm.change-title'),
+      description: t('components.planning.confirm.change-dates', {
+        start: formatDate(start),
+        end: formatDate(end)
+      }),
+      alert: { variant: lost === 0 ? 'warning' : 'destructive', text: bookingsLine },
+      bookings: outside ?? [],
+      action: t('components.planning.confirm.change'),
+      danger: lost !== 0
+    },
+    update
+  )
 }
 
-const onEventClicked = (event: CalendarEvent) => {
-  modalMode.value = 'edit'
-  apiError.value = ''
-  modalDraft.value = {
-    id: event.id,
-    subitemId: (event as CalendarEvent & { subitemId?: string }).subitemId ?? '',
-    startDate: formatAsDate(event.start),
-    startTime: formatAsTime(event.start),
-    endDate: formatAsDate(event.end),
-    endTime: formatAsTime(event.end)
-  }
-  eventModalOpen.value = true
-}
-
-const onModalClose = () => {
-  eventModalOpen.value = false
-  apiError.value = ''
-}
-
-const draftToRange = (draft: PlanningEventDraft) => ({
-  start: new Date(`${draft.startDate}T${draft.startTime}`),
-  end: new Date(`${draft.endDate}T${draft.endTime}`)
+const modal = reactive({
+  open: false,
+  mode: 'create' as PlanningModalMode,
+  planId: '',
+  draft: emptyPlanningDraft(),
+  startLocked: false,
+  readonly: false,
+  movedToNow: false,
+  bookings: null as PlanBooking[] | null,
+  step: null as PlanningConfirmStep | null,
+  error: ''
 })
 
-const onModalSubmit = (draft: PlanningEventDraft) => {
-  const { start, end } = draftToRange(draft)
-  if (modalMode.value === 'create') {
-    createPlan.mutate(
-      {
-        body: {
-          item_type: selectedType.value,
-          item_id: selectedItemId.value,
-          subitem_id: draft.subitemId,
-          start: start.toISOString(),
-          end: end.toISOString()
-        }
-      },
-      {
-        onSuccess: () => {
-          eventModalOpen.value = false
-        },
-        onError: (err: unknown) => {
-          apiError.value = describeApiError(err, i18n, 'planning')
-        }
-      }
-    )
-  } else if (modalMode.value === 'edit') {
-    updatePlan.mutate(
-      {
-        path: {
-          plan_id: draft.id,
-          start: encodeURIComponent(start.toISOString()),
-          end: encodeURIComponent(end.toISOString())
-        }
-      },
-      {
-        onSuccess: () => {
-          eventModalOpen.value = false
-        },
-        onError: (err: unknown) => {
-          apiError.value = describeApiError(err, i18n, 'planning')
-        }
-      }
-    )
-  }
+const stepAction = shallowRef<(() => void) | null>(null)
+
+function showStep(step: PlanningConfirmStep, action: () => void) {
+  modal.error = ''
+  modal.step = step
+  stepAction.value = action
 }
 
-const onModalDelete = (draft: PlanningEventDraft) => {
-  if (!draft.id) return
-  deletePlan.mutate(
-    { path: { plan_id: draft.id } },
+function onBack() {
+  modal.step = null
+  modal.error = ''
+  stepAction.value = null
+  pending.value = null
+}
+
+function closeModal() {
+  modal.open = false
+  pending.value = null
+}
+
+const onlyProfile = (cardId: string) => {
+  const profiles = cards.value.find((card) => card.id === cardId)?.profiles_enabled ?? []
+  return profiles.length === 1 ? profiles[0] : ''
+}
+
+const nextSlot = () => {
+  const step = 5 * MINUTE
+  return new Date(Math.ceil((Date.now() + MINUTE) / step) * step)
+}
+
+function openCreate(cardId: string, start: Date, end: Date) {
+  const movedToNow = start < new Date()
+  if (movedToNow) {
+    const length = Math.max(end.getTime() - start.getTime(), HOUR)
+    start = nextSlot()
+    end = new Date(start.getTime() + length)
+  }
+  Object.assign(modal, {
+    open: true,
+    mode: 'create',
+    planId: '',
+    draft: toDraft(cardId, onlyProfile(cardId), start, end),
+    startLocked: false,
+    readonly: false,
+    movedToNow,
+    bookings: null,
+    step: null,
+    error: ''
+  })
+}
+
+function onCellClick({ rowId, date }: { rowId: string; date: Date }) {
+  const end = zoom.value === 'hour' ? new Date(date.getTime() + HOUR) : addDays(date, 1)
+  openCreate(rowId, date, end)
+}
+
+function onDragCreate({ rowId, start, end }: TimelineCreatePayload) {
+  openCreate(rowId, start, end)
+}
+
+function onItemChange({ item, start, end }: TimelineItemChange) {
+  const plan = planById(item.id)
+  if (!plan) return
+  void requestChange(
+    plan,
+    start,
+    end,
+    (message) => toast.warning(message),
+    () => openPlan(plan, start, end)
+  )
+}
+
+function onNewPlan() {
+  const start = nextSlot()
+  openCreate('', start, new Date(start.getTime() + HOUR))
+}
+
+function openPlan(plan: Plan, start = plan.start, end = plan.end) {
+  const state = planState(plan, new Date())
+  Object.assign(modal, {
+    open: true,
+    mode: 'edit',
+    planId: plan.id,
+    draft: toDraft(plan.cardId, plan.profile, start, end),
+    startLocked: state === 'running',
+    readonly: state === 'finished',
+    movedToNow: false,
+    bookings: null,
+    step: null,
+    error: ''
+  })
+}
+
+async function onItemClick({ item }: { item: TimelineItem }) {
+  const plan = planById(item.id)
+  if (!plan) return
+  openPlan(plan)
+  const bookings = await planBookings(plan.id)
+  if (modal.planId === plan.id) modal.bookings = bookings
+}
+
+const draftDate = (date: string, time: string, unchanged: Date) =>
+  date === formatAsDate(unchanged) && time === formatAsTime(unchanged)
+    ? unchanged
+    : toLocalDate(date, time)
+
+function onSubmit(draft: PlanningDraft) {
+  modal.error = ''
+  if (modal.mode === 'edit') {
+    const plan = planById(modal.planId)
+    if (!plan) return
+    void requestChange(
+      plan,
+      draftDate(draft.startDate, draft.startTime, plan.start),
+      draftDate(draft.endDate, draft.endTime, plan.end),
+      (message) => {
+        modal.error = message
+      }
+    )
+    return
+  }
+  const start = toLocalDate(draft.startDate, draft.startTime)
+  const end = toLocalDate(draft.endDate, draft.endTime)
+  const reason = validatePlanChange({ start, end, now: new Date(), plans: plansOn(draft.cardId) })
+  if (reason) {
+    modal.error = ruleError(reason)
+    return
+  }
+  createPlan.mutate(
+    {
+      body: {
+        item_type: 'gpus',
+        item_id: draft.cardId,
+        subitem_id: draft.subitemId,
+        start: start.toISOString(),
+        end: end.toISOString()
+      }
+    },
     {
       onSuccess: () => {
-        eventModalOpen.value = false
+        modal.open = false
+        toast.success(t('components.planning.toasts.created'))
       },
-      onError: (err: unknown) => {
-        apiError.value = (err as { message?: string })?.message ?? ''
+      onError: (err) => {
+        modal.error = apiError(err)
       }
     }
   )
 }
 
-watch(selectedType, () => {
-  selectedItemId.value = ''
-})
-
-onUnmounted(() => {
-  planningStore.$reset()
-})
+function onDelete() {
+  const plan = planById(modal.planId)
+  if (!plan) return
+  const bookings = modal.bookings
+  let text = t('components.planning.confirm.delete-unknown')
+  if (bookings?.length === 0) text = t('components.planning.confirm.delete-none')
+  else if (bookings) text = t('components.planning.confirm.delete-count', bookings.length)
+  showStep(
+    {
+      title: t('components.planning.confirm.delete-title'),
+      alert: { variant: bookings?.length === 0 ? 'warning' : 'destructive', text },
+      bookings: bookings ?? [],
+      action: t('components.planning.confirm.delete'),
+      danger: true
+    },
+    () =>
+      deletePlan.mutate(
+        { path: { plan_id: plan.id } },
+        {
+          onSuccess: () => {
+            modal.open = false
+            toast.success(t('components.planning.toasts.deleted'))
+          },
+          onError: (err) => {
+            modal.error = apiError(err)
+          }
+        }
+      )
+  )
+}
 </script>
 
 <template>
-  <div class="calendar-container">
-    <div class="grid grid-cols-2 gap-4 mb-4 px-2">
-      <div>
-        <Label for="bookable-type">
-          {{ t('components.bookings.item.new-planning.bookable-type') }}
-        </Label>
-        <Select
-          :model-value="selectedType"
-          @update:model-value="(v) => (selectedType = String(v ?? ''))"
-        >
-          <SelectTrigger id="bookable-type" size="default" class="w-full">
-            <SelectValue :placeholder="t('components.bookings.item.new-planning.bookable-type')" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem v-for="type in types" :key="type" :value="type">
-              {{ type }}
-            </SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      <div>
-        <Label for="bookable-item">
-          {{ t('components.bookings.item.new-planning.bookable-item') }}
-        </Label>
-        <Select
-          :model-value="selectedItemId"
-          :disabled="!selectedType"
-          @update:model-value="(v) => (selectedItemId = String(v ?? ''))"
-        >
-          <SelectTrigger id="bookable-item" size="default" class="w-full">
-            <SelectValue :placeholder="t('components.bookings.item.new-planning.bookable-item')" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem v-for="item in items" :key="item.id" :value="item.id">
-              {{ item.name }}
-            </SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+  <PageContainer>
+    <EmptyState
+      v-if="forbidden"
+      data-slot="planning-forbidden"
+      :title="t('components.planning.forbidden.title')"
+      :description="t('components.planning.forbidden.description')"
+    />
+    <div
+      v-else-if="cardsPending"
+      data-slot="planning-loading"
+      class="flex flex-col gap-4 rounded-lg border border-gray-warm-300 bg-base-white px-8 py-4"
+    >
+      <Skeleton class="h-9 w-2/3" />
+      <Skeleton class="h-96 w-full" />
     </div>
-    <div class="calendar-row-container">
-      <BookingCalendar
-        :events="events"
-        :split-days="splitDays"
-        :view="calendarView"
-        :snap-to-time="15"
-        @view-changed="onViewChanged"
-        @event-clicked="onEventClicked"
-        @cell-clicked="onCellClicked"
-        @cell-dragged="onCellDragged"
-      />
+    <div
+      v-else-if="cardsError"
+      data-slot="planning-load-error"
+      class="flex items-center gap-3 rounded-lg border border-gray-warm-300 bg-base-white px-8 py-4 text-error-700"
+    >
+      <span>{{ t('api.loading-error') }}</span>
+      <Button hierarchy="secondary-gray" size="sm" @click="refetchCards()">
+        {{ t('components.calendar.retry') }}
+      </Button>
+    </div>
+    <EmptyState v-else-if="cards.length === 0" data-slot="planning-no-cards" kind="gpu-cards" />
+    <div
+      v-else
+      class="flex flex-col gap-2 rounded-lg border border-gray-warm-300 bg-base-white px-8 py-4"
+    >
+      <div
+        v-if="plansError"
+        data-slot="planning-plans-error"
+        class="flex items-center gap-3 py-2 text-error-700"
+      >
+        <span>{{ t('api.loading-error') }}</span>
+        <Button hierarchy="secondary-gray" size="sm" @click="refetchPlans()">
+          {{ t('components.calendar.retry') }}
+        </Button>
+      </div>
+      <PlanningTimeline
+        v-model:zoom="zoom"
+        :rows="rows"
+        :items="items"
+        @range-change="(value) => (range = value)"
+        @item-click="onItemClick"
+        @cell-click="onCellClick"
+        @drag-create="onDragCreate"
+        @item-change="onItemChange"
+      >
+        <template #actions>
+          <Button icon="plus" size="sm" class="h-9" @click="onNewPlan">
+            {{ t('components.planning.new') }}
+          </Button>
+        </template>
+      </PlanningTimeline>
     </div>
     <PlanningEventModal
-      :open="eventModalOpen"
-      :mode="modalMode"
-      :draft="modalDraft"
-      :subitems="subitems"
+      :open="modal.open"
+      :mode="modal.mode"
+      :draft="modal.draft"
+      :cards="cardOptions"
+      :start-locked="modal.startLocked"
+      :readonly="modal.readonly"
+      :moved-to-now="modal.movedToNow"
+      :bookings-count="modal.bookings?.length ?? null"
+      :step="modal.step"
       :submitting="createPlan.isPending.value || updatePlan.isPending.value"
       :deleting="deletePlan.isPending.value"
-      :api-error="apiError"
-      @close="onModalClose"
-      @submit="onModalSubmit"
-      @delete="onModalDelete"
+      :api-error="modal.error"
+      @close="closeModal"
+      @submit="onSubmit"
+      @delete="onDelete"
+      @confirm="stepAction?.()"
+      @back="onBack"
     />
-  </div>
+  </PageContainer>
 </template>
-
-<style scoped>
-.calendar-container {
-  height: 100vh;
-  width: 95%;
-  padding: 1rem;
-}
-.calendar-row-container {
-  height: calc(100vh - 15rem);
-}
-</style>

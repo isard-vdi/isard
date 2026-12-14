@@ -4,6 +4,16 @@
     "no_equivalent": "Sin equivalente en la interfaz antigua"
   },
   "router": {
+    "bookings": {
+      "item": {
+        "title": "Reservas",
+        "subtitle": "Reserva tiempo para un escritorio o despliegue"
+      },
+      "summary": {
+        "title": "Resumen de reservas",
+        "subtitle": "Todas tus reservas en un solo calendario"
+      }
+    },
     "notification-title-template": "({n}) {title}",
     "login": {
       "title": "Iniciar sesión"
@@ -102,20 +112,6 @@
       "title": "Compartidos contigo",
       "subtitle": "Empieza a trabajar con despliegues creados para ti"
     },
-    "bookings": {
-      "summary": {
-        "title": "Reservas",
-        "subtitle": "Revisa todas tus reservas próximas y recientes"
-      },
-      "item": {
-        "title": "Reservas",
-        "subtitle": "Reserva tiempo para un escritorio o despliegue"
-      }
-    },
-    "planning": {
-      "title": "Planificación",
-      "subtitle": "Planifica la disponibilidad de los recursos reservables"
-    },
     "direct-viewer": {
       "title": "Visor directo"
     },
@@ -139,6 +135,10 @@
     "deployment-visibility": {
       "title": "Visibilidad de los escritorios",
       "subtitle": "Elige qué escritorios puede ver cada usuario de este despliegue"
+    },
+    "planning": {
+      "title": "Planificación",
+      "subtitle": "Elige qué perfil ofrece cada tarjeta GPU, y cuándo"
     }
   },
   "views": {
@@ -2000,6 +2000,10 @@
       "template-sources": {
         "title": "Ningún escritorio listo para convertir en plantilla",
         "description": "Solo los escritorios persistentes detenidos que no forman parte de un despliegue se pueden convertir en plantilla."
+      },
+      "gpu-cards": {
+        "title": "No hay tarjetas GPU",
+        "description": "Todavía no hay ninguna tarjeta GPU que puedas planificar."
       }
     },
     "filters": {
@@ -2237,6 +2241,178 @@
         "showing": "Por página:",
         "previous": "Anterior",
         "next": "Siguiente"
+      }
+    },
+    "bookings": {
+      "item": {
+        "event-titles": {
+          "available": "Disponible",
+          "full": "Todo ocupado",
+          "no-plan": "Sin planificación",
+          "overridable": "Sustituible"
+        },
+        "split-labels": {
+          "availability": "Disponibilidad",
+          "bookings": "Reservas"
+        },
+        "status-bar": {
+          "buttons": {
+            "add-booking": "Añadir reserva"
+          },
+          "forbid-time": "Tiempo de antelación necesario",
+          "max-time": "Tiempo máximo de reserva",
+          "max-items": "Máximo de reservas",
+          "minutes": "{count} min"
+        },
+        "no-gpu-profile": {
+          "title": "No hay nada que reservar",
+          "desktop": "Este escritorio no tiene ningún perfil de GPU, así que no se puede reservar.",
+          "deployment": "Este despliegue no tiene ningún perfil de GPU, así que no se puede reservar."
+        },
+        "nothing-bookable": "No se puede reservar nada en estas fechas.",
+        "all-booked": "Todo está reservado en estas fechas.",
+        "modal": {
+          "title": "Título",
+          "title-placeholder": "Introduce un título",
+          "start-date": "Fecha de inicio",
+          "start-time": "Hora de inicio",
+          "end-date": "Fecha de fin",
+          "end-time": "Hora de fin",
+          "create": {
+            "button": "Añadir reserva",
+            "modal-title": "Añadir reserva",
+            "success": "Se ha creado la reserva",
+            "description": "Elige cuándo empieza y cuándo termina la reserva.",
+            "overridable-warning": "Este horario incluye reservas con menos prioridad. Si continúas, podrían verse afectadas.",
+            "start-adjusted": "El inicio se ha movido a las {time} porque la reserva requiere {minutes} minutos de antelación.",
+            "overlap": "Ya hay una reserva en este horario."
+          },
+          "details": {
+            "modal-title": "Reserva"
+          },
+          "delete": {
+            "button": "Borrar",
+            "success": "Se ha borrado la reserva"
+          },
+          "cancel": "Cancelar"
+        }
+      },
+      "errors": {
+        "past-booking": "No puedes crear una reserva en el pasado",
+        "end-before-start": "La hora de fin de la reserva no puede ser anterior a la hora de inicio",
+        "minimum-time": "La reserva debe durar al menos 5 minutos"
+      },
+      "summary": {
+        "empty": "No tienes ninguna reserva en este periodo.",
+        "open-desktop": "Abrir las reservas del escritorio",
+        "open-deployment": "Abrir las reservas del despliegue",
+        "filter": {
+          "label": "Mostrar las reservas de",
+          "placeholder": "Buscar escritorios y despliegues",
+          "group-desktop": "Escritorios",
+          "group-deployment": "Despliegues",
+          "all-hidden": "Todos los elementos están ocultos. Elige alguno arriba para ver sus reservas."
+        }
+      }
+    },
+    "calendar": {
+      "previous": "Anterior",
+      "today": "Hoy",
+      "next": "Siguiente",
+      "views": {
+        "month": "Mes",
+        "week": "Semana",
+        "day": "Día"
+      },
+      "retry": "Reintentar",
+      "more": "+{count} más",
+      "label": "Calendario",
+      "views-label": "Vista del calendario"
+    },
+    "scheduler": {
+      "month": "Mes",
+      "year": "Año"
+    },
+    "timeline": {
+      "day": "Día",
+      "week-short": "S{number}",
+      "zoom-label": "Escala de tiempo",
+      "zooms": {
+        "hour": "Hora",
+        "day": "Día",
+        "week": "Semana",
+        "month": "Mes"
+      }
+    },
+    "planning": {
+      "modal": {
+        "create-title": "Nuevo plan",
+        "edit-title": "Plan",
+        "create-description": "Haz que una tarjeta GPU esté disponible para un perfil durante un periodo.",
+        "card": "Tarjeta GPU",
+        "select-card": "Elige una tarjeta GPU",
+        "profile": "Perfil",
+        "select-profile": "Elige un perfil",
+        "start-date": "Fecha de inicio",
+        "start-time": "Hora de inicio",
+        "end-date": "Fecha de fin",
+        "end-time": "Hora de fin",
+        "started": "Este plan ya ha empezado, así que solo se puede cambiar su final.",
+        "finished": "Este plan ya ha terminado, así que solo se puede eliminar.",
+        "moved-to-now": "La hora que has elegido ya ha pasado, así que el plan empieza a la próxima hora disponible. Revisa las fechas antes de crearlo.",
+        "bookings": "Reservas de este plan: {count}",
+        "cancel": "Cancelar",
+        "create": "Crear plan",
+        "save": "Guardar",
+        "delete": "Eliminar",
+        "back": "Atrás"
+      },
+      "new": "Nuevo plan",
+      "units": "{n} unidad | {n} unidades",
+      "timeline": {
+        "label": "Planificación de GPU",
+        "row-header": "Tarjeta GPU"
+      },
+      "forbidden": {
+        "title": "No puedes gestionar planes",
+        "description": "Pide a un administrador permiso para gestionar los planes de GPU de tu categoría."
+      },
+      "errors": {
+        "finished": "Un plan terminado no se puede cambiar.",
+        "started": "Este plan ya ha empezado, así que solo se puede cambiar su final.",
+        "past-start": "Un plan no puede empezar en el pasado.",
+        "end-before-start": "El final debe ser posterior al inicio.",
+        "too-short": "Un plan debe durar al menos 5 minutos.",
+        "overlap": "Otro plan ya usa esta tarjeta GPU en ese momento."
+      },
+      "confirm": {
+        "change-title": "¿Quieres cambiar este plan?",
+        "change-dates": "El plan irá del {start} al {end}.",
+        "change-count": "{n} reserva queda fuera de las nuevas fechas y se cancelará. | {n} reservas quedan fuera de las nuevas fechas y se cancelarán.",
+        "change-unknown": "Las reservas que queden fuera de las nuevas fechas se cancelarán.",
+        "change-none": "No afecta a ninguna reserva.",
+        "change": "Cambiar plan",
+        "delete-title": "¿Quieres eliminar este plan?",
+        "delete-count": "Su reserva se cancelará. | Sus {n} reservas se cancelarán.",
+        "delete-none": "No tiene ninguna reserva.",
+        "delete-unknown": "Todas sus reservas se cancelarán.",
+        "delete": "Eliminar plan"
+      },
+      "toasts": {
+        "created": "Se ha creado el plan",
+        "updated": "Se ha actualizado el plan",
+        "updated-cancelled": "Se ha actualizado el plan. Se ha cancelado {n} reserva. | Se ha actualizado el plan. Se han cancelado {n} reservas.",
+        "deleted": "Se ha eliminado el plan"
+      },
+      "bookings-table": {
+        "search": "Buscar reservas",
+        "user": "Usuario",
+        "category": "Categoría",
+        "title": "Título",
+        "units": "Unidades",
+        "start": "Inicio",
+        "end": "Fin",
+        "no-results": "Ninguna reserva coincide con la búsqueda."
       }
     },
     "notification-modal": {
@@ -3017,68 +3193,6 @@
         "too_large": "El archivo es demasiado grande. Tamaño máximo: 5 MB."
       }
     },
-    "bookings": {
-      "errors": {
-        "end-before-start": "La hora de fin de la reserva no puede ser anterior a la hora de inicio",
-        "forbid": "Necesitas más tiempo de antelación para crear la reserva",
-        "maximum-time": "No puedes crear una reserva tan larga",
-        "minimum-time": "La reserva debe durar al menos 5 minutos",
-        "past-booking": "No puedes crear una reserva en el pasado",
-        "no-availability": "No hay disponibilidad en la franja horaria seleccionada"
-      },
-      "item": {
-        "enough-units": "Unidades suficientes",
-        "event-titles": {
-          "available": "Disponible",
-          "overridable": "Sustituible",
-          "unavailable": "No disponible"
-        },
-        "modal": {
-          "cancel": "Cancelar",
-          "create": {
-            "button": "Añadir reserva",
-            "modal-title": "Añadir reserva"
-          },
-          "delete": {
-            "button": "Eliminar"
-          },
-          "edit": {
-            "button": "Guardar cambios",
-            "modal-title": "Editar reserva"
-          },
-          "end-date": "Fecha de fin",
-          "end-time": "Hora de fin",
-          "profile": "Perfil",
-          "select-profile": "Por favor, selecciona un perfil",
-          "start-date": "Fecha de inicio",
-          "start-time": "Hora de inicio",
-          "title": "Título",
-          "view": {
-            "modal-title": "Ver reserva"
-          }
-        },
-        "new-planning": {
-          "bookable-item": "Nombre del elemento",
-          "bookable-type": "Tipo reservable"
-        },
-        "split-labels": {
-          "availability": "Disponibilidad",
-          "bookings": "Reservas"
-        },
-        "status-bar": {
-          "buttons": {
-            "add-booking": "Añadir reserva"
-          },
-          "forbid-time": "Tiempo de antelación necesario",
-          "max-items": "Máximo de reservas",
-          "max-time": "Tiempo máximo de reserva"
-        },
-        "units": "unidades"
-      },
-      "summary": {
-        "title": "Todas tus reservas"
-      }
-    },
     "date-picker": {
       "apply": "Aplicar",
       "cancel": "Cancelar",
@@ -3296,6 +3410,9 @@
     },
     "locale-switch": {
       "save-error": "No se ha podido guardar el idioma. Se mantiene el anterior."
+    },
+    "modal": {
+      "close": "Cerrar"
     }
   },
   "authentication": {
@@ -3601,25 +3718,19 @@
         "conflict": "La reserva no encaja en la fecha solicitada",
         "generic": "Se ha producido un error",
         "not_found": "Reserva no encontrada",
-        "booking_exceeds_max_time": "No puedes reservar la GPU durante tanto tiempo. Elige una hora de fin anterior."
+        "booking_exceeds_max_time": "No puedes reservar la GPU durante tanto tiempo. Elige una hora de fin anterior.",
+        "deployment_reservables_not_equal": "Los escritorios de este despliegue tienen perfiles de GPU distintos, así que no se puede reservar.",
+        "booking_overlaps": "Tu reserva se solapa con otra reserva de esta GPU",
+        "booking_too_short": "La reserva debe durar al menos 5 minutos",
+        "booking_in_the_past": "No puedes crear una reserva en el pasado",
+        "booking_within_forbid_time": "Necesitas más tiempo de antelación para crear la reserva",
+        "booking_end_before_start": "La hora de fin de la reserva no puede ser anterior a la hora de inicio",
+        "booking_now_deployment": "Un miembro de un despliegue no puede reservar este escritorio para arrancarlo ahora",
+        "no_reservables": "Este escritorio no tiene ningún perfil de GPU para reservar."
       }
     },
     "loading": "Cargando...",
     "loading-error": "Error al cargar los datos",
-    "planning": {
-      "errors": {
-        "conflict": "El plan se solapa con un plan existente",
-        "generic": "Se ha producido un error",
-        "incorrect_new_plan_body_data": "Los datos del plan son incorrectos",
-        "invalid_date_range": "El rango de fechas no es válido",
-        "invalid_end_date": "La fecha de fin no es válida",
-        "invalid_start_date": "La fecha de inicio no es válida",
-        "no_available_profile": "No hay ningún perfil disponible para este elemento",
-        "not_found": "Plan no encontrado",
-        "reservable_item_not_found": "No se ha encontrado el elemento reservable",
-        "unable_to_insert": "No se ha podido crear el plan"
-      }
-    },
     "edit-deployment": {
       "errors": {
         "generic": {
@@ -3654,6 +3765,23 @@
         "storage_fix_not_needed": "El disco ya no necesita este arreglo.",
         "storage_fix_in_progress": "Ya se está trabajando en el disco. Espera a que acabe.",
         "generic": "No se ha podido arreglar el disco. Vuelve a intentarlo."
+      }
+    },
+    "planning": {
+      "errors": {
+        "generic": "Se ha producido un error",
+        "conflict": "Otro plan ya usa esta tarjeta GPU en ese momento.",
+        "not_found": "No se ha encontrado el plan",
+        "forbidden": "No tienes permiso para gestionar planes en esta tarjeta GPU.",
+        "insufficient_permissions": "No tienes permiso para gestionar planes en esta tarjeta GPU.",
+        "invalid_date_range": "El final debe ser posterior al inicio.",
+        "invalid_start_date": "La fecha de inicio no es válida.",
+        "invalid_end_date": "La fecha de fin no es válida.",
+        "plan_in_the_past": "Un plan no puede terminar en el pasado.",
+        "subitem_not_enabled_on_item": "Esta tarjeta GPU no ofrece ese perfil.",
+        "reservable_item_not_found": "No se ha encontrado la tarjeta GPU",
+        "incorrect_new_plan_body_data": "Los datos del plan no son válidos.",
+        "unable_to_insert": "No se ha podido guardar el plan."
       }
     }
   },

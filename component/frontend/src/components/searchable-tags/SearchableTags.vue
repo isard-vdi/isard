@@ -27,12 +27,21 @@ interface Tag {
   description?: string
   group?: string
   disabled?: boolean
+  // Class of a decorative dot before the label, for tags that carry a colour.
+  swatch?: string
+  // Decorative icon before the label, for tags that carry a kind.
+  icon?: string
 }
 
 interface Props {
   modelValue?: string[]
   tags: Tag[]
   placeholder?: string
+  ariaLabel?: string
+  // Keeps the control and every option on one line, cutting long names with an ellipsis.
+  singleLine?: boolean
+  // Overrides the dropdown's width, which follows the control's by default.
+  contentClass?: string
   disabled?: boolean
   invalid?: boolean
   previewCount?: number
@@ -46,6 +55,9 @@ const props = withDefaults(defineProps<Props>(), {
   modelValue: () => [],
   tags: () => [] as Tag[],
   placeholder: '',
+  ariaLabel: undefined,
+  contentClass: undefined,
+  singleLine: false,
   disabled: false,
   invalid: false,
   previewCount: 10,
@@ -179,6 +191,7 @@ function removeLastTag() {
         <div
           role="combobox"
           :aria-expanded="open"
+          :aria-label="props.ariaLabel"
           :tabindex="props.disabled ? -1 : 0"
           :class="
             cn(
@@ -206,7 +219,9 @@ function removeLastTag() {
                 'flex-1 min-w-0 flex items-center gap-1.5',
                 // scrollbar-width: index.css only styles ::-webkit-scrollbar, ignored by Firefox.
                 props.tagsDisplay === 'wrap'
-                  ? 'flex-wrap'
+                  ? props.singleLine
+                    ? 'flex-nowrap overflow-hidden'
+                    : 'flex-wrap'
                   : 'flex-nowrap overflow-x-auto [scrollbar-width:thin]',
                 scrollbarVisible && 'pb-3'
               )
@@ -215,8 +230,28 @@ function removeLastTag() {
             <span
               v-for="tag in visibleChips"
               :key="tag.value"
-              class="flex shrink-0 items-center gap-1 max-w-[160px] h-6 pl-2 pr-1 rounded-md bg-brand-100 text-sm text-gray-warm-900"
+              :class="
+                cn(
+                  'flex items-center gap-1 max-w-[160px] h-6 pl-2 pr-1 rounded-md bg-brand-100 text-sm text-gray-warm-900',
+                  props.singleLine ? 'min-w-0' : 'shrink-0'
+                )
+              "
             >
+              <Icon
+                v-if="tag.icon"
+                :name="tag.icon"
+                size="sm"
+                stroke-color="gray-warm-700"
+                aria-hidden="true"
+                class="shrink-0"
+              />
+              <span
+                v-if="tag.swatch"
+                aria-hidden="true"
+                data-slot="searchable-tag-swatch"
+                class="size-2.5 shrink-0 rounded-full"
+                :class="tag.swatch"
+              />
               <Tooltip>
                 <TooltipTrigger as-child>
                   <span class="truncate">{{ tag.label }}</span>
@@ -259,7 +294,7 @@ function removeLastTag() {
         </div>
       </PopoverTrigger>
 
-      <PopoverContent class="p-1 w-(--reka-popper-anchor-width)">
+      <PopoverContent :class="cn('p-1 w-(--reka-popper-anchor-width)', props.contentClass)">
         <div class="flex items-center gap-2 px-2 py-1.5 border-b border-gray-warm-200">
           <Icon name="search-md" size="sm" stroke-color="gray-warm-500" class="shrink-0" />
           <ListboxFilter
@@ -291,7 +326,24 @@ function removeLastTag() {
                 :value="tag.value"
                 :disabled="tag.disabled"
               >
-                <span class="min-w-0 flex-1 break-words">
+                <Icon
+                  v-if="tag.icon"
+                  :name="tag.icon"
+                  size="sm"
+                  stroke-color="gray-warm-700"
+                  aria-hidden="true"
+                  class="shrink-0"
+                />
+                <span
+                  v-if="tag.swatch"
+                  aria-hidden="true"
+                  class="size-2.5 shrink-0 rounded-full"
+                  :class="tag.swatch"
+                />
+                <span
+                  :class="cn('min-w-0 flex-1', props.singleLine ? 'truncate' : 'break-words')"
+                  :title="props.singleLine ? tag.label : undefined"
+                >
                   {{ tag.label }}
                   <span v-if="tag.description" class="block text-sm text-gray-warm-500">
                     {{ tag.description }}

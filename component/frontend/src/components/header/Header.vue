@@ -27,7 +27,7 @@ const props = withDefaults(defineProps<Props>(), {
     </div>
     <p
       v-if="props.subtitle"
-      class="flex-1 min-w-40 max-md:hidden line-clamp-2 text-gray-warm-500 font-medium pt-0.5"
+      class="flex-1 min-w-40 max-md:hidden line-clamp-2 text-gray-warm-600 font-medium pt-0.5"
     >
       {{ props.subtitle }}
     </p>

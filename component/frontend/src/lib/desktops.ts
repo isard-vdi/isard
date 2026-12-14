@@ -393,12 +393,12 @@ export interface DesktopNotificationData {
 export const desktopBookingNotificationText = (
   desktop: DesktopNotificationData,
   t,
-  d
+  d,
+  now: Date = new Date()
 ): string | null => {
   if (desktop.needs_booking === true && desktop?.next_booking_start && desktop?.next_booking_end) {
     const startDate: Date = new Date(desktop.next_booking_start)
     const endDate: Date = new Date(desktop.next_booking_end)
-    const now: Date = new Date()
 
     if (endDate > now && startDate < now) {
       return t('components.desktops.desktop-card.notification-bar.booking-ends', {

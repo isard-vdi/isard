@@ -13,7 +13,8 @@ export const EMPTY_STATE_IMAGES = {
   'shared-templates': templatesEmptyImg,
   media: templatesEmptyImg,
   'shared-media': templatesEmptyImg,
-  'recycle-bin': templatesEmptyImg
+  'recycle-bin': templatesEmptyImg,
+  'gpu-cards': templatesEmptyImg
 } as const
 
 export type EmptyStateKind = keyof typeof EMPTY_STATE_IMAGES

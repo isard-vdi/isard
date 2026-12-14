@@ -1,50 +1,139 @@
-import { i18n } from '@/lib/i18n'
-import type { CalendarEvent } from '@/lib/booking/adapter'
-import { utcToLocalTime } from '@/lib/booking/date-utils'
+import type { PlanningItem, ReservableItemResponse } from '@/gen/oas/apiv4'
+import type { TimelineEdge, TimelineItem, TimelineRow } from '@/components/timeline'
+import { formatAsDate, formatAsTime, parseApiDate } from '@/lib/booking/date-utils'
+import type { PlanningCardOption, PlanningDraft } from './schema'
 
-const t = i18n.global.t
+export type GpuCard = ReservableItemResponse
 
-export interface ApiPlan {
+export type PlanState = 'finished' | 'running' | 'upcoming'
+
+export interface Plan {
   id: string
-  start: string
-  end: string
-  units: number
-  subitem_id: string
+  cardId: string
+  profile: string
+  units: number | null
+  start: Date
+  end: Date
 }
 
-export function toPlanCalendarEvent(plan: ApiPlan): CalendarEvent {
+const ROUND_MS = 5 * 60_000
+
+/** The planner stores ends one second before a five-minute mark; show them on the mark. */
+function displayEnd(end: Date): Date {
+  return end.getSeconds() === 59 ? new Date(end.getTime() + 1000) : end
+}
+
+export function toPlan(item: PlanningItem): Plan {
   return {
-    id: plan.id,
-    itemId: '',
-    itemType: '',
-    title: `${plan.subitem_id} (${plan.units} ${t('components.bookings.item.units')})`,
-    subtitle: '',
-    start: utcToLocalTime(plan.start),
-    end: utcToLocalTime(plan.end),
-    eventType: 'unavailable',
-    class: 'unavailable',
-    split: 1,
-    editable: true,
-    units: plan.units
+    id: item.id,
+    cardId: item.item_id,
+    profile: item.subitem_id,
+    units: item.units ?? null,
+    start: parseApiDate(item.start),
+    end: displayEnd(parseApiDate(item.end))
   }
 }
 
-export function toPlanCalendarEvents(plans: ApiPlan[] | undefined): CalendarEvent[] {
-  return (plans ?? []).map(toPlanCalendarEvent)
+/** The window the planner stores for a requested one, which decides the bookings it keeps. */
+export function toServerWindow(start: Date, end: Date): { start: Date; end: Date } {
+  const ceil = (date: Date) => Math.ceil(date.getTime() / ROUND_MS) * ROUND_MS
+  return { start: new Date(ceil(start)), end: new Date(ceil(end) - 1000) }
 }
 
-export interface ApiSubitem {
-  id: string
-  name: string
-  description?: string
-  profile?: string
-  units?: number
+export function planState(plan: Plan, now: Date): PlanState {
+  if (plan.end <= now) return 'finished'
+  if (plan.start <= now) return 'running'
+  return 'upcoming'
 }
 
-export interface ApiReservableItem {
+export function toTimelineRows(cards: GpuCard[], showCategory: boolean): TimelineRow[] {
+  return cards.map((card) => ({
+    id: card.id,
+    label: card.name,
+    description: [
+      [card.brand, card.model].filter(Boolean).join(' '),
+      showCategory ? card.category_name : null
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  }))
+}
+
+export function toTimelineItems(
+  plans: Plan[],
+  now: Date,
+  unitsLabel: (units: number) => string
+): TimelineItem[] {
+  const editableEdges: Record<PlanState, TimelineEdge[]> = {
+    upcoming: ['start', 'end'],
+    running: ['end'],
+    finished: []
+  }
+  return plans.map((plan) => {
+    const state = planState(plan, now)
+    return {
+      id: plan.id,
+      rowId: plan.cardId,
+      start: plan.start,
+      end: plan.end,
+      title: plan.profile,
+      description: plan.units != null ? unitsLabel(plan.units) : undefined,
+      variant: state === 'finished' ? 'muted' : 'default',
+      movable: state === 'upcoming',
+      resizable: editableEdges[state]
+    }
+  })
+}
+
+export function toCardOptions(cards: GpuCard[]): PlanningCardOption[] {
+  return cards.map((card) => ({ id: card.id, name: card.name, profiles: card.profiles_enabled }))
+}
+
+export function toDraft(
+  cardId: string,
+  subitemId: string,
+  start?: Date,
+  end?: Date
+): PlanningDraft {
+  return {
+    cardId,
+    subitemId,
+    startDate: start ? formatAsDate(start) : '',
+    startTime: start ? formatAsTime(start) : '',
+    endDate: end ? formatAsDate(end) : '',
+    endTime: end ? formatAsTime(end) : ''
+  }
+}
+
+/** A booking held by a plan, as the plan bookings endpoint returns it. */
+export interface RawPlanBooking {
   id: string
-  name: string
-  model?: string
-  brand?: string
-  description?: string
+  username?: string
+  category?: string
+  title?: string
+  units?: number | null
+  start: string
+  end: string
+}
+
+export interface PlanBooking {
+  id: string
+  user: string
+  category: string
+  title: string
+  units: number | null
+  start: Date
+  end: Date
+}
+
+export function toPlanBooking(raw: RawPlanBooking): PlanBooking {
+  return {
+    id: raw.id,
+    user: raw.username ?? '',
+    category: raw.category ?? '',
+    title: raw.title ?? '',
+    units: raw.units ?? null,
+    start: parseApiDate(raw.start),
+    end: parseApiDate(raw.end)
+  }
 }

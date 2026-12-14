@@ -4,6 +4,16 @@
     "no_equivalent": "Sense equivalent a la interfície antiga"
   },
   "router": {
+    "bookings": {
+      "item": {
+        "title": "Reserves",
+        "subtitle": "Reserva temps en un escriptori o desplegament"
+      },
+      "summary": {
+        "title": "Resum de reserves",
+        "subtitle": "Totes les teves reserves en un sol calendari"
+      }
+    },
     "notification-title-template": "({n}) {title}",
     "login": {
       "title": "Iniciar sessió"
@@ -102,20 +112,6 @@
       "title": "Compartits amb tu",
       "subtitle": "Comença a treballar amb desplegaments creats per a tu"
     },
-    "bookings": {
-      "summary": {
-        "title": "Reserves",
-        "subtitle": "Revisa totes les teves reserves properes i recents"
-      },
-      "item": {
-        "title": "Reserves",
-        "subtitle": "Reserva temps en un escriptori o desplegament"
-      }
-    },
-    "planning": {
-      "title": "Planificació",
-      "subtitle": "Planifica la disponibilitat dels recursos reservables"
-    },
     "direct-viewer": {
       "title": "Visor directe"
     },
@@ -139,6 +135,10 @@
     "deployment-visibility": {
       "title": "Visibilitat dels escriptoris",
       "subtitle": "Tria quins escriptoris pot veure cada usuari d'aquest desplegament"
+    },
+    "planning": {
+      "title": "Planificació",
+      "subtitle": "Tria quin perfil ofereix cada targeta GPU, i quan"
     }
   },
   "views": {
@@ -2000,6 +2000,10 @@
       "template-sources": {
         "title": "Cap escriptori a punt per convertir en plantilla",
         "description": "Només els escriptoris persistents aturats que no formen part d'un desplegament es poden convertir en plantilla."
+      },
+      "gpu-cards": {
+        "title": "No hi ha targetes GPU",
+        "description": "Encara no hi ha cap targeta GPU que puguis planificar."
       }
     },
     "filters": {
@@ -3005,52 +3009,13 @@
         "too_large": "El fitxer és massa gran. La mida màxima és 5 MB."
       }
     },
-    "notification-modal": {
-      "title": "Notificacions"
-    },
     "bookings": {
-      "errors": {
-        "end-before-start": "L'hora de fi de la reserva no pot ser anterior a l'hora d'inici",
-        "forbid": "Necessites més temps d'antelació per crear la reserva",
-        "maximum-time": "No pots crear una reserva tan llarga",
-        "minimum-time": "La reserva ha de durar com a mínim 5 minuts",
-        "past-booking": "No pots crear una reserva en el passat",
-        "no-availability": "No hi ha disponibilitat en la franja horària seleccionada"
-      },
       "item": {
-        "enough-units": "Unitats suficients",
         "event-titles": {
           "available": "Disponible",
-          "overridable": "Substituïble",
-          "unavailable": "No disponible"
-        },
-        "modal": {
-          "cancel": "Cancel·la",
-          "create": {
-            "button": "Afegeix una reserva",
-            "modal-title": "Afegeix una reserva"
-          },
-          "delete": {
-            "button": "Elimina"
-          },
-          "edit": {
-            "button": "Desa els canvis",
-            "modal-title": "Edita la reserva"
-          },
-          "end-date": "Data de fi",
-          "end-time": "Hora de fi",
-          "profile": "Perfil",
-          "select-profile": "Si us plau, selecciona un perfil",
-          "start-date": "Data d'inici",
-          "start-time": "Hora d'inici",
-          "title": "Títol",
-          "view": {
-            "modal-title": "Mostra la reserva"
-          }
-        },
-        "new-planning": {
-          "bookable-item": "Nom de l'element",
-          "bookable-type": "Tipus reservable"
+          "full": "Tot ocupat",
+          "no-plan": "Sense planificació",
+          "overridable": "Substituïble"
         },
         "split-labels": {
           "availability": "Disponibilitat",
@@ -3061,14 +3026,163 @@
             "add-booking": "Afegeix una reserva"
           },
           "forbid-time": "Temps d'antelació necessari",
+          "max-time": "Temps màxim de reserva",
           "max-items": "Màxim de reserves",
-          "max-time": "Temps màxim de reserva"
+          "minutes": "{count} min"
         },
-        "units": "unitats"
+        "no-gpu-profile": {
+          "title": "No hi ha res per reservar",
+          "desktop": "Aquest escriptori no té cap perfil de GPU i, per tant, no es pot reservar.",
+          "deployment": "Aquest desplegament no té cap perfil de GPU i, per tant, no es pot reservar."
+        },
+        "nothing-bookable": "No es pot reservar res en aquestes dates.",
+        "all-booked": "Tot està reservat en aquestes dates.",
+        "modal": {
+          "title": "Títol",
+          "title-placeholder": "Introduïu un títol",
+          "start-date": "Data d'inici",
+          "start-time": "Hora d'inici",
+          "end-date": "Data de fi",
+          "end-time": "Hora de fi",
+          "create": {
+            "button": "Afegeix una reserva",
+            "modal-title": "Afegeix una reserva",
+            "success": "S'ha creat la reserva",
+            "description": "Tria quan comença i quan acaba la reserva.",
+            "overridable-warning": "Aquest horari inclou reserves amb menys prioritat. Si continues, podrien quedar afectades.",
+            "start-adjusted": "L'inici s'ha mogut a les {time} perquè la reserva requereix {minutes} minuts d'antel·lació.",
+            "overlap": "Ja hi ha una reserva en aquest horari."
+          },
+          "details": {
+            "modal-title": "Reserva"
+          },
+          "delete": {
+            "button": "Esborra",
+            "success": "S'ha esborrat la reserva"
+          },
+          "cancel": "Cancel·la"
+        }
+      },
+      "errors": {
+        "past-booking": "No pots crear una reserva en el passat",
+        "end-before-start": "L'hora de fi de la reserva no pot ser anterior a l'hora d'inici",
+        "minimum-time": "La reserva ha de durar com a mínim 5 minuts"
       },
       "summary": {
-        "title": "Totes les teves reserves"
+        "empty": "No tens cap reserva en aquest període.",
+        "open-desktop": "Obre les reserves de l'escriptori",
+        "open-deployment": "Obre les reserves del desplegament",
+        "filter": {
+          "label": "Mostra les reserves de",
+          "placeholder": "Cerca escriptoris i desplegaments",
+          "group-desktop": "Escriptoris",
+          "group-deployment": "Desplegaments",
+          "all-hidden": "Tots els elements estan ocults. Tria'n algun a dalt per veure'n les reserves."
+        }
       }
+    },
+    "calendar": {
+      "previous": "Anterior",
+      "today": "Avui",
+      "next": "Següent",
+      "views": {
+        "month": "Mes",
+        "week": "Setmana",
+        "day": "Dia"
+      },
+      "retry": "Torna-ho a provar",
+      "more": "+{count} més",
+      "label": "Calendari",
+      "views-label": "Vista del calendari"
+    },
+    "scheduler": {
+      "month": "Mes",
+      "year": "Any"
+    },
+    "timeline": {
+      "day": "Dia",
+      "week-short": "S{number}",
+      "zoom-label": "Escala de temps",
+      "zooms": {
+        "hour": "Hora",
+        "day": "Dia",
+        "week": "Setmana",
+        "month": "Mes"
+      }
+    },
+    "planning": {
+      "modal": {
+        "create-title": "Pla nou",
+        "edit-title": "Pla",
+        "create-description": "Fes que una targeta GPU estigui disponible per a un perfil durant un període.",
+        "card": "Targeta GPU",
+        "select-card": "Tria una targeta GPU",
+        "profile": "Perfil",
+        "select-profile": "Tria un perfil",
+        "start-date": "Data d'inici",
+        "start-time": "Hora d'inici",
+        "end-date": "Data de fi",
+        "end-time": "Hora de fi",
+        "started": "Aquest pla ja ha començat, així que només se'n pot canviar el final.",
+        "finished": "Aquest pla ja ha acabat, així que només es pot eliminar.",
+        "moved-to-now": "L'hora que has triat ja ha passat, així que el pla comença a la pròxima hora disponible. Revisa les dates abans de crear-lo.",
+        "bookings": "Reserves d'aquest pla: {count}",
+        "cancel": "Cancel·la",
+        "create": "Crea el pla",
+        "save": "Desa",
+        "delete": "Elimina",
+        "back": "Enrere"
+      },
+      "new": "Pla nou",
+      "units": "{n} unitat | {n} unitats",
+      "timeline": {
+        "label": "Planificació de GPU",
+        "row-header": "Targeta GPU"
+      },
+      "forbidden": {
+        "title": "No pots gestionar plans",
+        "description": "Demana a un administrador permís per gestionar els plans de GPU de la teva categoria."
+      },
+      "errors": {
+        "finished": "Un pla acabat no es pot canviar.",
+        "started": "Aquest pla ja ha començat, així que només se'n pot canviar el final.",
+        "past-start": "Un pla no pot començar en el passat.",
+        "end-before-start": "El final ha de ser posterior a l'inici.",
+        "too-short": "Un pla ha de durar com a mínim 5 minuts.",
+        "overlap": "Un altre pla ja fa servir aquesta targeta GPU en aquest moment."
+      },
+      "confirm": {
+        "change-title": "Vols canviar aquest pla?",
+        "change-dates": "El pla anirà del {start} al {end}.",
+        "change-count": "{n} reserva queda fora de les dates noves i es cancel·larà. | {n} reserves queden fora de les dates noves i es cancel·laran.",
+        "change-unknown": "Les reserves que quedin fora de les dates noves es cancel·laran.",
+        "change-none": "No afecta cap reserva.",
+        "change": "Canvia el pla",
+        "delete-title": "Vols eliminar aquest pla?",
+        "delete-count": "La seva reserva es cancel·larà. | Les seves {n} reserves es cancel·laran.",
+        "delete-none": "No té cap reserva.",
+        "delete-unknown": "Totes les seves reserves es cancel·laran.",
+        "delete": "Elimina el pla"
+      },
+      "toasts": {
+        "created": "S'ha creat el pla",
+        "updated": "S'ha actualitzat el pla",
+        "updated-cancelled": "S'ha actualitzat el pla. S'ha cancel·lat {n} reserva. | S'ha actualitzat el pla. S'han cancel·lat {n} reserves.",
+        "deleted": "S'ha eliminat el pla"
+      },
+      "bookings-table": {
+        "search": "Cerca reserves",
+        "user": "Usuari",
+        "category": "Categoria",
+        "title": "Títol",
+        "units": "Unitats",
+        "start": "Inici",
+        "end": "Fi",
+        "no-results": "Cap reserva coincideix amb la cerca."
+      }
+    },
+    "notification-modal": {
+      "title": "Notificacions"
     },
     "datatable": {
       "empty": "No hi ha escriptoris disponibles",
@@ -3296,6 +3410,9 @@
     },
     "locale-switch": {
       "save-error": "No s'ha pogut desar l'idioma. Es manté l'anterior."
+    },
+    "modal": {
+      "close": "Tanca"
     }
   },
   "authentication": {
@@ -3515,25 +3632,19 @@
         "conflict": "La reserva no encaixa en la data sol·licitada",
         "generic": "S'ha produït un error",
         "not_found": "Reserva no trobada",
-        "booking_exceeds_max_time": "No pots reservar la GPU durant tant de temps. Tria una hora de fi anterior."
+        "booking_exceeds_max_time": "No pots reservar la GPU durant tant de temps. Tria una hora de fi anterior.",
+        "deployment_reservables_not_equal": "Els escriptoris d'aquest desplegament tenen perfils de GPU diferents i, per tant, no es pot reservar.",
+        "booking_overlaps": "La teva reserva es solapa amb una altra reserva d'aquesta GPU",
+        "booking_too_short": "La reserva ha de durar com a mínim 5 minuts",
+        "booking_in_the_past": "No pots crear una reserva al passat",
+        "booking_within_forbid_time": "Necessites més temps d'antelació per crear la reserva",
+        "booking_end_before_start": "L'hora de fi de la reserva no pot ser anterior a l'hora d'inici",
+        "booking_now_deployment": "Un membre d'un desplegament no pot reservar aquest escriptori per engegar-lo ara",
+        "no_reservables": "Aquest escriptori no té cap perfil de GPU per reservar."
       }
     },
     "loading": "S'està carregant...",
     "loading-error": "Error en carregar les dades",
-    "planning": {
-      "errors": {
-        "conflict": "El pla se solapa amb un pla existent",
-        "generic": "S'ha produït un error",
-        "incorrect_new_plan_body_data": "Les dades del pla són incorrectes",
-        "invalid_date_range": "L'interval de dates no és vàlid",
-        "invalid_end_date": "La data de fi no és vàlida",
-        "invalid_start_date": "La data d'inici no és vàlida",
-        "no_available_profile": "No hi ha cap perfil disponible per a aquest element",
-        "not_found": "Pla no trobat",
-        "reservable_item_not_found": "No s'ha trobat l'element reservable",
-        "unable_to_insert": "No s'ha pogut crear el pla"
-      }
-    },
     "edit-desktop": {
       "errors": {
         "generic": "Hi ha hagut un error en desar l’escriptori. Torna-ho a provar.",
@@ -3654,6 +3765,23 @@
         "storage_fix_not_needed": "El disc ja no necessita aquest arranjament.",
         "storage_fix_in_progress": "Ja s'està treballant en el disc. Espera que acabi.",
         "generic": "No s'ha pogut arreglar el disc. Torna-ho a provar."
+      }
+    },
+    "planning": {
+      "errors": {
+        "generic": "S'ha produït un error",
+        "conflict": "Un altre pla ja fa servir aquesta targeta GPU en aquest moment.",
+        "not_found": "No s'ha trobat el pla",
+        "forbidden": "No tens permís per gestionar plans en aquesta targeta GPU.",
+        "insufficient_permissions": "No tens permís per gestionar plans en aquesta targeta GPU.",
+        "invalid_date_range": "El final ha de ser posterior a l'inici.",
+        "invalid_start_date": "La data d'inici no és vàlida.",
+        "invalid_end_date": "La data de fi no és vàlida.",
+        "plan_in_the_past": "Un pla no pot acabar en el passat.",
+        "subitem_not_enabled_on_item": "Aquesta targeta GPU no ofereix aquest perfil.",
+        "reservable_item_not_found": "No s'ha trobat la targeta GPU",
+        "incorrect_new_plan_body_data": "Les dades del pla no són vàlides.",
+        "unable_to_insert": "No s'ha pogut desar el pla."
       }
     }
   },

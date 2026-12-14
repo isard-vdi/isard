@@ -1,405 +1,410 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
+import { useQuery } from '@tanstack/vue-query'
 
-import BookingCalendar from '@/components/booking/BookingCalendar.vue'
-import type { CalendarView, CalendarSplit } from '@/components/booking/BookingCalendar.vue'
 import BookingEventModal from '@/components/booking/BookingEventModal.vue'
-import BookingStatusBar from '@/components/booking/BookingStatusBar.vue'
-import { Button } from '@/components/ui/button'
-import type { CalendarEvent } from '@/lib/booking/adapter'
-import { canCreate as canCreateCheck, priorityAllowed } from '@/lib/booking/adapter'
+import BookingScheduler from '@/components/booking/BookingScheduler.vue'
+import BookingStatusBar, { type NextBooking } from '@/components/booking/BookingStatusBar.vue'
+import { EmptyState, PageContainer } from '@/components/page'
 import {
-  formatAsDate,
-  formatAsLocalDateTime,
-  formatAsTime,
-  localTimeToUtc,
-  nextSunday,
-  pastMonday
-} from '@/lib/booking/date-utils'
-import { useBookingStore, type BookingEventDraft } from '@/stores/booking'
-import { useAuthStore } from '@/stores/auth'
-import { useItemBookings } from '@/composables/useBookingCalendar'
-import { useBookingPriority } from '@/composables/useBookingPriority'
-import { useBookingMutations } from '@/composables/useBookingMutations'
-import type { BookingItemType } from '@/lib/booking/constants'
+  computeRange,
+  toDate,
+  type SchedulerCreatePayload,
+  type SchedulerEvent,
+  type SchedulerView
+} from '@/components/scheduler'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { toast } from '@/components/ui/toast'
+import {
+  getAllDeploymentsOptions,
+  getUserDesktopsOptions
+} from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
+import {
+  availabilityWindows,
+  overridableWindows,
+  unavailableEvents,
+  type BookingLayer,
+  type BookingSchedulerEvent
+} from '@/lib/booking/adapter'
 import { describeApiError } from '@/lib/api-errors'
+import type { BookingItemType, BookingReturnType } from '@/lib/booking/constants'
+import { formatAsDate, formatAsTime } from '@/lib/booking/date-utils'
+import { bookingItemColor } from '@/lib/booking/item-color'
+import { bookingLoadError } from '@/lib/booking/load-error'
+import { toLocalDate, type BookingEventDraft } from '@/lib/booking/schema'
+import { useItemBookings } from '@/composables/useBookingCalendar'
+import { useBookingMutations } from '@/composables/useBookingMutations'
+import { useBookingPriority } from '@/composables/useBookingPriority'
+import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
+const authStore = useAuthStore()
 const i18n = useI18n()
 const { t } = i18n
-const bookingStore = useBookingStore()
-const authStore = useAuthStore()
 
-const itemType = computed<Exclude<BookingItemType, 'all'>>(
-  () => (route.params.type as 'desktop' | 'deployment') ?? 'desktop'
+const itemType = computed<BookingItemType>(() =>
+  route.params.type === 'deployment' ? 'deployment' : 'desktop'
 )
 const itemId = computed(() => String(route.params.id ?? ''))
 
-const initialStart = localTimeToUtc(formatAsLocalDateTime(pastMonday()))
-const initialEnd = localTimeToUtc(formatAsLocalDateTime(nextSunday()))
+const view = ref<SchedulerView>('week')
+const anchor = ref(new Date())
+const visibleRange = computed(() => computeRange(view.value, anchor.value))
+const range = computed(() => ({
+  start: visibleRange.value.start.toISOString(),
+  end: visibleRange.value.end.toISOString()
+}))
+const returnType = computed<BookingReturnType>(() => (view.value === 'month' ? 'event' : 'all'))
 
-bookingStore.setItem(itemId.value, itemType.value)
-bookingStore.setView({
-  timeframe: 'week',
-  viewType: 'item',
-  start: initialStart,
-  end: initialEnd
+const {
+  events,
+  isSuccess,
+  isError,
+  error: eventsError,
+  refetch
+} = useItemBookings(itemType, itemId, range, returnType)
+const {
+  priority,
+  itemName,
+  isPending: priorityPending,
+  isError: priorityError,
+  error: priorityFailure,
+  refetch: refetchPriority
+} = useBookingPriority(itemType, itemId)
+
+const errorCode = (error: unknown) =>
+  (error as { description_code?: string } | null | undefined)?.description_code
+const noGpuProfile = computed(() =>
+  [eventsError.value, priorityFailure.value].some((error) => errorCode(error) === 'no_reservables')
+)
+const loadError = computed(() => !noGpuProfile.value && (isError.value || priorityError.value))
+const loadErrorMessage = computed(() =>
+  bookingLoadError([priorityFailure.value, eventsError.value], i18n)
+)
+const retry = () => {
+  void refetch()
+  void refetchPriority()
+}
+
+const desktops = useQuery(
+  computed(() => ({ ...getUserDesktopsOptions(), enabled: itemType.value === 'desktop' }))
+)
+const deployments = useQuery(
+  computed(() => ({ ...getAllDeploymentsOptions(), enabled: itemType.value === 'deployment' }))
+)
+const nextBooking = computed<NextBooking | null>(() => {
+  const item =
+    itemType.value === 'desktop'
+      ? desktops.data.value?.desktops?.find((desktop) => desktop.id === itemId.value)
+      : deployments.data.value?.deployments?.find((deployment) => deployment.id === itemId.value)
+  if (!item) return null
+  return {
+    needsBooking: item.needs_booking === true,
+    start: item.next_booking_start,
+    end: item.next_booking_end
+  }
 })
 
-const range = ref({ start: initialStart, end: initialEnd })
-const returnType = ref<'all' | 'event'>('all')
+const layers = reactive<Record<BookingLayer, boolean>>({ availability: true, bookings: true })
+const toggleLayer = (layer: BookingLayer) => {
+  layers[layer] = !layers[layer]
+}
 
-const { events, isError } = useItemBookings(itemType, itemId, range, returnType)
+const showsAvailability = computed(() => returnType.value === 'all' && isSuccess.value)
+const windows = computed(() =>
+  showsAvailability.value ? availabilityWindows(events.value, visibleRange.value) : []
+)
+const overridable = computed(() =>
+  showsAvailability.value ? overridableWindows(events.value) : []
+)
+const nothingBookable = computed(() => showsAvailability.value && windows.value.length === 0)
+const allBooked = computed(() => nothingBookable.value && events.value.some((event) => event.full))
 
-const { priority, itemName } = useBookingPriority(itemId)
-const { createEvent, editEvent, deleteEvent } = useBookingMutations()
+const unavailable = computed<BookingSchedulerEvent[]>(() =>
+  showsAvailability.value ? unavailableEvents(visibleRange.value, events.value) : []
+)
 
-const eventModalOpen = ref(false)
-const modalMode = ref<'view' | 'edit' | 'create'>('create')
-const modalDraft = ref<BookingEventDraft>({
-  id: '',
+const visibleEvents = computed<BookingSchedulerEvent[]>(() =>
+  [...events.value, ...unavailable.value].filter((event) => layers[event.layer])
+)
+
+const LEAD_MINUTES = 5
+const SNAP_MINUTES = 15
+const DEFAULT_MINUTES = 60
+
+const { createEvent, deleteEvent } = useBookingMutations()
+
+const modalOpen = ref(false)
+const apiError = ref('')
+const notice = ref('')
+const draft = ref<BookingEventDraft>({
   title: '',
   startDate: '',
   startTime: '',
   endDate: '',
   endTime: ''
 })
-const apiError = ref('')
 
-let dragEnd = ''
-let dragEndDate = ''
-let dragEndTime = ''
-
-const splitDays = ref<CalendarSplit[]>([
-  {
-    id: 1,
-    label: t('components.bookings.item.split-labels.availability'),
-    hide: false,
-    class: 'split-availability'
-  },
-  {
-    id: 2,
-    label: t('components.bookings.item.split-labels.bookings'),
-    hide: false,
-    class: 'split-schedule'
-  }
-])
-
-const calendarView = computed<CalendarView>(() => ({
-  timeframe: bookingStore.view.timeframe,
-  type: bookingStore.view.timeframe,
-  viewType: bookingStore.view.viewType,
-  itemType: bookingStore.itemType
-}))
-
-watch(
-  () => bookingStore.view.timeframe,
-  (timeframe) => {
-    returnType.value = timeframe === 'month' ? 'event' : 'all'
-    if (timeframe === 'month') splitDays.value[0].hide = true
-  }
-)
-
-const hideSplit = (index: 0 | 1) => {
-  if (bookingStore.view.timeframe === 'month') return
-  splitDays.value[index].hide = !splitDays.value[index].hide
+// The server refuses a start up to the rule's advance time from now (the limit itself included),
+// so the first quarter hour offered is strictly after it.
+const earliestStart = () => {
+  const lead = Math.max(LEAD_MINUTES, priority.value.forbidTime)
+  const date = new Date(Date.now() + lead * 60_000)
+  const snap = SNAP_MINUTES * 60_000
+  const rounded = Math.ceil(date.getTime() / snap) * snap
+  return new Date(
+    rounded === date.getTime() && lead === priority.value.forbidTime ? rounded + snap : rounded
+  )
 }
 
-const onViewChanged = (event: Record<string, unknown>) => {
-  const start = localTimeToUtc(String(event.startDate ?? event.firstCellDate ?? ''))
-  const end = localTimeToUtc(String(event.endDate ?? event.lastCellDate ?? ''))
-  const timeframe = (event.view as 'month' | 'week' | 'day') ?? bookingStore.view.timeframe
-  bookingStore.setView({ timeframe, start, end })
-  range.value = { start, end }
+const defaultEnd = (start: Date) => {
+  const minutes = priority.value.maxTime > 0 ? priority.value.maxTime : DEFAULT_MINUTES
+  return new Date(start.getTime() + Math.min(DEFAULT_MINUTES, minutes) * 60_000)
 }
 
-const onCellDragged = (event: Record<string, unknown>) => {
-  const end = event.end as Date | string
-  dragEnd = end instanceof Date ? end.toString() : String(end)
-  dragEndDate = formatAsDate(dragEnd)
-  dragEndTime = formatAsTime(dragEnd)
-}
-
-const openCreateModal = (start: Date | string, endDate = '', endTime = '') => {
+function openCreate(start: Date, end: Date, adjustedNotice = '') {
   apiError.value = ''
-  modalMode.value = 'create'
-  modalDraft.value = {
-    id: '',
+  notice.value = adjustedNotice
+  draft.value = {
     title: '',
     startDate: formatAsDate(start),
     startTime: formatAsTime(start),
-    endDate,
-    endTime
+    endDate: formatAsDate(end),
+    endTime: formatAsTime(end)
   }
-  eventModalOpen.value = true
-}
-
-const onCellClicked = (event: Record<string, unknown>) => {
-  const split = event.split as number | undefined
-  if (split !== 2) {
-    return
-  }
-  const raw = (event.date ?? event.start) as Date | string
-  let start = raw instanceof Date ? raw : new Date(String(raw))
-  if (start < new Date()) {
-    start = new Date(Date.now() + 5 * 60_000)
-  }
-  const candidate = { start, end: dragEnd || undefined }
-  const { allowed, error } = priorityAllowed(candidate, priority.value)
-  const canCreate = canCreateCheck(candidate, events.value)
-  if (!allowed) {
-    apiError.value = error
-    return
-  }
-  if (!canCreate) {
-    apiError.value = t('components.bookings.errors.no-availability')
-    return
-  }
-  openCreateModal(start, dragEndDate, dragEndTime)
-  dragEnd = ''
-  dragEndDate = ''
-  dragEndTime = ''
-}
-
-const onEventClicked = (event: CalendarEvent) => {
-  if (event.eventType === 'available' || event.eventType === 'overridable') return
-  const mode: 'view' | 'edit' = new Date(event.end) > new Date() ? 'edit' : 'view'
-  modalMode.value = mode
-  apiError.value = ''
-  modalDraft.value = {
-    id: event.id,
-    title: event.title,
-    startDate: formatAsDate(event.start),
-    startTime: formatAsTime(event.start),
-    endDate: formatAsDate(event.end),
-    endTime: formatAsTime(event.end)
-  }
-  eventModalOpen.value = true
+  modalOpen.value = true
 }
 
 const onAddBooking = () => {
-  const start = new Date(Date.now() + 5 * 60_000)
-  openCreateModal(start)
+  const start = earliestStart()
+  openCreate(start, defaultEnd(start))
 }
 
-const onModalClose = () => {
-  eventModalOpen.value = false
+const onDragCreate = ({ start, end }: SchedulerCreatePayload) => {
+  const earliest = earliestStart()
+  const adjusted = start.getTime() < earliest.getTime()
+  const from = adjusted ? earliest : start
+  const to = end.getTime() > from.getTime() ? end : defaultEnd(from)
+  const taken = events.value.some(
+    (event) => event.layer === 'bookings' && toDate(event.start) < to && toDate(event.end) > from
+  )
+  if (taken) {
+    toast.error(t('components.bookings.item.modal.create.overlap'))
+    return
+  }
+  openCreate(
+    from,
+    to,
+    adjusted
+      ? t('components.bookings.item.modal.create.start-adjusted', {
+          time: formatAsTime(from),
+          minutes: Math.max(LEAD_MINUTES, priority.value.forbidTime)
+        })
+      : ''
+  )
+}
+
+const closeModal = () => {
+  modalOpen.value = false
   apiError.value = ''
 }
 
-const draftToRange = (draft: BookingEventDraft) => ({
-  start: new Date(`${draft.startDate}T${draft.startTime}`),
-  end: new Date(`${draft.endDate}T${draft.endTime}`)
-})
+const selected = ref<{ id: string; draft: BookingEventDraft } | null>(null)
+const detailError = ref('')
 
-const onModalSubmit = (draft: BookingEventDraft) => {
-  const { start, end } = draftToRange(draft)
-  const { allowed, error } = priorityAllowed({ start, end }, priority.value)
-  if (!allowed) {
-    apiError.value = error
-    return
-  }
-  const canCreate = canCreateCheck({ id: draft.id || undefined, start, end }, events.value)
-  if (!canCreate) {
-    apiError.value = t('components.bookings.errors.no-availability')
-    return
-  }
-  if (modalMode.value === 'create') {
-    createEvent.mutate(
-      {
-        body: {
-          item_id: itemId.value,
-          item_type: itemType.value,
-          title: draft.title,
-          start: start.toISOString(),
-          end: end.toISOString()
-        }
-      },
-      {
-        onSuccess: () => {
-          eventModalOpen.value = false
-        },
-        onError: (err: unknown) => {
-          apiError.value = describeApiError(err, i18n, 'booking')
-        }
-      }
-    )
-  } else if (modalMode.value === 'edit') {
-    editEvent.mutate(
-      {
-        path: { booking_id: draft.id },
-        body: {
-          title: draft.title,
-          start: start.toISOString(),
-          end: end.toISOString()
-        }
-      },
-      {
-        onSuccess: () => {
-          eventModalOpen.value = false
-        },
-        onError: (err: unknown) => {
-          apiError.value = describeApiError(err, i18n, 'booking')
-        }
-      }
-    )
+// Whoever sees a deployment's bookings owns or co-owns it, and may delete any of them.
+const canDelete = (booking: BookingSchedulerEvent) => {
+  const role = authStore.user?.role_id
+  return (
+    itemType.value === 'deployment' ||
+    role === 'admin' ||
+    role === 'manager' ||
+    booking.userId === authStore.user?.user_id
+  )
+}
+
+const onEventClick = ({ event }: { event: SchedulerEvent }) => {
+  const booking = visibleEvents.value.find((candidate) => candidate.id === event.id)
+  if (!booking || booking.layer !== 'bookings' || !canDelete(booking)) return
+  detailError.value = ''
+  const start = toDate(booking.start)
+  const end = toDate(booking.end)
+  selected.value = {
+    id: booking.id,
+    draft: {
+      title: booking.title,
+      startDate: formatAsDate(start),
+      startTime: formatAsTime(start),
+      endDate: formatAsDate(end),
+      endTime: formatAsTime(end)
+    }
   }
 }
 
-const onModalDelete = (draft: BookingEventDraft) => {
-  if (!draft.id) return
+const closeDetail = () => {
+  selected.value = null
+  detailError.value = ''
+}
+
+const confirmDelete = () => {
+  if (!selected.value) return
+  detailError.value = ''
   deleteEvent.mutate(
-    { path: { booking_id: draft.id } },
+    { path: { booking_id: selected.value.id } },
     {
       onSuccess: () => {
-        eventModalOpen.value = false
+        closeDetail()
+        toast.success(t('components.bookings.item.modal.delete.success'))
       },
-      onError: (err: unknown) => {
-        apiError.value = (err as { message?: string })?.message ?? ''
+      onError: (error: unknown) => {
+        detailError.value = describeApiError(error, i18n, 'booking')
       }
     }
   )
 }
 
-const showAvailabilitySplit = computed(() => {
-  const role = authStore.user?.role_id
-  const timeframe = bookingStore.view.timeframe
-  if (timeframe === 'month' || bookingStore.view.viewType !== 'item') return false
-  return role !== undefined
-})
-watch(
-  showAvailabilitySplit,
-  (show) => {
-    splitDays.value[0].hide = !show
-  },
-  { immediate: true }
-)
-
-onUnmounted(() => {
-  bookingStore.$reset()
-})
+const submitBooking = (value: BookingEventDraft) => {
+  apiError.value = ''
+  createEvent.mutate(
+    {
+      body: {
+        item_id: itemId.value,
+        item_type: itemType.value,
+        title: value.title.trim() || null,
+        start: toLocalDate(value.startDate, value.startTime).toISOString(),
+        end: toLocalDate(value.endDate, value.endTime).toISOString()
+      }
+    },
+    {
+      onSuccess: () => {
+        closeModal()
+        toast.success(t('components.bookings.item.modal.create.success'))
+      },
+      onError: (error: unknown) => {
+        apiError.value = describeApiError(error, i18n, 'booking')
+      }
+    }
+  )
+}
 </script>
 
 <template>
-  <div class="calendar-container">
-    <div class="grid grid-cols-3 items-center mb-2 gap-2 px-2">
-      <div class="flex flex-wrap gap-2">
-        <Button hierarchy="secondary-gray" size="sm" @click="hideSplit(0)">
-          <span
-            class="inline-block w-2 h-2 rounded-full mr-2"
-            :class="splitDays[0].hide ? 'bg-gray-warm-400/40' : ''"
-            :style="splitDays[0].hide ? '' : 'background-color: rgba(255, 102, 102, 0.9)'"
-          />
-          {{ splitDays[0].label }}
-        </Button>
-        <Button hierarchy="secondary-gray" size="sm" @click="hideSplit(1)">
-          <span
-            class="inline-block w-2 h-2 rounded-full mr-2"
-            :class="splitDays[1].hide ? 'bg-gray-warm-400/40' : ''"
-            :style="splitDays[1].hide ? '' : 'background-color: rgba(100,200,255,.8)'"
-          />
-          {{ splitDays[1].label }}
-        </Button>
-      </div>
-      <div class="text-center">
-        <h4 class="text-2xl font-semibold">{{ itemName }}</h4>
-      </div>
-      <div />
-    </div>
-    <BookingStatusBar :priority="priority" @add-booking="onAddBooking" />
-    <div class="calendar-row-container">
-      <div v-if="isError" class="text-error-700">
-        {{ t('api.loading-error') }}
-      </div>
-      <BookingCalendar
-        v-else
-        :disabled-split="1"
-        :events="events"
-        :split-days="splitDays"
-        :view="calendarView"
-        :snap-to-time="15"
-        @view-changed="onViewChanged"
-        @event-clicked="onEventClicked"
-        @cell-clicked="onCellClicked"
-        @cell-dragged="onCellDragged"
+  <PageContainer>
+    <h2 v-if="itemName" class="flex items-center gap-2 text-lg font-semibold text-gray-warm-900">
+      <span
+        aria-hidden="true"
+        data-slot="booking-item-swatch"
+        class="inline-block size-3 rounded-full"
+        :class="bookingItemColor(itemId).swatch"
       />
+      {{ itemName }}
+    </h2>
+    <EmptyState
+      v-if="noGpuProfile"
+      data-slot="booking-no-gpu-profile"
+      :title="t('components.bookings.item.no-gpu-profile.title')"
+      :description="t(`components.bookings.item.no-gpu-profile.${itemType}`)"
+    />
+    <div
+      v-else-if="priorityPending"
+      data-slot="booking-loading"
+      class="flex flex-col gap-4 rounded-lg border border-gray-warm-300 bg-base-white px-8 py-4"
+    >
+      <Skeleton class="h-6 w-2/3" />
+      <Skeleton class="h-96 w-full" />
+    </div>
+    <div
+      v-else
+      class="flex flex-col gap-4 rounded-lg border border-gray-warm-300 bg-base-white px-8 py-4"
+    >
+      <div
+        v-if="loadError"
+        data-slot="booking-load-error"
+        class="flex items-center gap-3 py-2 text-error-700"
+      >
+        <span>{{ loadErrorMessage }}</span>
+        <Button hierarchy="secondary-gray" size="sm" @click="retry">
+          {{ t('components.calendar.retry') }}
+        </Button>
+      </div>
+      <template v-else>
+        <BookingStatusBar
+          :priority="priority"
+          :next-booking="nextBooking"
+          @add-booking="onAddBooking"
+        />
+        <p
+          v-if="nothingBookable"
+          data-slot="booking-nothing-bookable"
+          class="text-sm text-gray-warm-600"
+        >
+          {{
+            t(
+              allBooked
+                ? 'components.bookings.item.all-booked'
+                : 'components.bookings.item.nothing-bookable'
+            )
+          }}
+        </p>
+        <BookingScheduler
+          v-model:view="view"
+          v-model:anchor="anchor"
+          :events="visibleEvents"
+          @drag-create="onDragCreate"
+          @event-click="onEventClick"
+        >
+          <template #toolbar>
+            <div class="flex flex-wrap items-center gap-2">
+              <Button
+                hierarchy="secondary-gray"
+                size="sm"
+                :aria-pressed="layers.availability"
+                @click="toggleLayer('availability')"
+              >
+                <span
+                  class="mr-2 inline-block size-2 rounded-full"
+                  :class="layers.availability ? 'bg-success-500' : 'bg-gray-warm-300'"
+                />
+                {{ t('components.bookings.item.split-labels.availability') }}
+              </Button>
+              <Button
+                hierarchy="secondary-gray"
+                size="sm"
+                :aria-pressed="layers.bookings"
+                @click="toggleLayer('bookings')"
+              >
+                <span
+                  class="mr-2 inline-block size-2 rounded-full"
+                  :class="layers.bookings ? 'bg-brand-600' : 'bg-gray-warm-300'"
+                />
+                {{ t('components.bookings.item.split-labels.bookings') }}
+              </Button>
+            </div>
+          </template>
+        </BookingScheduler>
+      </template>
     </div>
     <BookingEventModal
-      :open="eventModalOpen"
-      :mode="modalMode"
-      :draft="modalDraft"
-      :submitting="createEvent.isPending.value || editEvent.isPending.value"
-      :deleting="deleteEvent.isPending.value"
+      :open="modalOpen"
+      :draft="draft"
+      :submitting="createEvent.isPending.value"
       :api-error="apiError"
-      @close="onModalClose"
-      @submit="onModalSubmit"
-      @delete="onModalDelete"
+      :notice="notice"
+      :overridable-windows="overridable"
+      @close="closeModal"
+      @submit="submitBooking"
     />
-  </div>
+    <BookingEventModal
+      :open="selected !== null"
+      mode="details"
+      :draft="selected?.draft ?? draft"
+      :deleting="deleteEvent.isPending.value"
+      :api-error="detailError"
+      @close="closeDetail"
+      @delete="confirmDelete"
+    />
+  </PageContainer>
 </template>
-
-<style scoped>
-.calendar-container {
-  height: 100vh;
-  width: 95%;
-  padding: 1rem;
-}
-.calendar-row-container {
-  height: calc(100vh - 15rem);
-}
-</style>
-
-<style>
-.vuecal__menu {
-  background-color: transparent;
-  border-bottom-color: #ced3d6;
-  border-top-color: #ced3d6;
-  border-right-color: transparent;
-  border-left-color: transparent;
-}
-.vuecal__view-btn {
-  background: none;
-  padding: 0 10px;
-  margin: 6px 4px;
-  border-radius: 30px;
-  height: 1.6rem;
-  line-height: 20px;
-  font-size: 0.9rem;
-  text-transform: uppercase;
-  border: none;
-  color: inherit;
-}
-.vuecal__view-btn--active {
-  background: #87ad69;
-  color: #fff;
-}
-.vuecal__title-bar {
-  background: #ced3d6;
-}
-.split-availability {
-  color: #ed9a9a;
-}
-.split-schedule {
-  color: #c0c4de;
-}
-.vuecal__cell .split-availability {
-  background-color: #f1d5d5;
-  color: rgba(0, 0, 0, 0.25);
-  cursor: not-allowed;
-}
-.vuecal__now-line {
-  color: rgb(143, 12, 12);
-}
-.vuecal__cell--selected {
-  background-color: inherit !important;
-}
-.vuecal__cell--today {
-  background-color: inherit !important;
-}
-.vuecal__time-cell {
-  color: rgb(26, 25, 25) !important;
-  margin-right: 0.2rem;
-}
-</style>

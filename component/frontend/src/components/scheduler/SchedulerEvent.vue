@@ -1,0 +1,162 @@
+<script lang="ts" setup>
+import type { HTMLAttributes } from 'vue'
+import { computed, ref } from 'vue'
+import { type VariantProps, cva } from 'class-variance-authority'
+import { cn } from '@/lib/utils'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useIsTextTruncated } from '@/composables/useIsTextTruncated'
+import { injectSchedulerContext } from './context'
+import type { SchedulerChangeKind, SchedulerEdge, SchedulerEvent as TEvent } from './types'
+
+const eventVariants = cva(
+  'rounded-md px-2 py-1 text-sm font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1',
+  {
+    variants: {
+      variant: {
+        default: 'bg-brand-700 text-base-white hover:bg-brand-800 focus-visible:ring-brand-700',
+        success:
+          'bg-success-800 text-base-white hover:bg-success-900 focus-visible:ring-success-700',
+        warning:
+          'bg-warning-700 text-gray-warm-900 hover:bg-warning-800 focus-visible:ring-warning-700',
+        destructive: 'bg-error-600 text-base-white hover:bg-error-700 focus-visible:ring-error-600',
+        muted:
+          'bg-gray-warm-200 text-gray-warm-700 hover:bg-gray-warm-300 focus-visible:ring-gray-warm-400'
+      }
+    },
+    defaultVariants: { variant: 'default' }
+  }
+)
+
+type EventVariants = VariantProps<typeof eventVariants>
+
+interface Props {
+  event: TEvent
+  /** The part of the event drawn in a day column; absent where the view has no time axis. */
+  segment?: { start: Date; end: Date }
+  class?: HTMLAttributes['class']
+}
+
+// The tooltip root renders no element of its own, so the card takes the parent's style and class.
+defineOptions({ inheritAttrs: false })
+
+const props = defineProps<Props>()
+const ctx = injectSchedulerContext()
+
+const variant = computed<EventVariants['variant']>(() => props.event.variant ?? 'default')
+
+const startDate = computed(() =>
+  props.event.start instanceof Date ? props.event.start : new Date(props.event.start)
+)
+const endDate = computed(() =>
+  props.event.end instanceof Date ? props.event.end : new Date(props.event.end)
+)
+
+const ariaLabel = computed(
+  () => `${props.event.title}, ${ctx.formatEventRange(startDate.value, endDate.value)}`
+)
+
+const cardRef = ref<HTMLElement | null>(null)
+const titleRef = ref<HTMLElement | null>(null)
+// The title is cut by its ellipsis; a short card cuts the range below it by height.
+const { isTruncated: isTitleCut } = useIsTextTruncated(titleRef, () => props.event.title)
+const { isTruncated: isCardCut } = useIsTextTruncated(
+  cardRef,
+  () => [props.event.title, props.event.start, props.event.end],
+  'y'
+)
+const showsTooltip = computed(
+  () => !props.event.background && (isTitleCut.value || isCardCut.value)
+)
+
+const editable = computed(() => !!props.segment && !ctx.readonly.value && !props.event.background)
+const movable = computed(() => editable.value && !!props.event.movable)
+const dragging = computed(() => ctx.preview.value?.eventId === props.event.id)
+const MIN_RESIZABLE_STEPS = 2
+
+const handles = computed<SchedulerEdge[]>(() => {
+  const segment = props.segment
+  if (!editable.value || !segment) return []
+  const shortest = MIN_RESIZABLE_STEPS * ctx.snapToMinutes.value * 60_000
+  if (segment.end.getTime() - segment.start.getTime() < shortest) return []
+  return (props.event.resizable ?? []).filter((edge) =>
+    edge === 'start'
+      ? segment.start.getTime() === startDate.value.getTime()
+      : segment.end.getTime() === endDate.value.getTime()
+  )
+})
+
+function onPointerDown(e: PointerEvent) {
+  if (props.event.background) return
+  e.stopPropagation()
+  const edge = (e.target as HTMLElement).closest<HTMLElement>('[data-edge]')?.dataset.edge
+  let kind: SchedulerChangeKind | null = movable.value ? 'move' : null
+  if (edge === 'start') kind = 'resize-start'
+  else if (edge === 'end') kind = 'resize-end'
+  ctx.startEventDrag(props.event, kind, e)
+}
+
+function onActivate(e: MouseEvent | KeyboardEvent) {
+  if (props.event.background) return
+  e.stopPropagation()
+  if (e instanceof MouseEvent && ctx.consumeEventClick()) return
+  ctx.emitEventClick(props.event, e as MouseEvent)
+}
+</script>
+
+<template>
+  <Tooltip :disabled="ctx.interacting.value">
+    <TooltipTrigger as-child>
+      <div
+        ref="cardRef"
+        v-bind="$attrs"
+        data-slot="scheduler-event"
+        :data-variant="variant"
+        :data-background="event.background || undefined"
+        :role="event.background ? undefined : 'button'"
+        :tabindex="event.background ? undefined : 0"
+        :aria-label="event.background ? undefined : ariaLabel"
+        :data-dragging="dragging || undefined"
+        :class="
+          cn(
+            eventVariants({ variant }),
+            props.class,
+            (movable || handles.length) && 'group touch-none select-none',
+            movable && 'cursor-grab',
+            dragging && 'cursor-grabbing shadow-lg !z-30',
+            event.background && 'pointer-events-none',
+            props.event.class
+          )
+        "
+        @pointerdown="onPointerDown"
+        @click="onActivate"
+        @keydown.enter.prevent="onActivate"
+        @keydown.space.prevent="onActivate"
+      >
+        <slot :event="event" :view="ctx.view.value">
+          <div ref="titleRef" class="truncate font-semibold">{{ event.title }}</div>
+          <div class="text-xs opacity-90">
+            {{ ctx.formatEventRange(startDate, endDate) }}
+          </div>
+        </slot>
+        <span
+          v-for="edge in handles"
+          :key="edge"
+          :data-edge="edge"
+          aria-hidden="true"
+          :class="
+            cn(
+              'absolute inset-x-0 z-[1] h-2 cursor-ns-resize',
+              'after:absolute after:left-1/2 after:top-1/2 after:h-0.5 after:w-6 after:-translate-x-1/2 after:-translate-y-1/2 after:rounded-full after:bg-current after:opacity-0 group-hover:after:opacity-70',
+              edge === 'start' ? 'top-0' : 'bottom-0'
+            )
+          "
+        />
+      </div>
+    </TooltipTrigger>
+    <TooltipContent
+      v-if="showsTooltip"
+      :title="event.title"
+      :subtitle="ctx.formatEventRange(startDate, endDate)"
+    />
+  </Tooltip>
+</template>

@@ -61,6 +61,17 @@ class TestGetItemBookings:
         assert kwargs["returnType"] == "all"
         assert kwargs["item_type"] == "desktop"
         assert kwargs["item_id"] == "desk-1"
+        assert kwargs["returnUnavailable"] is False
+
+    @patch(
+        "api.services.bookings.CommonBookings.get_item_bookings",
+        return_value=[],
+    )
+    def test_forwards_return_unavailable(self, mock_get):
+        BookingsService.get_item_bookings(
+            JWT_PAYLOAD, START, END, "desktop", "desk-1", "all", True
+        )
+        assert mock_get.call_args.kwargs["returnUnavailable"] is True
 
 
 class TestCreateBookingEvent:

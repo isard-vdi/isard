@@ -158,6 +158,13 @@ async def get_booking_desktop(
             alias="returnType",
         ),
     ] = "all",
+    return_unavailable: Annotated[
+        bool,
+        Query(
+            description="Also return the slots of a plan that have no free unit, as unavailable availability events.",
+            alias="returnUnavailable",
+        ),
+    ] = False,
 ):
     try:
         match request.url.path.split("/")[-2]:
@@ -177,6 +184,7 @@ async def get_booking_desktop(
                 item_type,
                 item_id,
                 return_type,
+                return_unavailable,
             )
         )
     except Error:

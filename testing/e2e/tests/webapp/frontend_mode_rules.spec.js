@@ -1588,7 +1588,7 @@ test.describe('Config — Frontend mode rules (admin webapp)', () => {
       expect(await preferredFrontend(page)).toBeNull()
     })
 
-    test('C10: an `actual` user reaches their bookings in the old frontend (CE-03)', async ({
+    test('C10: an `actual` user reaches their bookings in the new frontend (CE-03)', async ({
       apiv4Admin,
       targets,
     }, testInfo) => {
@@ -1608,21 +1608,25 @@ test.describe('Config — Frontend mode rules (admin webapp)', () => {
         (r) => pathOf(r.url()) === '/api/v4/items/bookings' && r.request().method() === 'GET',
         { timeout: 30000 },
       )
-      await page.locator('[data-sidebar="sidebar"] a[href="/booking/summary"]').first().click()
-      await expectOldFrontend(page, '/booking/summary')
+      await page
+        .locator('[data-sidebar="sidebar"] a[href="/frontend/bookings/summary"]')
+        .first()
+        .click()
+      await expectNewFrontend(page, '/frontend/bookings/summary')
       expect((await bookings).status()).toBe(200)
-      await expect(page.locator('#main-layout .calendar-container')).toBeVisible()
+      await expect(page.locator('[data-slot="scheduler-next-button"]')).toBeVisible()
       await expectNoToggler(page)
-      await expect(page).toHaveURL(urlFor('/booking/summary'))
+      await expect(page).toHaveURL(urlFor('/frontend/bookings/summary'))
 
+      // The old route is no longer exempt: `actual` sends it to the new summary.
       await page.goto('/booking/summary')
-      await expectOldFrontend(page, '/booking/summary')
+      await expectNewFrontend(page, '/frontend/bookings/summary')
 
       await page.goto('/desktops')
       await expectNewFrontend(page, '/frontend/desktops')
     })
 
-    test('C11: an `actual` manager reaches the planning in the old frontend', async ({
+    test('C11: an `actual` manager opening the old planning lands on the new one', async ({
       apiv4Admin,
       targets,
     }, testInfo) => {
@@ -1638,11 +1642,20 @@ test.describe('Config — Frontend mode rules (admin webapp)', () => {
       const { page } = await loginWithMode(targets, 'fmre2e_manager', 'actual')
       await expectLanding(page, 'actual')
 
+      const cards = page.waitForResponse(
+        (r) => pathOf(r.url()) === '/api/v4/items/reservables/gpus' && r.request().method() === 'GET',
+        { timeout: 30000 },
+      )
       await page.goto('/planning')
-      await expectOldFrontend(page, '/planning')
-      await expect(page.locator('#main-layout .reservableItemTitle')).toBeVisible()
+      await expectNewFrontend(page, '/frontend/planning')
+      expect((await cards).status()).toBe(200)
+      await expect(
+        page
+          .getByRole('region', { name: /^GPU planning/ })
+          .or(page.locator('[data-slot="planning-no-cards"]')),
+      ).toBeVisible()
       await expectNoToggler(page)
-      await expect(page).toHaveURL(urlFor('/planning'))
+      await expect(page).toHaveURL(urlFor('/frontend/planning'))
 
       await page.goto('/desktops')
       await expectNewFrontend(page, '/frontend/desktops')

@@ -1,71 +1,49 @@
-import { computed, type Ref } from 'vue'
-import { useQuery } from '@tanstack/vue-query'
+import { computed, toValue, type MaybeRefOrGetter } from 'vue'
+import { keepPreviousData, useQueries, useQuery } from '@tanstack/vue-query'
 
 import {
-  getReservablesOptions,
-  getReservableItemsOptions,
-  listEnabledSubitemsOptions,
-  getItemPlansOptions
+  getItemPlanningsOptions,
+  getReservableItemsOptions
 } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
-import type { ApiReservableItem, ApiSubitem, ApiPlan } from '@/lib/planning/adapter'
-import { toPlanCalendarEvents } from '@/lib/planning/adapter'
-import type { CalendarEvent } from '@/lib/booking/adapter'
+import type { TimelineRange } from '@/components/timeline'
+import { toPlan, type GpuCard, type Plan } from '@/lib/planning/adapter'
 
-export function useReservableTypes() {
-  const query = useQuery(getReservablesOptions())
-  const types = computed<string[]>(() => query.data.value?.reservables ?? [])
-  return { types, isLoading: query.isLoading, isError: query.isError }
-}
-
-export function useReservableItems(reservableType: Ref<string>) {
-  const query = useQuery(
-    computed(() => ({
-      ...getReservableItemsOptions({
-        path: { reservable_type: reservableType.value }
-      }),
-      enabled: !!reservableType.value
-    }))
-  )
-  const items = computed<ApiReservableItem[]>(
-    () => (query.data.value?.items as ApiReservableItem[] | undefined) ?? []
-  )
-  return { items, isLoading: query.isLoading, isError: query.isError }
-}
-
-export function useReservableSubitems(reservableType: Ref<string>, itemId: Ref<string>) {
-  const query = useQuery(
-    computed(() => ({
-      ...listEnabledSubitemsOptions({
-        path: { reservable_type: reservableType.value, item_id: itemId.value }
-      }),
-      enabled: !!reservableType.value && !!itemId.value
-    }))
-  )
-  const subitems = computed<ApiSubitem[]>(
-    () => (query.data.value as ApiSubitem[] | undefined) ?? []
-  )
-  return { subitems, isLoading: query.isLoading, isError: query.isError }
-}
-
-export function useItemPlans(itemId: Ref<string>, range: Ref<{ start: string; end: string }>) {
-  const query = useQuery(
-    computed(() => ({
-      ...getItemPlansOptions({
-        path: { item_id: itemId.value }
-      }),
-      enabled: !!itemId.value
-    }))
-  )
-  const plans = computed<ApiPlan[]>(() => (query.data.value as ApiPlan[] | undefined) ?? [])
-  const events = computed<CalendarEvent[]>(() => {
-    const filtered = plans.value.filter((plan) => {
-      const planStart = new Date(plan.start)
-      const planEnd = new Date(plan.end)
-      const rangeStart = new Date(range.value.start)
-      const rangeEnd = new Date(range.value.end)
-      return planStart < rangeEnd && planEnd > rangeStart
-    })
-    return toPlanCalendarEvents(filtered)
+export function useReservableGpus() {
+  const query = useQuery({
+    ...getReservableItemsOptions({ path: { reservable_type: 'gpus' } }),
+    retry: false
   })
-  return { plans, events, isLoading: query.isLoading, isError: query.isError }
+  const cards = computed<GpuCard[]>(() => query.data.value?.items ?? [])
+  return { ...query, cards }
+}
+
+export function useCardPlans(
+  cards: MaybeRefOrGetter<GpuCard[]>,
+  range: MaybeRefOrGetter<TimelineRange | null>
+) {
+  const results = useQueries({
+    queries: computed(() => {
+      const window = toValue(range)
+      if (!window) return []
+      return toValue(cards).map((card) => ({
+        ...getItemPlanningsOptions({
+          path: { reservable_item_id: card.id },
+          query: { start: window.start.toISOString(), end: window.end.toISOString() }
+        }),
+        placeholderData: keepPreviousData,
+        refetchOnWindowFocus: 'always' as const,
+        retry: false
+      }))
+    })
+  })
+
+  const plans = computed<Plan[]>(() =>
+    results.value.flatMap((result) => (result.data?.plannings ?? []).map(toPlan))
+  )
+  const isError = computed(
+    () => results.value.length > 0 && results.value.every((result) => result.isError)
+  )
+  const refetch = () => results.value.forEach((result) => void result.refetch())
+
+  return { plans, isError, refetch }
 }

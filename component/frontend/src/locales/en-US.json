@@ -4,6 +4,16 @@
     "no_equivalent": "No legacy equivalent"
   },
   "router": {
+    "bookings": {
+      "item": {
+        "title": "Bookings",
+        "subtitle": "Book time on a desktop or deployment"
+      },
+      "summary": {
+        "title": "Booking summary",
+        "subtitle": "All your bookings in one calendar"
+      }
+    },
     "notification-title-template": "({n}) {title}",
     "login": {
       "title": "Login"
@@ -110,20 +120,6 @@
       "title": "Shared with you",
       "subtitle": "Start working with deployments created for you"
     },
-    "bookings": {
-      "summary": {
-        "title": "Bookings",
-        "subtitle": "Review all your upcoming and recent bookings"
-      },
-      "item": {
-        "title": "Bookings",
-        "subtitle": "Book time on a desktop or deployment"
-      }
-    },
-    "planning": {
-      "title": "Planning",
-      "subtitle": "Plan availability for reservable resources"
-    },
     "direct-viewer": {
       "title": "Direct viewer"
     },
@@ -139,6 +135,10 @@
     "deployment-visibility": {
       "title": "Desktop visibility",
       "subtitle": "Choose which desktops each user of this deployment can see"
+    },
+    "planning": {
+      "title": "Planning",
+      "subtitle": "Choose which profile each GPU card offers, and when"
     }
   },
   "views": {
@@ -2272,6 +2272,10 @@
       "template-sources": {
         "title": "No desktops ready to become a template",
         "description": "Only stopped persistent desktops that are not part of a deployment can be turned into a template."
+      },
+      "gpu-cards": {
+        "title": "No GPU cards",
+        "description": "There are no GPU cards you can plan yet."
       }
     },
     "filters": {
@@ -3073,17 +3077,13 @@
       }
     },
     "bookings": {
-      "summary": {
-        "title": "All your bookings"
-      },
       "item": {
         "event-titles": {
           "available": "Available",
-          "unavailable": "Unavailable",
+          "full": "Fully booked",
+          "no-plan": "No plan",
           "overridable": "Overridable"
         },
-        "enough-units": "Enough units",
-        "units": "units",
         "split-labels": {
           "availability": "Availability",
           "bookings": "Bookings"
@@ -3094,44 +3094,158 @@
           },
           "forbid-time": "Advance time needed",
           "max-time": "Maximum booking time",
-          "max-items": "Maximum bookings"
+          "max-items": "Maximum bookings",
+          "minutes": "{count} min"
         },
+        "no-gpu-profile": {
+          "title": "Nothing to book",
+          "desktop": "This desktop has no GPU profile, so it can't be booked.",
+          "deployment": "This deployment has no GPU profile, so it can't be booked."
+        },
+        "nothing-bookable": "Nothing can be booked on these dates.",
+        "all-booked": "Everything is booked on these dates.",
         "modal": {
           "title": "Title",
+          "title-placeholder": "Enter a title",
           "start-date": "Start date",
           "start-time": "Start time",
           "end-date": "End date",
           "end-time": "End time",
-          "profile": "Profile",
-          "select-profile": "Please select a profile",
           "create": {
             "modal-title": "Add booking",
-            "button": "Add booking"
+            "button": "Add booking",
+            "success": "Booking created",
+            "description": "Choose when the booking starts and ends.",
+            "overridable-warning": "This time includes bookings with a lower priority. If you continue, they may be affected.",
+            "start-adjusted": "The start was moved to {time} because the booking requires {minutes} minutes' notice.",
+            "overlap": "There is already a booking at this time."
           },
-          "edit": {
-            "modal-title": "Edit booking",
-            "button": "Save changes"
-          },
-          "view": {
-            "modal-title": "View booking"
+          "details": {
+            "modal-title": "Booking"
           },
           "delete": {
-            "button": "Delete"
+            "button": "Delete",
+            "success": "Booking deleted"
           },
           "cancel": "Cancel"
-        },
-        "new-planning": {
-          "bookable-type": "Bookable type",
-          "bookable-item": "Item name"
         }
       },
       "errors": {
-        "forbid": "You need more advance time in order to create the booking",
-        "maximum-time": "You can't create a reservation for that long",
-        "end-before-start": "The booking end time can't be before the start time",
-        "minimum-time": "The booking must last at least 5 minutes",
         "past-booking": "Can't create a booking in the past",
-        "no-availability": "There is no availability in the selected time slot"
+        "end-before-start": "The booking end time can't be before the start time",
+        "minimum-time": "The booking must last at least 5 minutes"
+      },
+      "summary": {
+        "empty": "You have no bookings in this period.",
+        "open-desktop": "Open desktop bookings",
+        "open-deployment": "Open deployment bookings",
+        "filter": {
+          "label": "Show bookings of",
+          "placeholder": "Search desktops and deployments",
+          "group-desktop": "Desktops",
+          "group-deployment": "Deployments",
+          "all-hidden": "All items are hidden. Pick some above to see their bookings."
+        }
+      }
+    },
+    "calendar": {
+      "previous": "Previous",
+      "today": "Today",
+      "next": "Next",
+      "views": {
+        "month": "Month",
+        "week": "Week",
+        "day": "Day"
+      },
+      "retry": "Retry",
+      "more": "+{count} more",
+      "label": "Calendar",
+      "views-label": "Calendar view"
+    },
+    "scheduler": {
+      "month": "Month",
+      "year": "Year"
+    },
+    "timeline": {
+      "day": "Day",
+      "week-short": "W{number}",
+      "zoom-label": "Time scale",
+      "zooms": {
+        "hour": "Hour",
+        "day": "Day",
+        "week": "Week",
+        "month": "Month"
+      }
+    },
+    "planning": {
+      "modal": {
+        "create-title": "New plan",
+        "edit-title": "Plan",
+        "create-description": "Make a GPU card available for one profile during a time window.",
+        "card": "GPU card",
+        "select-card": "Select a GPU card",
+        "profile": "Profile",
+        "select-profile": "Select a profile",
+        "start-date": "Start date",
+        "start-time": "Start time",
+        "end-date": "End date",
+        "end-time": "End time",
+        "started": "This plan has already started, so only its end can change.",
+        "finished": "This plan has finished, so it can only be deleted.",
+        "moved-to-now": "The time you picked has already passed, so the plan now starts at the next available time. Check the dates before creating it.",
+        "bookings": "Bookings in this plan: {count}",
+        "cancel": "Cancel",
+        "create": "Create plan",
+        "save": "Save",
+        "delete": "Delete",
+        "back": "Back"
+      },
+      "new": "New plan",
+      "units": "{n} unit | {n} units",
+      "timeline": {
+        "label": "GPU planning",
+        "row-header": "GPU card"
+      },
+      "forbidden": {
+        "title": "You can't manage plans",
+        "description": "Ask an administrator for permission to manage the GPU plans of your category."
+      },
+      "errors": {
+        "finished": "A finished plan can't be changed.",
+        "started": "This plan has already started, so only its end can change.",
+        "past-start": "A plan can't start in the past.",
+        "end-before-start": "The end must be after the start.",
+        "too-short": "A plan must last at least 5 minutes.",
+        "overlap": "Another plan already uses this GPU card at that time."
+      },
+      "confirm": {
+        "change-title": "Change this plan?",
+        "change-dates": "The plan will run from {start} to {end}.",
+        "change-count": "{n} booking falls outside the new dates and will be cancelled. | {n} bookings fall outside the new dates and will be cancelled.",
+        "change-unknown": "Bookings that fall outside the new dates will be cancelled.",
+        "change-none": "No bookings are affected.",
+        "change": "Change plan",
+        "delete-title": "Delete this plan?",
+        "delete-count": "Its booking will be cancelled. | Its {n} bookings will be cancelled.",
+        "delete-none": "It has no bookings.",
+        "delete-unknown": "All its bookings will be cancelled.",
+        "delete": "Delete plan"
+      },
+      "toasts": {
+        "created": "Plan created",
+        "updated": "Plan updated",
+        "updated-cancelled": "Plan updated. {n} booking was cancelled. | Plan updated. {n} bookings were cancelled.",
+        "deleted": "Plan deleted"
+      },
+      "bookings-table": {
+        "search": "Search bookings",
+        "user": "User",
+        "category": "Category",
+        "title": "Title",
+        "units": "Units",
+        "start": "Start",
+        "end": "End",
+        "no-results": "No bookings match the search."
       }
     },
     "notification-modal": {
@@ -3296,6 +3410,9 @@
     },
     "locale-switch": {
       "save-error": "Could not save the language. The previous one is kept."
+    },
+    "modal": {
+      "close": "Close"
     }
   },
   "authentication": {
@@ -3603,21 +3720,15 @@
         "booking_desktop_delete_stop": "The desktop must be stopped to delete this booking",
         "booking_deployment_delete_stop": "The deployment must be stopped to delete this booking",
         "not_found": "Booking not found",
-        "booking_exceeds_max_time": "You can't book the GPU for that long. Pick an earlier end time."
-      }
-    },
-    "planning": {
-      "errors": {
-        "generic": "An error has occurred",
-        "conflict": "The plan overlaps with an existing plan",
-        "invalid_date_range": "The date range is invalid",
-        "invalid_start_date": "The start date is invalid",
-        "invalid_end_date": "The end date is invalid",
-        "incorrect_new_plan_body_data": "The plan data is incorrect",
-        "unable_to_insert": "Unable to create the plan",
-        "reservable_item_not_found": "The reservable item was not found",
-        "no_available_profile": "No available profile for this item",
-        "not_found": "Plan not found"
+        "booking_exceeds_max_time": "You can't book the GPU for that long. Pick an earlier end time.",
+        "deployment_reservables_not_equal": "The desktops in this deployment have different GPU profiles, so it can't be booked.",
+        "booking_overlaps": "Your booking overlaps with another booking on this GPU",
+        "booking_too_short": "The booking must last at least 5 minutes",
+        "booking_in_the_past": "Can't create a booking in the past",
+        "booking_within_forbid_time": "You need more advance time in order to create the booking",
+        "booking_end_before_start": "The booking end time can't be before the start time",
+        "booking_now_deployment": "A deployment member can't book this desktop to start it now",
+        "no_reservables": "This desktop has no GPU profile to book."
       }
     },
     "edit-deployment": {
@@ -3654,6 +3765,23 @@
         "storage_fix_not_needed": "The disk no longer needs this fix.",
         "storage_fix_in_progress": "The disk is already being worked on. Wait until it finishes.",
         "generic": "The disk could not be fixed. Please try again."
+      }
+    },
+    "planning": {
+      "errors": {
+        "generic": "An error has occurred",
+        "conflict": "Another plan already uses this GPU card at that time.",
+        "not_found": "Plan not found",
+        "forbidden": "You don't have permission to manage plans on this GPU card.",
+        "insufficient_permissions": "You don't have permission to manage plans on this GPU card.",
+        "invalid_date_range": "The end must be after the start.",
+        "invalid_start_date": "The start date is not valid.",
+        "invalid_end_date": "The end date is not valid.",
+        "plan_in_the_past": "A plan can't end in the past.",
+        "subitem_not_enabled_on_item": "This GPU card doesn't offer that profile.",
+        "reservable_item_not_found": "GPU card not found",
+        "incorrect_new_plan_body_data": "The plan data is not valid.",
+        "unable_to_insert": "The plan couldn't be saved."
       }
     }
   },
