@@ -65,7 +65,7 @@ def notify_mail(payload, json: notifier.NotifyMailRequest):
     if not is_smtp_enabled():
         return notifier.NotifyMailResponse()
     user = get_user(json.user_id)
-    if not user.get("email"):
+    if not user.email:
         raise Error("bad_request", "The given user does not have an email address.")
     email_html = render_template(
         "email/base.html",
@@ -78,7 +78,7 @@ def notify_mail(payload, json: notifier.NotifyMailRequest):
         user_id=json.user_id,
         job_kwargs={
             "kwargs": {
-                "address": [user.get("email")],
+                "address": [user.email],
                 "subject": json.subject,
                 "text": json.text,
                 "html": email_html,
@@ -231,7 +231,7 @@ def delete_gpu(payload, json: notifier.NotifyDeleteGPUMailRequest):
         return notifier.NotifyDeleteGPUMailResponse()
 
     user = get_user(json.user_id)
-    if not user.get("email"):
+    if not user.email:
         app.logger.error(
             "The given user does not have an email address: %s. Unable to send deleted GPU notification",
             json.user_id,
@@ -311,7 +311,7 @@ def delete_gpu(payload, json: notifier.NotifyDeleteGPUMailRequest):
         task="mail",
         job_kwargs={
             "kwargs": {
-                "address": [user.get("email")],
+                "address": [user.email],
                 "subject": email_content["title"],
                 "text": json.text,
                 "html": email_html,
