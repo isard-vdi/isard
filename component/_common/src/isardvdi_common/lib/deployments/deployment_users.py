@@ -285,8 +285,33 @@ class DeploymentUsers(RethinkSharedConnection):
             if template:
                 DesktopsProcessed.assert_template_usable(template)
 
+    @staticmethod
+    def same_allowed(stored: dict | None, sent: dict) -> bool:
+        """Whether ``sent`` grants the deployment to the same users and groups.
+
+        The edit form sends the stored alloweds back, and the apiv4 schema
+        dedups lists through a set, so lists are compared without order.
+        """
+
+        def normalize(value):
+            return frozenset(value) if isinstance(value, list) else value
+
+        stored = stored or {}
+        return all(
+            normalize(stored.get(key, False)) == normalize(sent.get(key, False))
+            for key in ("users", "groups")
+        )
+
     @classmethod
-    def edit_deployment_users(cls, payload, deployment_id, allowed, *, recreate=True):
+    def edit_deployment_users(
+        cls, payload, deployment_id, allowed, *, create_desktops=True
+    ) -> list[str]:
+        """Save the alloweds, delete the removed users' desktops and return
+        the ids of the users the edit adds.
+
+        Only the added users get desktops: a desktop the owner deleted stays
+        deleted until the deployment is recreated.
+        """
         deployment = Caches.get_document("deployments", deployment_id)
         if not deployment:
             raise Error(
@@ -298,6 +323,9 @@ class DeploymentUsers(RethinkSharedConnection):
             deployment = (
                 r.table("deployments").get(deployment_id).run(cls._rdb_connection)
             )
+
+        if cls.same_allowed(deployment.get("allowed"), allowed):
+            return []
 
         # Reject before mutating ``allowed`` below.
         cls.assert_recipe_templates_usable(deployment)
@@ -354,5 +382,13 @@ class DeploymentUsers(RethinkSharedConnection):
                 desktops_ids=desktops_ids,
                 permanent=True,
             )
-        if recreate:
-            DeploymentsProcessed.recreate(payload, deployment_id)
+
+        old_user_ids = {user["id"] for user in old_users}
+        added_user_ids = [
+            user["id"] for user in new_users if user["id"] not in old_user_ids
+        ]
+        if create_desktops and added_user_ids:
+            DeploymentsProcessed.create_added_desktops(
+                payload, deployment_id, user_ids=added_user_ids
+            )
+        return added_user_ids

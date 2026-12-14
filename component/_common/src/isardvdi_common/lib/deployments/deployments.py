@@ -26,6 +26,7 @@ import os
 import time
 import traceback
 import uuid
+from collections.abc import Collection
 from datetime import datetime, timedelta, timezone
 
 from cachetools import cached
@@ -1001,6 +1002,29 @@ class DeploymentsProcessed(RethinkSharedConnection):
             cls.create_deployment_desktops(deployment_tag, [desktop], users)
 
     @classmethod
+    def create_added_desktops(
+        cls,
+        payload: dict,
+        deployment_id: str,
+        *,
+        user_ids: Collection[str] = (),
+        tag_desktop_ids: Collection[str] = (),
+    ) -> None:
+        """Create only the desktops an edit adds to the deployment.
+
+        Every allowed user gets the recipes in ``tag_desktop_ids``, and the
+        users in ``user_ids`` get every recipe. Any other missing desktop was
+        deleted on purpose and stays deleted: restoring it is ``recreate``'s
+        job.
+        """
+        _, plan = cls._prepare_recreate(payload, deployment_id)
+        for deployment_tag, desktop, users in plan:
+            if desktop["tag_desktop_id"] not in tag_desktop_ids:
+                users = [user for user in users if user["id"] in user_ids]
+            if users:
+                cls.create_deployment_desktops(deployment_tag, [desktop], users)
+
+    @classmethod
     def count_recreate_desktops(cls, payload, deployment_id):
         """Number of desktops a ``recreate`` would actually create.
 
@@ -1939,7 +1963,10 @@ class DeploymentsProcessed(RethinkSharedConnection):
         allowed: dict,
         new_desktops: int,
     ) -> None:
-        """Only users getting a new desktop count towards group and category limits."""
+        """Count towards group and category limits every allowed user for a new
+        recipe, otherwise every allowed user without a desktop in the
+        deployment, deleted ones included: an edit only creates the added
+        users' desktops, but a later recreate creates them all."""
         users = DeploymentUsers.get_selected_users(
             payload,
             allowed,
@@ -1979,9 +2006,10 @@ class DeploymentsProcessed(RethinkSharedConnection):
         *,
         skip_name_check: bool = False,
         allowed: dict | None = None,
-    ):
+    ) -> list[str]:
         """
-        Add new desktops to an existing deployment's create_dict list
+        Add new desktops to an existing deployment's create_dict list and
+        return their tag_desktop_ids
         """
         if not Caches.get_document("deployments", deployment_id):
             raise Error(
@@ -2042,7 +2070,7 @@ class DeploymentsProcessed(RethinkSharedConnection):
             ).run(cls._rdb_connection)
         Caches.invalidate_cache("deployments", deployment_id)
 
-        return deployment["id"]
+        return [desktop["tag_desktop_id"] for desktop in parsed_desktops]
 
     @classmethod
     def edit_deployment_data(
@@ -2050,9 +2078,10 @@ class DeploymentsProcessed(RethinkSharedConnection):
         payload: dict,
         deployment_id: str,
         data: dict,
-    ):
+    ) -> list[str]:
         """
-        Edit the deployment data without modifying it's desktops
+        Edit the deployment data without creating desktops; return the ids of
+        the users the edit adds so the caller creates theirs
         """
         deployment = Caches.get_document("deployments", deployment_id)
         if not deployment:
@@ -2062,12 +2091,13 @@ class DeploymentsProcessed(RethinkSharedConnection):
                 traceback.format_exc(),
             )
 
+        added_user_ids = []
         if "allowed" in data:
-            DeploymentUsers.edit_deployment_users(
+            added_user_ids = DeploymentUsers.edit_deployment_users(
                 payload=payload,
                 deployment_id=deployment_id,
                 allowed=data.pop("allowed"),
-                recreate=False,
+                create_desktops=False,
             )
 
         if "visible" in data:
@@ -2087,6 +2117,8 @@ class DeploymentsProcessed(RethinkSharedConnection):
                     {"tag_visible": data["tag_visible"]}
                 ).run(cls._rdb_connection)
 
+        return added_user_ids
+
     @classmethod
     def validate_deployment_edit(
         cls,
@@ -2104,7 +2136,7 @@ class DeploymentsProcessed(RethinkSharedConnection):
             )
 
         desktops_to_create = data.get("desktops_to_create") or []
-        # recreate builds the new users' desktops from every remaining recipe
+        # The added desktops are planned from every remaining recipe
         if "allowed" in data or desktops_to_create:
             DeploymentUsers.assert_recipe_templates_usable(
                 deployment,
@@ -2122,7 +2154,7 @@ class DeploymentsProcessed(RethinkSharedConnection):
         if desktops_to_create:
             cls._parse_new_deployment_desktops(payload, desktops_to_create)
 
-        # recreate creates the new users' desktops
+        # The added users and recipes get new desktops
         if "allowed" in data or desktops_to_create:
             cls._check_deployment_quota(
                 payload,
