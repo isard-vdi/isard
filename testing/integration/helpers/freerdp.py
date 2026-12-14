@@ -28,15 +28,23 @@ def ensure_image() -> None:
     ):
         return
     dockerfile = (
-        f"FROM {ALPINE}\nRUN apk add --no-cache freerdp xvfb xvfb-run xdotool\n"
+        f"FROM {ALPINE}\nARG ALPINE_MIRROR\n"
+        'RUN if [ -n "$ALPINE_MIRROR" ]; then sed -i -E '
+        '"s#https?://dl-cdn.alpinelinux.org/alpine#$ALPINE_MIRROR#" /etc/apk/repositories; fi'
+        " && apk add --no-cache freerdp xvfb xvfb-run xdotool\n"
     )
     subprocess.run(
-        ["docker", "build", "-t", IMAGE, "-"],
+        ["docker", "build", *build_args(), "-t", IMAGE, "-"],
         input=dockerfile.encode(),
         check=True,
         capture_output=True,
-        timeout=900,
+        timeout=300,
     )
+
+
+def build_args() -> list[str]:
+    mirror = os.environ.get("ALPINE_MIRROR")
+    return ["--build-arg", f"ALPINE_MIRROR={mirror}"] if mirror else []
 
 
 def attempt_login(
