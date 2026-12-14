@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import pytest
 from api.dependencies.alloweds import (
+    deployment_user_sees_only_visible,
     is_allowed_deployment_id_and_user_id,
     owns_deployment_id,
 )
@@ -683,3 +685,63 @@ def test_set_deployment_visibility_requires_visible(monkeypatch, test_client):
 
     # The app maps request-validation errors to 400, not FastAPI's 422.
     assert response.status_code == 400
+
+
+@pytest.mark.parametrize(
+    "user_id, role_id, owner_category, can_book",
+    [
+        ("member", "user", "default", False),
+        ("other", "advanced", "default", False),
+        ("other", "manager", "elsewhere", False),
+        ("owner", "advanced", "default", True),
+        ("co-owner", "advanced", "default", True),
+        ("other", "manager", "default", True),
+        ("other", "admin", "elsewhere", True),
+    ],
+)
+def test_get_deployment_user_desktops_tells_who_can_book(
+    monkeypatch, test_client, user_id, role_id, owner_category, can_book
+):
+    from api import app
+
+    documents = {
+        "deployments": {"id": "dep-1", "user": "owner", "co_owners": ["co-owner"]},
+        "users": {"id": "owner", "category": owner_category},
+    }
+    monkeypatch.setattr(
+        "isardvdi_common.helpers.helpers.Caches.get_document",
+        lambda table, *_a, **_k: documents[table],
+    )
+    user = {"id": "member", "name": "Member", "photo": "", "username": "member"}
+    monkeypatch.setattr(
+        "api.services.deployments.DeploymentService.get_deployment_user_desktops",
+        staticmethod(
+            lambda deployment_id, user_id, only_visible=False: {
+                "info": {
+                    "id": "dep-1",
+                    "name": "GPU deployment",
+                    "tag_visible": True,
+                    "user": user,
+                    "owner": user,
+                    "needs_booking": True,
+                    "next_booking_start": None,
+                    "next_booking_end": None,
+                    "booking_id": False,
+                },
+                "desktops": [],
+            }
+        ),
+    )
+    monkeypatch.setitem(
+        app.dependency_overrides, deployment_user_sees_only_visible, lambda: True
+    )
+
+    response = test_client(
+        url="/item/deployment/dep-1/desktops/user/member",
+        jwt=MockJWT(user_id=user_id, role_id=role_id),
+    )
+
+    assert response.status_code == 200
+    info = response.json()["info"]
+    assert info["needs_booking"] is True
+    assert info["can_book"] is can_book

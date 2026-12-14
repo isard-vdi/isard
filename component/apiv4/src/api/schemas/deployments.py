@@ -673,6 +673,22 @@ class UserDeploymentInfo(BaseModel):
         description="List of permissions the user has over the deployment desktops",
         default=[],
     )
+    needs_booking: bool = Field(
+        default=False, description="Indicates if the deployment needs booking"
+    )
+    next_booking_start: Optional[datetime] = Field(
+        default=None, description="Start time of the next deployment booking"
+    )
+    next_booking_end: Optional[datetime] = Field(
+        default=None, description="End time of the next deployment booking"
+    )
+    booking_id: Optional[str | bool] = Field(
+        default=None, description="ID of the current booking, if any"
+    )
+    can_book: bool = Field(
+        default=False,
+        description="Indicates if the requester is allowed to book the deployment",
+    )
 
 
 class UserDeploymentDesktop(BaseModel):

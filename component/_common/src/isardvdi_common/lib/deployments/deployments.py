@@ -43,6 +43,7 @@ from isardvdi_common.helpers.recycle_bin import Helpers as RecycleBinHelpers
 from isardvdi_common.helpers.recycle_bin import RecycleBinDeploymentDesktops
 from isardvdi_common.helpers.rules import get_unused_item_timeout
 from isardvdi_common.helpers.synchronized_cache import SynchronizedTTLCache
+from isardvdi_common.lib.bookings.bookings import BookingsProcessed
 from isardvdi_common.lib.deployments.deployment_desktops import (
     DeploymentDesktopsProcessed,
 )
@@ -51,11 +52,10 @@ from isardvdi_common.lib.domains.desktops.desktop_direct_viewer import (
     DesktopDirectViewer,
 )
 from isardvdi_common.lib.domains.desktops.desktop_viewers import DesktopViewers
-from isardvdi_common.lib.domains.desktops.desktops import DesktopsProcessed
 from isardvdi_common.lib.domains.desktops.desktops import (
-    DesktopsProcessed as CommonDesktops,
+    DesktopsProcessed,
+    validate_reservables_vgpus,
 )
-from isardvdi_common.lib.domains.desktops.desktops import validate_reservables_vgpus
 from isardvdi_common.lib.domains.templates.templates import TemplatesProcessed
 from isardvdi_common.models.deployment import (
     Deployment,
@@ -83,15 +83,37 @@ class DeploymentsProcessed(RethinkSharedConnection):
     def _parse_booking(cls, deployment_id):
         # TODO(separate-common-classes): move to a helpers class
         deployment_domains = Caches.get_cached_deployment_desktops(deployment_id)
-        if not len(deployment_domains):
+        needs_booking = any(
+            any(((desktop.get("create_dict") or {}).get("reservables") or {}).values())
+            for desktop in deployment_domains
+        )
+        # A desktop of the deployment can also hold a booking of its own
+        bookings = (
+            BookingsProcessed.get_cached_deployment_bookings(deployment_id)
+            if needs_booking
+            else []
+        )
+        if not bookings:
             return {
-                "needs_booking": False,
+                "needs_booking": needs_booking,
                 "next_booking_start": None,
                 "next_booking_end": None,
                 "booking_id": False,
             }
-        desktop = deployment_domains[0]
-        return CommonDesktops._parse_desktop_booking(desktop)
+        booking_ids = {booking["id"] for booking in bookings}
+        return {
+            "needs_booking": True,
+            "next_booking_start": bookings[0]["start"].strftime("%Y-%m-%dT%H:%M%z"),
+            "next_booking_end": bookings[0]["end"].strftime("%Y-%m-%dT%H:%M%z"),
+            "booking_id": next(
+                (
+                    desktop["booking_id"]
+                    for desktop in deployment_domains
+                    if desktop.get("booking_id") in booking_ids
+                ),
+                False,
+            ),
+        }
 
     @classmethod
     def get_deployment_or_none(cls, deployment_id, desktops=True):
@@ -537,6 +559,7 @@ class DeploymentsProcessed(RethinkSharedConnection):
 
         return {
             **deployment_info,
+            **cls._parse_booking(deployment_id),
             **{
                 "user": {
                     "id": user.get("id"),

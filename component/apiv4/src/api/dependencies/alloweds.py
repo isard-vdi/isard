@@ -277,6 +277,19 @@ async def deployment_user_sees_only_visible(
     )
 
 
+async def can_book_deployment(
+    payload: str = Depends(has_token),
+    deployment_id: str = Path(...),
+) -> bool:
+    """
+    Whether the requester passes the check that booking the deployment makes.
+    """
+    try:
+        return _owns_booking_item(payload, "deployment", deployment_id)
+    except Error:
+        return False
+
+
 def allowed_deployment_action(action: str = "recreate"):
 
     async def checker(
