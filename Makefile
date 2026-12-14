@@ -218,6 +218,10 @@ test-vmalert:
 	docker run --rm -v "$$(pwd)/docker/vmalert/rules:/rules" -w /rules \
 	  victoriametrics/vmalert-tool:$$VER unittest --files "/rules/*.test.yml"
 
+.PHONY: ci-test-ovs-behaviour
+ci-test-ovs-behaviour:
+	python3 -m pytest testing/ovs -q --tb=short --junitxml=testing/ovs/report.xml
+
 # Recovery-trap suite for docker/storage/utils/sparsify. Pure bash, so pytest
 # never sees it, and it needs real qcow2 images and a live lock holder: qemu-img
 # and qemu-io must exist.

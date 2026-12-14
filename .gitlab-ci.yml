@@ -316,6 +316,9 @@ unit-test-python:
         COVERAGE_DIR: component/apiv4-client
       - COMPONENT: vpn
         COVERAGE_DIR: docker/vpn
+        # The OVS setup scripts are #!/bin/bash and their tests run them for
+        # real; the runtime image has bash, this one does not.
+        EXTRA_APK_PACKAGES: "bash"
       - COMPONENT: storage
         COVERAGE_DIR: docker/storage
         EXTRA_APK_PACKAGES: "qemu-img rsync util-linux-misc"
@@ -325,6 +328,7 @@ unit-test-python:
         COVERAGE_DIR: sysadm/anonymize-db
       - COMPONENT: hypervisor
         COVERAGE_DIR: docker/hypervisor
+        EXTRA_APK_PACKAGES: "bash"
       - COMPONENT: backupninja
         COVERAGE_DIR: docker/backupninja
         EXTRA_APK_PACKAGES: "borgbackup"
@@ -364,6 +368,35 @@ unit-test-vmalert:
     - '[ -n "$runtime" ] || { echo "FAIL: cannot read the runtime vmalert pin from docker-compose-parts/monitor.yml"; exit 1; }'
     - '[ "$runtime" = "$tool" ] || { echo "FAIL: vmalert-tool $tool != runtime vmalert $runtime (docker-compose-parts/monitor.yml) — bump this job image and monitor.yml together"; exit 1; }'
     - /vmalert-tool-prod unittest --files "docker/vmalert/rules/*.test.yml"
+
+.ovs-behaviour-job:
+  # ovs-vswitchd on a dummy datapath: no kernel module, no privileges, no NIC.
+  # Both OVS lines, because what differs between them is what these assert.
+  stage: unit-test
+  needs: []
+  image: alpine:3.24@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+  variables:
+    OVS_PACKAGE: openvswitch
+  before_script:
+    - echo "@community https://dl-cdn.alpinelinux.org/alpine/edge/community" >> /etc/apk/repositories
+    - apk add --no-cache "$OVS_PACKAGE" bash python3 py3-pytest make
+    - ovs-vsctl --version | head -1
+  script:
+    - make ci-test-ovs-behaviour
+  artifacts:
+    when: always
+    reports:
+      junit: testing/ovs/report.xml
+
+unit-test-ovs-behaviour-3.7:
+  extends: .ovs-behaviour-job
+
+unit-test-ovs-behaviour-4.0:
+  # The reference line: the same package and constraint the hypervisor, vpn and
+  # bastion images install, so a break here is a break in what ships.
+  extends: .ovs-behaviour-job
+  variables:
+    OVS_PACKAGE: openvswitch@community=~4.0
 
 unit-test-sparsify:
   stage: unit-test

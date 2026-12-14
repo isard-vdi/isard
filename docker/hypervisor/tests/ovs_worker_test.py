@@ -251,7 +251,7 @@ def _worker_ready_for_flow_add(monkeypatch, captured_flows, captured_meters):
         ("del-flows", tuple(matches))
     )
 
-    def fake_create_meters_batch(specs):
+    def fake_create_meters_batch(specs, in_place=False):
         captured_meters.extend(specs)
         return list(specs)
 
@@ -1036,3 +1036,698 @@ def test_flow_add_mac_spoofing_unicast_meter_unchanged(monkeypatch):
         ),
     )
     assert _meter_rate(meters, _METER_UNICAST) == ovs_worker.MAC_SPOOF_UNICAST_RATE
+
+
+# --------------------------------------------------------------------------
+# Lifecycle against a restarted or dead ovs-vswitchd
+# --------------------------------------------------------------------------
+
+
+def _cp(returncode=0, stdout=b""):
+    return type("CP", (), {"returncode": returncode, "stdout": stdout, "stderr": b""})()
+
+
+def _queueing_worker(monkeypatch, tmp_path, flows, meters):
+    from queue import PriorityQueue
+
+    monkeypatch.setattr(ovs_worker, "LOG_FILE", tmp_path / "worker.log")
+    worker = _worker_ready_for_flow_add(monkeypatch, flows, meters)
+    worker.process_queue = PriorityQueue()
+    worker._task_counter = 0
+    worker.stats = {"processed": 0, "skipped": 0, "coalesced": 0}
+    worker.deleted_ports = []
+    worker._del_ports_batch = lambda infos: worker.deleted_ports.extend(infos) or 0
+    return worker
+
+
+def _drain(worker):
+    while not worker.process_queue.empty():
+        _, _, task = worker.process_queue.get()
+        task()
+
+
+@pytest.mark.parametrize("reconnects", [1, 2])
+def test_reconnect_of_a_running_domain_keeps_its_flows_and_ports(
+    monkeypatch, tmp_path, reconnects
+):
+    flows, meters = [], []
+    worker = _queueing_worker(monkeypatch, tmp_path, flows, meters)
+    xml = _domain_xml_with_vlan("52:54:00:00:20:01", "4095")
+    worker._flow_add("dom", xml)
+    before = list(worker.domains["dom"].flows)
+
+    for _ in range(reconnects):
+        worker._handle_event({"domain": "dom", "status": "reconnect", "xml": xml})
+        _drain(worker)
+
+    state = worker.domains.get("dom")
+    assert state is not None and state.running, "reconnect left the domain unmanaged"
+    assert state.flows == before
+    assert worker.deleted_ports == []
+
+
+def test_reconnect_of_an_unknown_domain_adds_it(monkeypatch, tmp_path):
+    flows, meters = [], []
+    worker = _queueing_worker(monkeypatch, tmp_path, flows, meters)
+    xml = _domain_xml_with_vlan("52:54:00:00:20:03", "4095")
+    worker._handle_event({"domain": "dom", "status": "reconnect", "xml": xml})
+    _drain(worker)
+    assert worker.domains["dom"].running and flows
+
+
+def test_flow_add_reads_the_geneve_ofport_again(monkeypatch):
+    flows, meters = [], []
+    worker = _worker_ready_for_flow_add(monkeypatch, flows, meters)
+    worker.geneve_port = "1"
+    monkeypatch.setenv("DOMAIN", "")
+    fake = ovs_worker.subprocess.run
+
+    def geneve_moved(cmd, **kwargs):
+        if cmd == ["ovs-vsctl", "get", "Interface", "vpn-geneve", "ofport"]:
+            return _cp(stdout="3\n")
+        return fake(cmd, **kwargs)
+
+    monkeypatch.setattr(ovs_worker.subprocess, "run", geneve_moved)
+    worker._flow_add("dom", _domain_xml_with_vlan("52:54:00:00:20:02", "4095"))
+
+    delivery = [f for f in flows if "priority=221," in f]
+    assert delivery and all("in_port=3," in f for f in delivery), delivery
+
+
+def test_flow_add_against_a_dead_ovs_vswitchd_adds_no_port(monkeypatch):
+    flows, meters = [], []
+    worker = _worker_ready_for_flow_add(monkeypatch, flows, meters)
+    added = []
+    worker._add_port_to_ovs = lambda *a, **k: added.append(a) or True
+    fake = ovs_worker.subprocess.run
+
+    def vswitchd_dead(cmd, **kwargs):
+        if cmd[0] == "ovs-appctl":
+            return _cp(returncode=1)
+        return fake(cmd, **kwargs)
+
+    monkeypatch.setattr(ovs_worker.subprocess, "run", vswitchd_dead)
+    worker._flow_add("dom", _domain_xml_with_vlan("52:54:00:00:20:04", "4095"))
+
+    assert added == []
+    assert not worker.domains["dom"].running
+
+
+def test_an_add_port_timeout_is_a_failed_port_not_a_crash(monkeypatch):
+    worker = _worker_without_init()
+
+    def hung(cmd, **kwargs):
+        if "add-port" in cmd:
+            raise ovs_worker.subprocess.TimeoutExpired(cmd, 5)
+        return _cp(returncode=1 if "port-to-br" in cmd else 0)
+
+    monkeypatch.setattr(ovs_worker.subprocess, "run", hung)
+    assert worker._add_port_to_ovs("vnet1", vlan_tag=4095) is False
+
+
+def _resyncing_worker(monkeypatch, tmp_path, flows, meters):
+    worker = _queueing_worker(monkeypatch, tmp_path, flows, meters)
+    worker.last_stats_time = 0
+    worker.stats_interval = 3600
+    for n in (1, 2):
+        worker._flow_add(
+            f"dom{n}", _domain_xml_with_vlan(f"52:54:00:00:30:0{n}", "4095")
+        )
+    worker._start_processor_thread()
+    return worker
+
+
+def _record_virsh(monkeypatch, virsh, add_flows_fails=False):
+    fake = ovs_worker.subprocess.run
+
+    def run(cmd, **kwargs):
+        if cmd[0] == "virsh":
+            virsh.append(cmd[1:])
+            return _cp()
+        if add_flows_fails and "add-flows" in cmd:
+            raise ovs_worker.subprocess.CalledProcessError(1, cmd)
+        return fake(cmd, **kwargs)
+
+    monkeypatch.setattr(ovs_worker.subprocess, "run", run)
+    monkeypatch.setattr(ovs_worker.time, "sleep", lambda s: None)
+
+
+def test_a_resync_reapplies_every_running_domain_and_renews_dhcp(monkeypatch, tmp_path):
+    flows, meters = [], []
+    worker = _resyncing_worker(monkeypatch, tmp_path, flows, meters)
+    installed = list(flows)
+    flows.clear()
+    virsh = []
+    _record_virsh(monkeypatch, virsh)
+
+    reply = worker._handle_event({"domain": "*", "status": "resync", "bounce": True})
+
+    assert reply == {"ok": True, "domains": 2, "failed": []}
+    assert sorted(flows) == sorted(installed)
+    assert all(worker.domains[d].running for d in ("dom1", "dom2"))
+    assert "*" not in worker.domains
+    assert virsh == [
+        ["domif-setlink", "dom1", "vnet42", "down"],
+        ["domif-setlink", "dom2", "vnet42", "down"],
+        ["domif-setlink", "dom1", "vnet42", "up"],
+        ["domif-setlink", "dom2", "vnet42", "up"],
+    ]
+
+
+def test_a_resync_that_cannot_reapply_a_live_desktop_reports_failure(
+    monkeypatch, tmp_path
+):
+    flows, meters = [], []
+    worker = _resyncing_worker(monkeypatch, tmp_path, flows, meters)
+    worker._get_port_ofport = lambda port, retries=3: _OFPORT
+    virsh = []
+    _record_virsh(monkeypatch, virsh, add_flows_fails=True)
+
+    reply = worker._handle_event({"domain": "*", "status": "resync", "bounce": True})
+
+    assert reply["ok"] is False
+    assert sorted(reply["failed"]) == ["dom1", "dom2"]
+    assert virsh == []
+
+
+def test_a_resync_drops_a_desktop_whose_ports_are_gone(monkeypatch, tmp_path):
+    flows, meters = [], []
+    worker = _resyncing_worker(monkeypatch, tmp_path, flows, meters)
+    worker._add_port_to_ovs = lambda *a, **k: False
+    worker._get_port_ofport = lambda port, retries=3: None
+    _record_virsh(monkeypatch, [])
+
+    reply = worker._handle_event({"domain": "*", "status": "resync", "bounce": False})
+
+    assert reply == {"ok": True, "domains": 2, "failed": []}
+    assert "dom1" not in worker.domains and "dom2" not in worker.domains
+
+
+def _recording_run(monkeypatch, worker, bundle_fails=False):
+    """Record every command; the bundle input lines go to worker.bundles."""
+    worker.commands, worker.bundles = [], []
+    fake = ovs_worker.subprocess.run
+
+    def run(cmd, **kwargs):
+        worker.commands.append(list(cmd))
+        if "--bundle" in cmd:
+            worker.bundles.append(kwargs["input"].decode().splitlines())
+            if bundle_fails:
+                raise ovs_worker.subprocess.CalledProcessError(
+                    1, cmd, stderr=b"refused"
+                )
+        return fake(cmd, **kwargs)
+
+    monkeypatch.setattr(ovs_worker.subprocess, "run", run)
+
+
+def test_a_reconnect_replaces_the_flows_in_one_bundle_without_a_window(
+    monkeypatch, tmp_path
+):
+    flows, meters = [], []
+    worker = _queueing_worker(monkeypatch, tmp_path, flows, meters)
+    xml = _domain_xml_with_vlan("52:54:00:00:40:01", "4095")
+    worker._flow_add("dom", xml)
+    worker._ofctl_calls.clear()
+    _recording_run(monkeypatch, worker)
+
+    worker._handle_event({"domain": "dom", "status": "reconnect", "xml": xml})
+    _drain(worker)
+
+    cookie = f"cookie={ovs_worker.domain_cookie('dom'):#x}"
+    assert len(worker.bundles) == 1
+    bundle = worker.bundles[0]
+    assert bundle[0] == f"delete {cookie}/-1"
+    assert bundle[1:] and all(line.startswith(f"add {cookie},") for line in bundle[1:])
+    assert any("priority=197" in line and "actions=drop" in line for line in bundle)
+    removals = [
+        c
+        for c in worker._ofctl_calls
+        if c and c[0] in ("del-flows",) or "del-meter" in c
+    ]
+    assert removals == [], removals
+
+
+def test_an_unknown_geneve_port_installs_no_delivery_flow(monkeypatch):
+    flows, meters = [], []
+    worker = _worker_ready_for_flow_add(monkeypatch, flows, meters)
+    worker.geneve_port = None
+    added = []
+    worker._add_port_to_ovs = lambda *a, **k: added.append(a) or True
+    fake = ovs_worker.subprocess.run
+
+    def geneve_gone(cmd, **kwargs):
+        if cmd[:3] == ["ovs-vsctl", "get", "Interface"]:
+            return _cp(stdout="-1\n")
+        return fake(cmd, **kwargs)
+
+    monkeypatch.setattr(ovs_worker.subprocess, "run", geneve_gone)
+    assert (
+        worker._flow_add("dom", _domain_xml_with_vlan("52:54:00:00:40:02", "4095"))
+        is False
+    )
+    assert flows == [] and added == []
+    assert not worker.domains["dom"].running
+
+
+def test_an_add_port_timeout_takes_the_half_added_port_out(monkeypatch):
+    worker = _worker_without_init()
+    calls = []
+
+    def hung(cmd, **kwargs):
+        calls.append(cmd)
+        if "add-port" in cmd:
+            raise ovs_worker.subprocess.TimeoutExpired(cmd, 5)
+        return _cp(returncode=1 if "port-to-br" in cmd else 0)
+
+    monkeypatch.setattr(ovs_worker.subprocess, "run", hung)
+    assert worker._add_port_to_ovs("vnet1", vlan_tag=4095) is False
+    assert [
+        "ovs-vsctl",
+        "--no-wait",
+        "--if-exists",
+        "del-port",
+        "ovsbr0",
+        "vnet1",
+    ] in calls
+
+
+def test_a_refused_reapply_keeps_the_previous_flows(monkeypatch, tmp_path):
+    flows, meters = [], []
+    worker = _queueing_worker(monkeypatch, tmp_path, flows, meters)
+    xml = _domain_xml_with_vlan("52:54:00:00:40:03", "4095")
+    worker._flow_add("dom", xml)
+    before = list(worker.domains["dom"].flows)
+    _recording_run(monkeypatch, worker, bundle_fails=True)
+
+    assert worker._flow_reconnect("dom", xml) is False
+    state = worker.domains["dom"]
+    assert state.running and state.degraded and state.flows == before
+    assert worker.deleted_ports == []
+
+
+def test_a_refused_first_apply_leaves_no_port_behind(monkeypatch, tmp_path):
+    flows, meters = [], []
+    worker = _queueing_worker(monkeypatch, tmp_path, flows, meters)
+    _recording_run(monkeypatch, worker, bundle_fails=True)
+
+    assert (
+        worker._flow_add("dom", _domain_xml_with_vlan("52:54:00:00:40:04", "4095"))
+        is False
+    )
+    assert not worker.domains["dom"].running
+    assert [p["port"] for p in worker.deleted_ports] == ["vnet42"]
+
+
+def test_a_domain_whose_ports_all_failed_is_not_marked_running(monkeypatch):
+    flows, meters = [], []
+    worker = _worker_ready_for_flow_add(monkeypatch, flows, meters)
+    worker._add_port_to_ovs = lambda *a, **k: False
+    worker._flow_add("dom", _domain_xml_with_vlan("52:54:00:00:20:05", "4095"))
+    assert not worker.domains["dom"].running
+    assert flows == []
+
+
+# ovs-ofctl -O OpenFlow13 meter-stats: colon-delimited on OVS 3.7.1 and 4.0.0,
+# band on its own line; the only producer of meter stats.
+_REAL_METER_STATS = (
+    "OFPST_METER reply (OF1.3) (xid=0x2):\n"
+    "meter:522 flow_count:1 packet_in_count:900 byte_in_count:100000 duration:5.0s bands:\n"
+    "0: packet_count:123 byte_count:9000\n"
+    "meter:524 flow_count:1 packet_in_count:50 byte_in_count:6000 duration:5.0s bands:\n"
+    "0: packet_count:7 byte_count:500\n"
+)
+
+
+def test_parse_meter_stats_decodes_real_ovs_format():
+    """The real colon-delimited meter-stats text decodes: both meters map to
+    ofport 42 ((id-100)//10), the +2/+4 type offsets, and the in/dropped counts
+    read from the own-line band. Was the tripwire that pinned the format bug."""
+    out = _worker_without_init()._parse_meter_stats(_REAL_METER_STATS, {})
+    assert len(out) == 1, repr(out)
+    entry = out[0]
+    assert entry["port"] == "port42"
+    assert entry["total_dropped"] == 123 + 7
+    assert entry["meters"]["broadcast"] == {"in": 900, "dropped": 123}  # +2
+    assert entry["meters"]["unicast"] == {"in": 50, "dropped": 7}  # +4
+
+
+# Every meter-type offset, plus a sub-100 and an out-of-range-type meter that
+# must be skipped. Real colon format, band on its own line; base = 100 + ofport*10.
+_METER_STATS_ALL_TYPES = (
+    "meter:520 flow_count:1 packet_in_count:5 byte_in_count:1 duration:5.0s bands:\n"
+    "0: packet_count:1 byte_count:1\n"  # ofport 42 arp(+0)
+    "meter:522 flow_count:1 packet_in_count:900 byte_in_count:1 duration:5.0s bands:\n"
+    "0: packet_count:123 byte_count:1\n"  # ofport 42 broadcast(+2)
+    "meter:523 flow_count:1 packet_in_count:800 byte_in_count:1 duration:5.0s bands:\n"
+    "0: packet_count:45 byte_count:1\n"  # ofport 42 multicast(+3)
+    "meter:524 flow_count:1 packet_in_count:50 byte_in_count:1 duration:5.0s bands:\n"
+    "0: packet_count:7 byte_count:1\n"  # ofport 42 unicast(+4)
+    "meter:525 flow_count:1 packet_in_count:20 byte_in_count:1 duration:5.0s bands:\n"
+    "0: packet_count:3 byte_count:1\n"  # ofport 42 bpdu(+5)
+    "meter:172 flow_count:1 packet_in_count:10 byte_in_count:1 duration:5.0s bands:\n"
+    "0: packet_count:200 byte_count:1\n"  # ofport 7 broadcast(+2)
+    "meter:50 flow_count:1 packet_in_count:999 byte_in_count:1 duration:5.0s bands:\n"
+    "0: packet_count:999 byte_count:1\n"  # <100 -> skip
+    "meter:528 flow_count:1 packet_in_count:1 byte_in_count:1 duration:5.0s bands:\n"
+    "0: packet_count:1 byte_count:1\n"  # idx 8 -> skip
+)
+
+
+def test_parse_meter_stats_meter_id_map_and_ofport_math():
+    """Locks the meter-id -> type map, the ofport formula ((id-100)//10), the
+    dropped/in counts, the top-3-by-total_dropped ordering and the port_map
+    enrichment, over the real colon format."""
+    port_map = {
+        42: {
+            "domain": "d-a",
+            "mac": "52:54:00:00:10:02",
+            "port": "vnet42",
+            "interface_id": "if-a",
+        },
+        7: {
+            "domain": "d-b",
+            "mac": "52:54:00:00:10:07",
+            "port": "vnet7",
+            "network_id": "net-b",
+        },
+    }
+    out = _worker_without_init()._parse_meter_stats(_METER_STATS_ALL_TYPES, port_map)
+
+    # sub-100 and out-of-range-type meters skipped -> only ofports 42 and 7
+    assert len(out) == 2, repr(out)
+    # ordered by total_dropped desc: ofport 7 (200) before ofport 42 (179)
+    assert out[0]["domain"] == "d-b"
+    assert out[0]["total_dropped"] == 200
+    assert out[0]["network"] == "net-b"  # network_id -> "network"
+    assert "interface" not in out[0]
+
+    a = out[1]
+    assert a["domain"] == "d-a"
+    assert a["interface"] == "if-a"  # interface_id -> "interface"
+    assert a["total_dropped"] == 1 + 123 + 45 + 7 + 3
+    m = a["meters"]
+    # the offsets a refactor would silently break
+    assert m["arp"]["in"] == 5  # +0
+    assert m["broadcast"]["dropped"] == 123  # +2
+    assert m["multicast"]["dropped"] == 45  # +3
+    assert m["unicast"]["dropped"] == 7  # +4  (mac_spoofing unicast catch-all)
+    assert m["bpdu"]["dropped"] == 3  # +5  (stp_bpdu tunnel)
+    assert "dhcp" not in m  # +1 not present in this fixture
+
+
+def test_parse_meter_stats_all_zero_dropped_returns_empty():
+    """Meters with zero dropped packets are not reported (only exceedances)."""
+    zero = (
+        "meter:522 flow_count:1 packet_in_count:900 byte_in_count:1 duration:5.0s bands:\n"
+        "0: packet_count:0 byte_count:0\n"
+        "meter:523 flow_count:1 packet_in_count:800 byte_in_count:1 duration:5.0s bands:\n"
+        "0: packet_count:0 byte_count:0\n"
+    )
+    assert _worker_without_init()._parse_meter_stats(zero, {}) == []
+
+
+_REAL_DUMP_FLOWS = (
+    "NXST_FLOW reply (xid=0x4):\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=11, n_bytes=1, priority=250,in_port=42,dl_dst=01:80:c2:00:00:00 actions=drop\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=22, n_bytes=1, priority=207,ip,in_port=42,nw_src=10.0.0.0/24 actions=drop\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=33, n_bytes=1, priority=197,in_port=42 actions=drop\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=44, n_bytes=1, priority=205,in_port=42,dl_dst=ff:ff:ff:ff:ff:ff actions=drop\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=55, n_bytes=1, priority=205,in_port=42,dl_dst=01:00:00:00:00:00/01:00:00:00:00:00 actions=drop\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=66, n_bytes=1, priority=205,ipv6,in_port=42 actions=drop\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=77, n_bytes=1, priority=203,in_port=42,dl_src=52:54:00:00:00:00/ff:ff:ff:00:00:00 actions=drop\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=0, n_bytes=0, priority=250,in_port=99,dl_dst=01:80:c2:00:00:00 actions=drop\n"
+)
+
+
+def test_parse_blocked_flows_categories_and_zero_skip():
+    """Each priority band lands in its category; the 52:54:00 impostor drop
+    (203) folds into 'spoofing' with 207 and the 197 catch-all for the same
+    ofport; and an n_packets=0 line is ignored."""
+    port_map = {
+        42: {
+            "domain": "d-a",
+            "mac": "52:54:00:00:10:02",
+            "port": "vnet42",
+            "interface_id": "if-a",
+        }
+    }
+    out = _worker_without_init()._parse_blocked_flows(_REAL_DUMP_FLOWS, port_map)
+
+    assert out["bpdu"][0]["packets"] == 11
+    assert out["bpdu"][0]["interface"] == "if-a"
+    # 207 (22) + 197-drop (33) + 203 KVM-OUI impostor drop (77) -> spoofing
+    assert out["spoofing"][0]["packets"] == 22 + 33 + 77
+    assert out["broadcast"][0]["packets"] == 44
+    assert out["multicast"][0]["packets"] == 55
+    assert out["ipv6"][0]["packets"] == 66
+    assert "ip_blocked" not in out
+    # the n_packets=0 line on in_port=99 contributed nothing
+    assert all(e["packets"] > 0 for cat in out.values() for e in cat)
+    assert len(out["bpdu"]) == 1
+
+
+# priority=205 is a real multicast DROP only on VLAN 4095; in mac_spoofing mode
+# the same priority is an own-MAC multicast ALLOW (meter + NORMAL + IN_PORT).
+_DUMP_FLOWS_205_MCAST_ALLOW_VS_DROP = (
+    "NXST_FLOW reply (xid=0x4):\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=10, n_bytes=1, priority=205,in_port=42,dl_dst=01:00:00:00:00:00/01:00:00:00:00:00 actions=drop\n"
+    " cookie=0x0, duration=1.0s, table=0, n_packets=999, n_bytes=1, priority=205,in_port=43,dl_src=52:54:00:00:10:03,dl_dst=01:00:00:00:00:00/01:00:00:00:00:00 actions=meter:533,NORMAL,IN_PORT\n"
+)
+
+
+def test_parse_blocked_flows_metered_multicast_allow_not_counted():
+    """The mac_spoofing own-MAC multicast at priority=205 is metered+NORMAL, an
+    ALLOW: however busy it must not be reported as 'blocked'. Only the VLAN-4095
+    priority=205 drop counts."""
+    out = _worker_without_init()._parse_blocked_flows(
+        _DUMP_FLOWS_205_MCAST_ALLOW_VS_DROP, {}
+    )
+    ports = {e["port"] for e in out["multicast"]}
+    assert ports == {"port42"}, repr(out["multicast"])
+    assert out["multicast"][0]["packets"] == 10
+
+
+# Real `ovs-appctl rstp/show` output captured live on ovsbr0: a fixed-width
+# table that reports a blocked port as "Discarding", never legacy stp "Blocking".
+
+
+def test_parse_rstp_blocked_states_and_enrichment():
+    output = (
+        "---- ovsbr0 ----\n"
+        "Root ID:\n"
+        "  stp-priority    32768\n"
+        "  root-port       vnet99\n"
+        "  root-path-cost  2000\n"
+        "\n"
+        "Bridge ID:\n"
+        "  stp-priority    32768\n"
+        "  stp-system-id   d6:71:9b:50:a7:4a\n"
+        "\n"
+        "  Interface  Role       State      Cost     Pri.Nbr \n"
+        "  ---------- ---------- ---------- -------- -------\n"
+        "  vnet42     Alternate  Discarding 2000     128.2\n"
+        "  vnet7      Backup     Discarding 2000     128.3\n"
+        "  vnet99     Designated Forwarding 2000     128.1\n"
+    )
+    port_map = {
+        42: {
+            "domain": "d-a",
+            "mac": "52:54:00:00:10:02",
+            "port": "vnet42",
+            "interface_id": "if-a",
+        },
+        7: {
+            "domain": "d-b",
+            "mac": "52:54:00:00:10:07",
+            "port": "vnet7",
+            "network_id": "net-b",
+        },
+    }
+    out = _worker_without_init()._parse_rstp_blocked(output, port_map)
+
+    # Preamble, separator and the Forwarding line ignored; blocked ports in order.
+    assert [e["port"] for e in out] == ["vnet42", "vnet7"]
+    assert out[0]["state"] == "Discarding"
+    assert out[0]["domain"] == "d-a"
+    assert out[0]["interface"] == "if-a"
+    assert out[1]["state"] == "Discarding"
+    assert out[1]["network"] == "net-b"
+
+
+def test_build_port_map_only_running_with_ofport():
+    import threading
+
+    worker = _worker_without_init()
+    worker.lock = threading.Lock()
+    worker.domains = {}
+
+    running = ovs_worker.DomainState()
+    running.running = True
+    running.ports = [
+        {
+            "port": "vnet42",
+            "mac": "52:54:00:00:10:02",
+            "ofport": 42,
+            "interface_id": "if-a",
+            "network_id": None,
+        },
+        {"port": "vnetX", "mac": "52:54:00:00:10:03", "ofport": None},  # no ofport
+    ]
+    worker.domains["d-a"] = running
+
+    stopped = ovs_worker.DomainState()
+    stopped.running = False
+    stopped.ports = [{"port": "vnetZ", "mac": "x", "ofport": 9}]
+    worker.domains["d-b"] = stopped
+
+    pm = worker._build_port_map()
+
+    assert set(pm) == {42}  # only running + real ofport
+    assert pm[42]["domain"] == "d-a"
+    assert pm[42]["port"] == "vnet42"
+    assert pm[42]["interface_id"] == "if-a"
+    assert 9 not in pm  # stopped domain excluded
+
+
+# Disabling RSTP on a non-lab port would drop it from ovsbr0's spanning tree.
+
+
+def test_flow_add_non_lab_ports_never_disable_rstp(monkeypatch):
+    mac = "52:54:00:00:10:02"
+    cases = [
+        _domain_xml_with_vlan(mac, "1002"),  # strict
+        _domain_xml_with_vlan(mac, "1002", _lab_attrs(mac_spoofing="true")),  # spoof
+        _domain_xml_with_vlan(mac, "4095", _all_lab_attrs("true")),  # infra
+        f"""<domain>
+  <metadata>
+    <isard:isard xmlns:isard="http://isardvdi.com">
+      <isard:mac2network>
+        <isard:mapping mac="{mac}" kind="user_network"
+                       network_id="net-x" metadata_id="42"/>
+      </isard:mac2network>
+    </isard:isard>
+  </metadata>
+  <devices>
+    <interface type="ethernet"><mac address="{mac}"/>
+      <target dev="vnet42"/><model type="virtio"/></interface>
+  </devices>
+</domain>""",
+    ]
+    for xml in cases:
+        flows, meters = [], []
+        worker = _worker_ready_for_flow_add(monkeypatch, flows, meters)
+        worker._flow_add("dom", xml)
+        assert (
+            worker._rstp_calls == []
+        ), "non-lab port must never disable RSTP: " + repr(worker._rstp_calls)
+
+
+def test_flow_add_every_port_drops_stp_bpdu_mac(monkeypatch):
+    """Every port kind installs the priority=250 STP-BPDU (01:80:c2:00:00:00)
+    ingress drop. On a lab-STP port the priority=251 tunnel wins, but the 250
+    drop must still be emitted for the standard-BPDU case."""
+    mac = "52:54:00:00:10:02"
+    cases = [
+        ("strict", _domain_xml_with_vlan(mac, "1002")),
+        ("spoof", _domain_xml_with_vlan(mac, "1002", _lab_attrs(mac_spoofing="true"))),
+        ("stp", _domain_xml_with_vlan(mac, "1002", _lab_attrs(stp_bpdu="true"))),
+        ("vlan4095", _domain_xml_with_vlan(mac, "4095")),
+        (
+            "user_network",
+            f"""<domain>
+  <metadata>
+    <isard:isard xmlns:isard="http://isardvdi.com">
+      <isard:mac2network>
+        <isard:mapping mac="{mac}" kind="user_network"
+                       network_id="net-x" metadata_id="42"/>
+      </isard:mac2network>
+    </isard:isard>
+  </metadata>
+  <devices>
+    <interface type="ethernet"><mac address="{mac}"/>
+      <target dev="vnet42"/><model type="virtio"/></interface>
+  </devices>
+</domain>""",
+        ),
+    ]
+    for label, xml in cases:
+        flows, meters = [], []
+        worker = _worker_ready_for_flow_add(monkeypatch, flows, meters)
+        worker._flow_add("dom-" + label, xml)
+        assert any(
+            "priority=250" in f
+            and "dl_dst=01:80:c2:00:00:00" in f
+            and "actions=drop" in f
+            for f in flows
+        ), f"missing priority=250 STP-BPDU drop for {label}: " + repr(flows)
+
+
+def test_flow_add_vlan4095_blocks_infra_ip_spoofing(monkeypatch):
+    """VLAN 4095 must drop guests forging an infrastructure source IP/ARP
+    (priority=207 arp_spa/nw_src == guests_infra_cidr)."""
+    flows, meters = [], []
+    worker = _worker_ready_for_flow_add(monkeypatch, flows, meters)
+    cidr = worker.guests_infra_cidr
+    worker._flow_add("dom", _domain_xml_with_vlan("52:54:00:00:40:95", "4095"))
+    assert any(
+        "priority=207" in f
+        and "arp," in f
+        and f"arp_spa={cidr}" in f
+        and "actions=drop" in f
+        for f in flows
+    ), "missing priority=207 ARP anti-spoof: " + repr(flows)
+    assert any(
+        "priority=207" in f
+        and "ip," in f
+        and f"nw_src={cidr}" in f
+        and "actions=drop" in f
+        for f in flows
+    ), "missing priority=207 IP anti-spoof: " + repr(flows)
+
+
+def test_flow_add_vlan4095_delivers_from_geneve(monkeypatch):
+    """VLAN 4095 installs the priority=221 from-geneve delivery to the guest,
+    scoped to the geneve in_port, stripping the VLAN tag."""
+    flows, meters = [], []
+    worker = _worker_ready_for_flow_add(monkeypatch, flows, meters)
+    mac = "52:54:00:00:40:95"
+    worker._flow_add("dom", _domain_xml_with_vlan(mac, "4095"))
+    assert any(
+        f"priority=221,in_port={worker.geneve_port}" in f
+        and f"dl_dst={mac}" in f
+        and "dl_vlan=4095" in f
+        and "strip_vlan" in f
+        and f"output:{_OFPORT}" in f
+        for f in flows
+    ), "missing priority=221 from-geneve delivery: " + repr(flows)
+
+
+def test_create_meters_batch_deletes_then_adds():
+    worker = _worker_without_init()
+    calls = []
+    worker._ofctl = lambda *a: (calls.append(a), True)[1]
+
+    created = worker._create_meters_batch([(522, 1000, 2000), (524, 10000, 20000)])
+
+    assert created == [522, 524]
+    del522 = ("-O", "OpenFlow13", "del-meter", "ovsbr0", "meter=522")
+    add522 = (
+        "-O",
+        "OpenFlow13",
+        "add-meter",
+        "ovsbr0",
+        "meter=522,pktps,burst,bands=type=drop,rate=1000,burst_size=2000",
+    )
+    add524 = (
+        "-O",
+        "OpenFlow13",
+        "add-meter",
+        "ovsbr0",
+        "meter=524,pktps,burst,bands=type=drop,rate=10000,burst_size=20000",
+    )
+    assert del522 in calls
+    assert add522 in calls
+    assert add524 in calls
+    # every id is deleted before it is (re)added (idempotent replace)
+    assert calls.index(del522) < calls.index(add522)

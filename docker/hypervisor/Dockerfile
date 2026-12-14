@@ -141,10 +141,14 @@ RUN apk add --no-cache \
     libvorbis libx11 libxau libxcb libxdamage libxdmcp libxext libxfixes libxft \
     libxkbcommon libxml2-utils libxrender libxshmfence libxslt libxv libxxf86vm \
     lz4-libs lzo mesa mesa-egl mesa-gbm mesa-gl netcf-libs openssh "openssh-server>=10.3_p1-r2" openssl \
-    openvswitch opus orc ovmf pango pciutils pixman polkit qemu \
+    openvswitch@community=~4.0 opus orc ovmf pango pciutils pixman polkit qemu \
     qemu-img qemu-modules qemu-system-x86_64 rsync shadow snappy speedtest-cli \
     spice-server swtpm tshark usbredir virglrenderer virtiofsd \
     wayland-libs-client wayland-libs-egl wayland-libs-server wireguard-tools
+
+# apk silently falls back to stable's OVS when the tagged repository lacks 4.0.
+RUN ovs-vsctl --version | head -1 | grep -qE ' 4\.0\.' \
+    || { echo "FATAL: openvswitch is not 4.0.x -- edge moved, revisit the pin" >&2; exit 1; }
 
 # See docker/vpn/Dockerfile: the host wg-quick AppArmor profile attaches by path.
 RUN install -D /usr/bin/wg-quick /isard/bin/wg-quick

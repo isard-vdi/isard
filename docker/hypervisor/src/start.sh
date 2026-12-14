@@ -163,6 +163,7 @@ OVS_WORKER_PID=$!
 echo "OVS worker daemon started (PID: $OVS_WORKER_PID)"
 # Wait a moment for socket to be ready
 sleep 1
+/src/ovs/supervise.sh &
 report_step 3 "OVS setup" None
 
 env > /tmp/env # This is needed by the dnsmasq-hook to get the envvars

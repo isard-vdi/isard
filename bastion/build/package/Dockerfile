@@ -28,9 +28,14 @@ RUN CGO_ENABLED=0 go build -o bin/bastion cmd/bastion/main.go
 #
 FROM ${GOLANG_RUN_IMAGE}
 
+RUN echo "@community http://dl-cdn.alpinelinux.org/alpine/edge/community" >> /etc/apk/repositories
 RUN apk -U upgrade --no-cache
 RUN apk add --no-cache \
-    openvswitch
+    openvswitch@community=~4.0
+
+# apk silently falls back to stable's OVS when the tagged repository lacks 4.0.
+RUN ovs-vsctl --version | head -1 | grep -qE ' 4\.0\.' \
+    || { echo "FATAL: openvswitch is not 4.0.x -- edge moved, revisit the pin" >&2; exit 1; }
 
 RUN /usr/bin/ovsdb-tool create /etc/openvswitch/conf.db
 RUN mkdir -pv /var/run/openvswitch/
