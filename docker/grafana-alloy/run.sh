@@ -4,6 +4,43 @@ cp /usr/local/etc/alloy/config.alloy /etc/alloy/config.alloy
 cp /usr/local/etc/alloy/logs.alloy /etc/alloy/logs.alloy
 cp /usr/local/etc/alloy/metrics.alloy /etc/alloy/metrics.alloy
 
+journal_units_regex() {
+	set -f
+	for unit in $(printf '%s' "$1" | tr ',' ' '); do
+		case "$unit" in
+		*[!A-Za-z0-9@._:-]*)
+			echo "HOST_JOURNAL_EXTRA_UNITS: ignoring invalid unit name '$unit'" >&2
+			continue
+			;;
+		*.*) ;;
+		*) unit="$unit.service" ;;
+		esac
+		printf '|%s' "$(printf '%s' "$unit" | sed 's/\./\\./g')"
+	done
+	set +f
+}
+
+# Literal texts only: a regex that fails to compile stops the whole collector.
+journal_drop_regex() {
+	set -f
+	old_ifs=$IFS
+	IFS='|'
+	for text in $1; do
+		text=$(printf '%s' "$text" | sed 's/^ *//; s/ *$//')
+		[ -n "$text" ] || continue
+		printf '|%s' "$(printf '%s' "$text" | sed 's/[][\\.^$*+?(){}|]/\\&/g')"
+	done
+	IFS=$old_ifs
+	set +f
+}
+
+JOURNAL_EXTRA_UNITS_REGEX=$(journal_units_regex "$HOST_JOURNAL_EXTRA_UNITS")
+if [ -n "$JOURNAL_EXTRA_UNITS_REGEX" ]; then
+	JOURNAL_EXTRA_UNITS_REGEX="|[^;]*;(${JOURNAL_EXTRA_UNITS_REGEX#|})"
+fi
+JOURNAL_EXTRA_DROP_REGEX=$(journal_drop_regex "$HOST_JOURNAL_EXTRA_DROP")
+export JOURNAL_EXTRA_UNITS_REGEX JOURNAL_EXTRA_DROP_REGEX
+
 if [ "$HOST_JOURNAL_LOGS" != "false" ]; then
 	cp /usr/local/etc/alloy/journal.alloy /etc/alloy/journal.alloy
 else

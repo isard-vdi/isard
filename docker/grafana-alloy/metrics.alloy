@@ -19,8 +19,6 @@ prometheus.exporter.unix "exporter_node_exporter" {
 		"meminfo",
 		"mountstats",
 		"netclass",
-		"nfs",
-		"nfsd",
 		"pressure",
 		"schedstat",
 		"stat",
@@ -72,6 +70,41 @@ prometheus.scrape "metrics_host_netns" {
 	forward_to      = [prometheus.relabel.process_metrics_containers.receiver]
 	job_name        = "node_exporter_host_netns"
 	scrape_interval = "30s"
+}
+
+// /proc/net/rpc is per network namespace too; of its ~190 series only the
+// three kept below have a consumer.
+prometheus.exporter.unix "exporter_host_nfs" {
+	procfs_path    = "/proc/1"
+	set_collectors = [
+		"nfs",
+		"nfsd",
+	]
+}
+
+prometheus.scrape "metrics_host_nfs" {
+	targets = prometheus.exporter.unix.exporter_host_nfs.targets
+
+	forward_to      = [prometheus.relabel.host_nfs.receiver]
+	job_name        = "node_exporter_host_nfs"
+	scrape_interval = "30s"
+}
+
+prometheus.relabel "host_nfs" {
+	forward_to = [prometheus.relabel.process_metrics_containers.receiver]
+
+	rule {
+		action        = "keep"
+		source_labels = ["__name__"]
+		regex         = "node_nfsd_server_rpcs_total|node_nfsd_server_threads|node_nfs_rpc_retransmissions_total"
+	}
+
+	// The target's job="integrations/unix" wins over job_name.
+	rule {
+		action       = "replace"
+		target_label = "job"
+		replacement  = "node_exporter_host_nfs"
+	}
 }
 
 prometheus.scrape "metrics_node_exporter" {

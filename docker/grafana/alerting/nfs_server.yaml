@@ -1,0 +1,182 @@
+apiVersion: 1
+
+# Telegram is opt-in: docker/grafana/run.sh removes this file without a bot token.
+# An install overrides it with a file of the same name in /custom/alerting.
+
+contactPoints:
+  - orgId: 1
+    name: nfs-server-telegram
+    receivers:
+      - uid: nfs-server-telegram
+        type: telegram
+        settings:
+          bottoken: ${GRAFANA_TELEGRAM_TOKEN}
+          chatid: ${GRAFANA_TELEGRAM_CHAT_ID}
+          parse_mode: None
+        disableResolveMessage: false
+
+groups:
+  - orgId: 1
+    name: nfs-server-stall
+    folder: Alerts
+    interval: 10s
+    rules:
+      - uid: nfs-server-not-answering
+        title: NfsServerNotAnswering
+        condition: C
+        for: 30s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+          service: nfs-server
+          area: storage
+        annotations:
+          summary: 'The NFS server at {{ $labels.mountaddr }} is not answering its clients'
+          description: >-
+            More than half of the hosts that mount {{ $labels.mountaddr }} have
+            requests waiting on it that it is not answering: by Little's law their
+            requests wait more than 2s on average, where a healthy server answers
+            in milliseconds. Running desktops wait on it and new starts may be
+            refused. If it does not clear by itself, read the stacks of the nfsd
+            threads in D state on the server before restarting anything.
+        notification_settings:
+          receiver: nfs-server-telegram
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: PBFA97CFB590B2093
+            model:
+              refId: A
+              datasource:
+                type: prometheus
+                uid: PBFA97CFB590B2093
+              editorMode: code
+              # with nconnect only the first connection's transport counters exist, hence the scaling
+              expr: >-
+                count by (mountaddr) (
+                  (
+                    (
+                        max by (domain, mountaddr) (last_over_time(node_mountstats_nfs_transport_sends_total[2m]) - last_over_time(node_mountstats_nfs_transport_receives_total[2m]))
+                      - sum by (domain, mountaddr) (last_over_time(node_mountstats_nfs_operations_transmissions_total[2m]) - last_over_time(node_mountstats_nfs_operations_requests_total[2m]))
+                      * clamp_max(
+                          max by (domain, mountaddr) (last_over_time(node_mountstats_nfs_transport_sends_total[2m]))
+                          / sum by (domain, mountaddr) (last_over_time(node_mountstats_nfs_operations_transmissions_total[2m])),
+                        1)
+                    ) >= 1
+                  )
+                  / clamp_min(max by (domain, mountaddr) (irate(node_mountstats_nfs_transport_receives_total[2m])), 0.01)
+                  > 2
+                )
+                / count by (mountaddr) (max by (domain, mountaddr) (last_over_time(node_mountstats_nfs_transport_sends_total[2m])))
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 600
+              to: 0
+            model:
+              refId: B
+              type: reduce
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+          - refId: C
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 600
+              to: 0
+            model:
+              refId: C
+              type: threshold
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              conditions:
+                - type: query
+                  evaluator:
+                    type: gt
+                    params: [0.5]
+
+  - orgId: 1
+    name: nfs-server-counter
+    folder: Alerts
+    interval: 1m
+    rules:
+      - uid: nfs-server-counter-flat
+        title: NfsServerCounterFlat
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+          service: nfs-server
+          area: storage
+        annotations:
+          summary: 'nfsd runs on {{ $labels.domain }} but its request counter has not moved for 30 min'
+          description: >-
+            nfsd has threads on {{ $labels.domain }} and its request counter has
+            not moved for 30 min. Either nobody mounts it, or the counter is read
+            from the wrong network namespace (it then stays at 0 for ever while the
+            thread count is the host's) and the NFS server panels and
+            isardvdi:nfs_server_host see nothing. Check the
+            job="node_exporter_host_nfs" series from grafana-alloy (metrics.alloy).
+        notification_settings:
+          receiver: nfs-server-telegram
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 1800
+              to: 0
+            datasourceUid: PBFA97CFB590B2093
+            model:
+              refId: A
+              datasource:
+                type: prometheus
+                uid: PBFA97CFB590B2093
+              editorMode: code
+              # A failover standby keeps its old counter but has no threads.
+              expr: >-
+                sum by (domain) (rate(node_nfsd_server_rpcs_total[30m]))
+                and on (domain) (max by (domain) (node_nfsd_server_threads) > 0)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 1800
+              to: 0
+            model:
+              refId: B
+              type: reduce
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+          - refId: C
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 1800
+              to: 0
+            model:
+              refId: C
+              type: threshold
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              conditions:
+                - type: query
+                  evaluator:
+                    type: lt
+                    params: [0.001]

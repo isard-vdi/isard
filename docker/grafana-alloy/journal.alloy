@@ -17,7 +17,7 @@ loki.relabel "journal" {
 	rule {
 		source_labels = ["__journal__transport", "__journal__systemd_unit"]
 		separator     = ";"
-		regex         = "kernel;.*|[^;]*;(iscsid|multipathd|nfs-server|nfs-mountd|rpc-statd|nfsdcld|pacemaker|corosync|sbd|drbd|libvirtd|virtqemud|nvidia-vgpu-mgr|docker|containerd|chronyd|systemd-timesyncd|systemd-oomd|smartd|mdmonitor)\\.service"
+		regex         = "kernel;.*|[^;]*;(iscsid|multipathd|nfs-server|nfs-mountd|rpc-statd|nfsdcld|pacemaker|corosync|sbd|drbd|libvirtd|virtqemud|nvidia-vgpu-mgr|docker|containerd|chronyd|systemd-timesyncd|systemd-oomd|smartd|mdmonitor)\\.service" + sys.env("JOURNAL_EXTRA_UNITS_REGEX")
 		action        = "keep"
 	}
 
@@ -42,7 +42,7 @@ loki.process "journal" {
 
 	// Firewall per-packet lines carry client IPs.
 	stage.drop {
-		expression = "\\[UFW [A-Z]+\\]|IN=\\S* OUT=\\S* .*SRC="
+		expression = "\\[UFW [A-Z]+\\]|IN=\\S* OUT=\\S* .*SRC=" + sys.env("JOURNAL_EXTRA_DROP_REGEX")
 	}
 
 	stage.limit {
