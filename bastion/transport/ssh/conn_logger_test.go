@@ -115,6 +115,7 @@ func newLoggerTestBastionOnPort(t *testing.T, targetID, desktopID string, key ss
 	mock.On(r.Table("targets").Get(targetID)).Return([]any{
 		map[string]any{
 			"id":         targetID,
+			"user_id":    "logger-user",
 			"desktop_id": desktopID,
 			"ssh": map[string]any{
 				"enabled":         true,
@@ -122,6 +123,12 @@ func newLoggerTestBastionOnPort(t *testing.T, targetID, desktopID string, key ss
 				"authorized_keys": []string{string(ssh.MarshalAuthorizedKey(key))},
 			},
 		},
+	}, nil)
+	mock.On(r.Table("users").Get("logger-user")).Return([]any{
+		map[string]any{"id": "logger-user", "active": true, "category": "logger-category"},
+	}, nil)
+	mock.On(r.Table("categories").Get("logger-category")).Return([]any{
+		map[string]any{"id": "logger-category", "bastion_domain": true},
 	}, nil)
 	mock.On(r.Table("domains").Get(desktopID)).Return([]any{
 		map[string]any{

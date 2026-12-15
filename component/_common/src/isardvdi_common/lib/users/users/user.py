@@ -224,7 +224,15 @@ class UsersProcessed(RethinkSharedConnection):
         authentication = Caches.get_document(
             "categories", category_id, ["authentication"]
         )
-        max_role = ((authentication or {}).get(provider) or {}).get("max_role")
+        provider_auth = (authentication or {}).get(provider) or {}
+        max_role = provider_auth.get("max_role")
+        if (
+            not max_role
+            and provider != "local"
+            and provider_auth.get("config_source") == "custom"
+        ):
+            # A manager can write a custom provider config.
+            max_role = "manager"
         if not max_role:
             return
         if cls._ROLE_RANK.get(role, -1) > cls._ROLE_RANK.get(

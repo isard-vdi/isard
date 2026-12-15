@@ -20,6 +20,7 @@ from unittest.mock import patch
 import pytest
 from api.services.desktops import DesktopService
 from api.services.error import Error
+from isardvdi_common.helpers.quotas import Quotas
 
 PAYLOAD = {
     "user_id": "u1",
@@ -114,6 +115,52 @@ class TestCreateFromMediaGuards:
             DesktopService.create_from_media("u1", _media_data())
         assert exc.value.status_code == 400
         assert exc.value.error["description_code"] == "media_not_downloaded"
+
+    def test_disallowed_interface_is_stripped(self, media_env):
+        # stop right after the hardware limit so nothing is written
+        media_env["media_cls"].return_value.status = "DownloadStarting"
+        granted = {
+            "quota": False,
+            "interfaces": [{"id": "default"}],
+            "videos": [{"id": "default"}],
+        }
+        hw = SimpleNamespace(
+            model_dump=lambda **kw: {
+                "vcpus": 1,
+                "memory": 1,
+                "interfaces": ["default", "restricted"],
+            }
+        )
+        real_limit = Quotas.limit_user_hardware_allowed
+        limited = []
+
+        def limit(payload, create_dict):
+            result = real_limit(payload, create_dict)
+            limited.append(result["hardware"])
+            return result
+
+        with ExitStack() as es:
+            es.enter_context(
+                patch(MOD + "Helpers.gen_payload_from_user", return_value=PAYLOAD)
+            )
+            es.enter_context(
+                patch.object(Quotas, "user_hardware_allowed", return_value=granted)
+            )
+            es.enter_context(
+                patch.object(
+                    Quotas,
+                    "_limited_item",
+                    side_effect=lambda table, item: {"id": item, "name": item},
+                )
+            )
+            es.enter_context(
+                patch(MOD + "Quotas.limit_user_hardware_allowed", side_effect=limit)
+            )
+            with pytest.raises(Error) as exc:
+                DesktopService.create_from_media("u1", _media_data(hardware=hw))
+        assert exc.value.error["description_code"] == "media_not_downloaded"
+        assert limited, "create_from_media never limited the requested hardware"
+        assert limited[0]["interfaces"] == ["default"]
 
 
 class TestCreateNonpersistentGuards:

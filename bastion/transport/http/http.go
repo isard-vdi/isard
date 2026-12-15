@@ -313,6 +313,11 @@ func (b *bastion) handleProxy(ctx context.Context, conn net.Conn, peeked *bytes.
 			continue
 		}
 
+		if !currentUser.Active {
+			proxyLog.Debug().Msg("User is not active")
+			return
+		}
+
 		currentCategory := &model.Category{ID: currentUser.CategoryID}
 		proxyLog = proxyLog.With().Str("category_id", currentCategory.ID).Logger()
 		if err := currentCategory.Load(ctx, b.db); err != nil {

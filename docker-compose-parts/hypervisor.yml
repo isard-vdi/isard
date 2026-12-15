@@ -39,6 +39,7 @@ services:
       - ${NVIDIA_SRIOV_MANAGE_PATH:-/usr/lib/nvidia/sriov-manage}:/usr/bin/sriov-manage:ro
       - /etc/localtime:/etc/localtime:ro
       - /opt/isard-local/hypervisor/custom_networks:/opt/custom_networks
+      - /opt/isard-local/stats/hypervisor-authorized-keys:/etc/ssh/isard-authorized-keys:ro
     env_file:
       - .env.services
     environment:

@@ -216,20 +216,25 @@ RUN rm -rf /usr/share/OVMF
 COPY --from=ovmf /usr/share/OVMF /usr/share/OVMF
 COPY --from=ovmf /usr/share/ovmf/OVMF.fd /usr/share/OVMF
 
-RUN echo "root:isard" |chpasswd
 RUN sed -i \
-    -e 's|[#]*PermitRootLogin prohibit-password|PermitRootLogin yes|g' \
-    -e 's|[#]*PasswordAuthentication yes|PasswordAuthentication yes|g' \
-    -e 's|[#]*#PubkeyAuthentication yes|PubkeyAuthentication yes|g' \
-    -e 's|[#]*ChallengeResponseAuthentication yes|ChallengeResponseAuthentication yes|g' \
+    -e 's|^[#]*PermitRootLogin .*|PermitRootLogin prohibit-password|' \
+    -e 's|^[#]*PasswordAuthentication .*|PasswordAuthentication no|' \
+    -e 's|^[#]*PubkeyAuthentication .*|PubkeyAuthentication yes|' \
+    -e 's|^[#]*KbdInteractiveAuthentication .*|KbdInteractiveAuthentication no|' \
+    -e 's|^[#]*ChallengeResponseAuthentication .*|ChallengeResponseAuthentication no|' \
     -e 's|[#]*UsePAM yes|UsePAM yes|g' \
-    -e 's|[#]*Port 22|Port 2022|g' \
+    -e 's|^[#]*Port 22$|Port 2022|' \
     /etc/ssh/sshd_config
+# registration rewrites .ssh/authorized_keys, so other services' keys come from a ro mount
+RUN sed -i 's|^#*AuthorizedKeysFile.*|AuthorizedKeysFile .ssh/authorized_keys /etc/ssh/isard-authorized-keys/authorized_keys|' /etc/ssh/sshd_config \
+    && test "$(grep -c '^AuthorizedKeysFile .ssh/authorized_keys /etc/ssh/isard-authorized-keys/authorized_keys$' /etc/ssh/sshd_config)" = 1
 # The control plane ssh-keyscans this sshd on every registration, and OpenSSH 10
 # penalises unauthenticated connections per source by default. The host keys are
 # only here so that sshd -t can reject an openssh that does not know the option.
 RUN echo "PerSourcePenalties no" >> /etc/ssh/sshd_config \
-    && ssh-keygen -A >/dev/null && sshd -t && rm -f /etc/ssh/ssh_host_*
+    && ssh-keygen -A >/dev/null && sshd -t \
+    && test "$(sshd -T -C user=root,host=localhost,addr=127.0.0.1 | grep -cxE 'permitrootlogin (prohibit-password|without-password)|passwordauthentication no|kbdinteractiveauthentication no|port 2022')" = 4 \
+    && rm -f /etc/ssh/ssh_host_*
 
 COPY docker/hypervisor/kvm/50-libvirt.rules /etc/polkit-1/rules.d/50-libvirt.rules
 RUN sed -i "/^wheel:x:10:root/c\wheel:x:10:root,qemu" /etc/group

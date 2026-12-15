@@ -346,6 +346,12 @@ class DesktopService:
             )
 
         hardware = data.hardware.model_dump(exclude_unset=True) if data.hardware else {}
+        # Limit before appending the media and converting memory, or the iso is dropped.
+        if hardware:
+            payload = Helpers.gen_payload_from_user(user_id)
+            hardware = Quotas.limit_user_hardware_allowed(
+                payload, {"hardware": hardware}
+            )["hardware"]
         # Engine stores/consumes create_dict.hardware.memory in KiB (see
         # resolve_hardware_from_create_dict in engine/models/domain_xml.py);
         # the apiv4 MediaHardware schema receives memory in GB.

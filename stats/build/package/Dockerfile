@@ -40,7 +40,6 @@ RUN apk add --no-cache \
     ca-certificates \
     util-linux \
     openssh-client \
-    sshpass \
     socat \
     pkgconfig \
     libvirt-dev
