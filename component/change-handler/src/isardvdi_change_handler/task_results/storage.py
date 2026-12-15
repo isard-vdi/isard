@@ -472,7 +472,7 @@ async def send_status_socket(redis_manager, storage_id, status, user_id=None):
         )
 
 
-def handle_storage_update_parent(task, storage_id):
+def handle_storage_update_parent(task, storage_id, disconnected=False):
     """Port of core_worker.task.storage_update_parent.
 
     Repairs this disk's ``parent`` pointer from its backing file and never
@@ -483,7 +483,8 @@ def handle_storage_update_parent(task, storage_id):
     the parent's row alone -- a ready row can still be one whose file is gone.
     The ready cascade recovers it once the parent's own file refreshes. A
     backing file with no row is adopted only when it validates (see
-    :func:`_adopt_or_review_backing`); every write is DB-only.
+    :func:`_adopt_or_review_backing`); every write is DB-only. A disconnect that
+    left no backing also takes the old ancestors off the domains' ``parents``.
     """
     if task.depending_status != "finished":
         return
@@ -496,6 +497,8 @@ def handle_storage_update_parent(task, storage_id):
     backing_file = qemu_img_info.get("full-backing-filename")
     if not backing_file:
         storage.parent = None
+        if disconnected:
+            Domain.prune_parents_after_disconnect(storage_id)
         return
     backing_storage = Storage.get_by_path(backing_file)
     if backing_storage:

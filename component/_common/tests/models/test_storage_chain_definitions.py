@@ -254,6 +254,12 @@ def test_disconnect_chain_still_runs_storage_update_parent():
     assert "storage_update_parent" in names
     parents = {dep["task"]: parent for parent, dep in _walk_with_parents(dependents)}
     assert parents["storage_update_parent"] == "storage_update"
+    update_parent = next(
+        dep
+        for _, dep in _walk_with_parents(dependents)
+        if dep["task"] == "storage_update_parent"
+    )
+    assert update_parent["job_kwargs"]["kwargs"]["disconnected"] is True
 
 
 # ---------------------------------------------------------------------------

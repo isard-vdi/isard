@@ -118,6 +118,50 @@ class DomainUpdateModel(DomainModel):
 #       Modify existing functions only—don’t create new ones.
 
 
+def _ancestor_ids(domain):
+    parents = domain.get("parents")
+    return [p for p in parents if p] if isinstance(parents, list) else []
+
+
+def _disk_ids(domain):
+    disks = ((domain.get("create_dict") or {}).get("hardware") or {}).get("disks")
+    return [disk.get("storage_id") for disk in disks or []]
+
+
+def _reached_disks(domain, backing):
+    """The disks this domain's chains cross, or None when a chain cannot be read."""
+    disks = _disk_ids(domain)
+    if not disks or not all(disks):
+        return None
+    reached = set()
+    for disk in disks:
+        while disk and disk not in reached:
+            if disk not in backing:
+                return None
+            reached.add(disk)
+            disk = backing[disk]
+    return reached
+
+
+def stale_ancestors(domains, candidates, ancestors, backing):
+    """``(domain_id, [ancestors])`` to drop, in the order of ``domains``. A domain
+    whose chain cannot be read keeps them all."""
+    disks_of = {a["id"]: set(_disk_ids(a)) for a in ancestors}
+    result = []
+    for domain in domains:
+        reached = _reached_disks(domain, backing)
+        if reached is None:
+            continue
+        stale = [
+            p
+            for p in _ancestor_ids(domain)
+            if p in candidates and not disks_of.get(p, set()) & reached
+        ]
+        if stale:
+            result.append((domain["id"], stale))
+    return result
+
+
 class Domain(RethinkCustomBase):
     """
     Manage Domain Objects
@@ -246,6 +290,80 @@ class Domain(RethinkCustomBase):
                     if sid in wanted and accessed > out.get(sid, 0):
                         out[sid] = accessed
         return out
+
+    @classmethod
+    def prune_parents_after_disconnect(cls, storage_id):
+        """Drop from ``parents`` of the domains on this flattened disk, and of
+        their descendants, the ancestors none of their disks backs onto now."""
+        fields = (
+            "id",
+            "parents",
+            {"create_dict": {"hardware": {"disks": ["storage_id"]}}},
+        )
+        with cls._rdb_context():
+            roots = list(
+                r.table(cls._rdb_table)
+                .get_all(storage_id, index="storage_ids")
+                .pluck(*fields)
+                .distinct()
+                .run(cls._rdb_connection)
+            )
+        root_ids = [root["id"] for root in roots]
+        candidates = {p for root in roots for p in _ancestor_ids(root)}
+        if not candidates:
+            return
+        with cls._rdb_context():
+            descendants = list(
+                r.table(cls._rdb_table)
+                .get_all(r.args(root_ids), index="parents")
+                .pluck(*fields)
+                .distinct()
+                .run(cls._rdb_connection)
+            )
+            ancestors = list(
+                r.table(cls._rdb_table)
+                .get_all(r.args(list(candidates)))
+                .pluck(*fields)
+                .run(cls._rdb_connection)
+            )
+        # Roots last: their parents are what a redelivery rebuilds the candidates from.
+        domains = [d for d in descendants if d["id"] not in root_ids] + roots
+        backing = cls._backing_of_disks(domains)
+        for domain_id, stale in stale_ancestors(
+            domains, candidates, ancestors, backing
+        ):
+            cls._drop_parents(domain_id, stale)
+            log.info("Domain %s: dropped stale parents %s", domain_id, stale)
+
+    @classmethod
+    def _backing_of_disks(cls, domains):
+        """``{storage_id: parent}`` for every row in the domains' backing chains."""
+        backing = {}
+        frontier = {sid for domain in domains for sid in _disk_ids(domain)}
+        while frontier:
+            with cls._rdb_context():
+                rows = list(
+                    r.table("storage")
+                    .get_all(r.args(list(frontier)))
+                    .pluck("id", "parent")
+                    .run(cls._rdb_connection)
+                )
+            backing.update({row["id"]: row.get("parent") for row in rows})
+            frontier = {row["parent"] for row in rows if row.get("parent")} - set(
+                backing
+            )
+        return backing
+
+    @classmethod
+    def _drop_parents(cls, domain_id, stale):
+        with cls._rdb_context():
+            r.table(cls._rdb_table).get(domain_id).update(
+                lambda d: {
+                    "parents": d["parents"].filter(
+                        lambda parent: r.expr(stale).contains(parent).not_()
+                    )
+                }
+            ).run(cls._rdb_connection)
 
     def toggle_user_visible(self):
         """

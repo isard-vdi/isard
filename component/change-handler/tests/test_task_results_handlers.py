@@ -1014,6 +1014,56 @@ def test_storage_update_parent_flags_review_when_parent_not_ready():
     assert "status" not in update
 
 
+def _flat_or_backed_child(cls, backing):
+    child = MagicMock(id="child", status="ready", status_logs=[], pending_actions=None)
+    info = {"full-backing-filename": backing} if backing else {}
+    setattr(child, "qemu-img-info", info)
+    cls.exists.return_value = True
+    cls.return_value = child
+    cls.get_by_path.return_value = MagicMock(id="parent", status="ready")
+    return child
+
+
+@pytest.mark.parametrize(
+    "backing, disconnected, pruned",
+    [
+        (None, True, True),
+        (None, False, False),
+        ("/pool/p.qcow2", True, False),
+    ],
+)
+def test_storage_update_parent_prunes_lineage_only_for_a_disconnect_left_flat(
+    backing, disconnected, pruned
+):
+    from isardvdi_change_handler.task_results import storage
+
+    with (
+        patch.object(storage, "Storage") as cls,
+        patch.object(storage, "Domain") as domain,
+    ):
+        child = _flat_or_backed_child(cls, backing)
+        storage.handle_storage_update_parent(
+            _task(), "child", disconnected=disconnected
+        )
+
+    assert child.parent == ("parent" if backing else None)
+    assert domain.prune_parents_after_disconnect.called is pruned
+
+
+def test_storage_update_parent_surfaces_a_prune_failure_for_redelivery():
+    from isardvdi_change_handler.task_results import storage
+
+    with (
+        patch.object(storage, "Storage") as cls,
+        patch.object(storage, "Domain") as domain,
+    ):
+        child = _flat_or_backed_child(cls, None)
+        domain.prune_parents_after_disconnect.side_effect = RuntimeError("db")
+        with pytest.raises(RuntimeError):
+            storage.handle_storage_update_parent(_task(), "child", disconnected=True)
+    assert child.parent is None
+
+
 def test_storage_update_parent_skips_when_depending_status_not_finished():
     """Mirror of the first guard: nothing is read or written on a failed dep."""
     from isardvdi_change_handler.task_results import storage
