@@ -102,7 +102,7 @@ function onCellClick(day: Date) {
               v-for="event in eventsForDay(day).slice(0, 3)"
               :key="event.id"
               :event="event"
-              class="static !block w-full text-xs"
+              class="relative !block w-full text-xs"
             >
               <template v-if="$slots.event" #default="slotProps">
                 <slot name="event" v-bind="slotProps" />

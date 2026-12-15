@@ -785,14 +785,14 @@ describe('BookingView', () => {
       Object.defineProperty(event, 'pointerId', { value: 1 })
       return event
     }
-    // A lane is a day of 1440 pixels, a minute each, and a day column is 100 pixels wide.
+    // A lane is the hours shown, from 06:00 to 24:00, a pixel each minute, and a day column is 100 pixels wide.
     const drag = async (
       wrapper: Wrapper,
       title: string,
       { dx = 0, dy = 0, edge }: { dx?: number; dy?: number; edge?: 'start' | 'end' }
     ) => {
       const element = card(wrapper, title).element
-      const rect = { top: 0, left: 0, height: 24 * 60, width: 100 } as DOMRect
+      const rect = { top: 0, left: 0, height: 18 * 60, width: 100 } as DOMRect
       for (const slot of ['scheduler-week-lane', 'scheduler-week-day']) {
         const box = present(element.closest<HTMLElement>(`[data-slot="${slot}"]`), slot)
         box.getBoundingClientRect = () => rect
@@ -1114,6 +1114,33 @@ describe('BookingView', () => {
       expect(field('Start date').readOnly).toBe(true)
       expect(openDialog().querySelector('[data-slot="booking-locked"]')).not.toBeNull()
       expect(buttonTexts()).toEqual(['Cancel', 'Delete'])
+    })
+
+    const editIcons = (wrapper: Wrapper) =>
+      wrapper.findAll('[data-slot="scheduler-event-hover-icon"]')
+
+    it.each(['Day', 'Week', 'Month'])(
+      'hints in the %s view that the booking can be edited, not the plan windows',
+      async (name) => {
+        const wrapper = await mountView()
+        await switchView(wrapper, name)
+
+        expect(editIcons(wrapper)).toHaveLength(1)
+        expect(
+          wrapper
+            .find('[data-slot="scheduler-event"]:not([data-background])')
+            .find('[data-slot="scheduler-event-hover-icon"]')
+            .exists()
+        ).toBe(true)
+      }
+    )
+
+    it('gives no edit hint on a booking of another user', async () => {
+      serve({ desktopBookings: [{ ...booking, user_id: 'someone-else' }, morning, noon] })
+      const wrapper = await mountView()
+
+      expect(eventTexts(wrapper, ':not([data-background])')).toHaveLength(1)
+      expect(editIcons(wrapper)).toHaveLength(0)
     })
 
     it('deletes the booking, closes the modal and reloads the calendar', async () => {

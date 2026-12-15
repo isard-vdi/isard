@@ -7,7 +7,7 @@ import {
 } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
 import { toSchedulerEvents, type BookingSchedulerEvent } from '@/lib/booking/adapter'
 import { bookingItemColor, type BookingItemColor } from '@/lib/booking/item-color'
-import type { BookingItemType } from '@/lib/booking/constants'
+import { BOOKING_EDIT_ICON, type BookingItemType } from '@/lib/booking/constants'
 import type { Role } from '@/lib/auth'
 import { useAuthStore } from '@/stores/auth'
 import type { DateRange } from './useBookingCalendar'
@@ -70,14 +70,16 @@ export function useBookingSummary(range: MaybeRefOrGetter<DateRange>) {
       .filter((event) => event.layer === 'bookings' && event.itemId)
       .map((event) => {
         const itemName = names.value.get(event.itemId!) ?? event.title
+        const manageable =
+          event.itemType !== 'deployment' ||
+          manageableDeployments.value === null ||
+          manageableDeployments.value.has(event.itemId!)
         return {
           ...event,
           itemName,
           bookingTitle: event.title,
-          manageable:
-            event.itemType !== 'deployment' ||
-            manageableDeployments.value === null ||
-            manageableDeployments.value.has(event.itemId!),
+          manageable,
+          hoverIcon: manageable ? BOOKING_EDIT_ICON : undefined,
           title: itemName,
           class: bookingItemColor(event.itemId!).card
         }

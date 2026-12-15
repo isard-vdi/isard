@@ -42,7 +42,11 @@ import {
   type BookingSchedulerEvent
 } from '@/lib/booking/adapter'
 import { describeApiError } from '@/lib/api-errors'
-import type { BookingItemType, BookingReturnType } from '@/lib/booking/constants'
+import {
+  BOOKING_EDIT_ICON,
+  type BookingItemType,
+  type BookingReturnType
+} from '@/lib/booking/constants'
 import { formatAsDate, formatAsTime } from '@/lib/booking/date-utils'
 import { bookingLoadError } from '@/lib/booking/load-error'
 import {
@@ -195,10 +199,12 @@ const visibleEvents = computed<BookingSchedulerEvent[]>(() =>
   [...events.value, ...unavailable.value]
     .filter((event) => layers[event.layer])
     .map((event): BookingSchedulerEvent => {
-      if (!editable(event, now.value)) return event
+      if (event.layer !== 'bookings' || !canManage(event)) return event
+      const managed = { ...event, hoverIcon: BOOKING_EDIT_ICON }
+      if (!editable(event, now.value)) return managed
       const moved = pending.value?.bookingId === event.id ? pending.value : null
       return {
-        ...event,
+        ...managed,
         ...(moved && { start: moved.start, end: moved.end }),
         movable: true,
         resizable: ['start', 'end']

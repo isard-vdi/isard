@@ -20,6 +20,8 @@ export interface SchedulerEvent {
   movable?: boolean
   /** The edges that can be dragged to change its start or end. */
   resizable?: SchedulerEdge[]
+  /** Icon shown on hover and keyboard focus, to hint at what a click does. */
+  hoverIcon?: string
   class?: HTMLAttributes['class']
 }
 

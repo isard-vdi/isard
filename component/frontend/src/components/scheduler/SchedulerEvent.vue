@@ -3,6 +3,7 @@ import type { HTMLAttributes } from 'vue'
 import { computed, ref } from 'vue'
 import { type VariantProps, cva } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
+import { Icon } from '@/components/icon'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useIsTextTruncated } from '@/composables/useIsTextTruncated'
 import { injectSchedulerContext } from './context'
@@ -120,6 +121,7 @@ function onActivate(e: MouseEvent | KeyboardEvent) {
           cn(
             eventVariants({ variant }),
             props.class,
+            event.hoverIcon && 'group/event',
             (movable || handles.length) && 'group touch-none select-none',
             movable && 'cursor-grab',
             dragging && 'cursor-grabbing shadow-lg !z-30',
@@ -138,6 +140,15 @@ function onActivate(e: MouseEvent | KeyboardEvent) {
             {{ ctx.formatEventRange(startDate, endDate) }}
           </div>
         </slot>
+        <!-- It takes the card's own background, so it stays readable over the text of a short card. -->
+        <span
+          v-if="event.hoverIcon"
+          data-slot="scheduler-event-hover-icon"
+          aria-hidden="true"
+          class="pointer-events-none absolute bottom-1 right-1 rounded-sm bg-inherit p-0.5 opacity-0 transition-opacity group-hover/event:opacity-100 group-focus-visible/event:opacity-100"
+        >
+          <Icon :name="event.hoverIcon" size="xs" stroke-color="" />
+        </span>
         <span
           v-for="edge in handles"
           :key="edge"
