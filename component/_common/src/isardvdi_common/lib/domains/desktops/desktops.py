@@ -213,6 +213,78 @@ def validate_reservables_vgpus(vgpus, payload=None, existing_vgpus=None):
     return vgpus
 
 
+HARDWARE_ALLOWED_KINDS = (
+    "interfaces",
+    "videos",
+    "graphics",
+    "boot_order",
+    "isos",
+    "floppies",
+)
+
+
+def _hardware_item_ids(items):
+    return [item["id"] if isinstance(item, dict) else item for item in items or []]
+
+
+def validate_hardware_allowed(hardware, payload, existing_hardware=None):
+    """Refuse hardware a non-admin caller newly adds to a desktop without being allowed to use it."""
+    if not hardware or payload is None or payload.get("role_id") == "admin":
+        return
+    existing_hardware = existing_hardware or {}
+    forbidden = []
+    for kind in HARDWARE_ALLOWED_KINDS:
+        existing = set(_hardware_item_ids(existing_hardware.get(kind)))
+        added = [
+            item
+            for item in _hardware_item_ids(hardware.get(kind))
+            if item not in existing
+        ]
+        if not added:
+            continue
+        allowed = {
+            item["id"] for item in Quotas.user_hardware_allowed(payload, kind)[kind]
+        }
+        forbidden += [f"{kind} {item}" for item in added if item not in allowed]
+
+    disk_bus = hardware.get("disk_bus")
+    if disk_bus is not None and disk_bus != existing_hardware.get(
+        "disk_bus", "default"
+    ):
+        allowed = {
+            item["id"]
+            for item in Quotas.user_hardware_allowed(payload, "disk_bus")["disk_bus"]
+        }
+        if disk_bus not in allowed:
+            forbidden.append(f"disk_bus {disk_bus}")
+
+    grown = []
+    if hardware.get("vcpus") is not None and hardware["vcpus"] > (
+        existing_hardware.get("vcpus") or 0
+    ):
+        grown.append("vcpus")
+    # the edit sends GiB, create_dict stores KiB
+    if hardware.get("memory") is not None and Helpers.memory_gib_to_kib(
+        hardware["memory"]
+    ) > (existing_hardware.get("memory") or 0):
+        grown.append("memory")
+    if grown:
+        quota = Quotas.user_hardware_allowed(payload, "quota")["quota"]
+        if quota:
+            forbidden += [
+                f"{field} {hardware[field]}"
+                for field in grown
+                if hardware[field] > quota[field]
+            ]
+
+    if forbidden:
+        raise Error(
+            "forbidden",
+            "User not allowed to use hardware: " + ", ".join(forbidden),
+            description_code="hardware_not_allowed",
+        )
+
+
 def download_progress(raw_progress):
     """The card's download counters, taken from the row's ``progress`` dict.
 
@@ -1924,6 +1996,14 @@ class DesktopsProcessed(RethinkSharedConnection):
     ):
         """_From api/libv2/api_desktops_persistent.py ApiDesktopsPersistent.Update()_"""
         desktops = desktop_id if bulk else [desktop_id]
+        if payload is not None and desktop_data.get("hardware"):
+            for d in desktops:
+                domain = Caches.get_document("domains", d, invalidate=True) or {}
+                validate_hardware_allowed(
+                    desktop_data["hardware"],
+                    payload,
+                    (domain.get("create_dict") or {}).get("hardware"),
+                )
         for d in desktops:
             if desktop_data.get("image"):
                 image_data = desktop_data.pop("image")

@@ -949,7 +949,7 @@ class DesktopService:
             Helpers.owns_domain_id(payload=payload, domain_id=desktop_id)
         admin_or_manager = payload.get("role_id") in ("manager", "admin")
         CommonDesktops.update_desktop(
-            ids, data, admin_or_manager=admin_or_manager, bulk=True
+            ids, data, admin_or_manager=admin_or_manager, bulk=True, payload=payload
         )
         return {"ids": ids}
 

@@ -658,7 +658,7 @@ async def retry_failed_desktop(
         )
 
 
-@advanced_router.put(
+@manager_router.put(
     "/items/desktops/bulk-edit",
     response_model=SimpleResponsePlural,
     summary="Bulk edit multiple desktops",
@@ -682,8 +682,6 @@ async def bulk_edit_desktops(request: Request, data: BulkEditDesktopsRequest):
 
         if "forced_hyp" in update_payload:
             await is_admin(request.token_payload)
-        if "favourite_hyp" in update_payload or "server" in update_payload:
-            await is_admin_or_manager(request.token_payload)
 
         result = await asyncio.to_thread(
             DesktopService.bulk_edit_desktops,

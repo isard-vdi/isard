@@ -287,3 +287,20 @@ class TestEditDesktopBastionCredentialsHandoff:
         # would blank the credentials of a still-reachable desktop.
         captured = self._run(monkeypatch, {"ssh": {"enabled": False}})
         assert captured["bastion_enabled"] is None
+
+
+class TestBulkEditDesktopsAuthorization:
+    @patch("api.services.desktops.CommonDesktops.update_desktop")
+    @patch("api.services.desktops.Helpers.owns_domain_id")
+    def test_the_caller_payload_reaches_the_allowed_checks(self, _owns, update):
+        DesktopService.bulk_edit_desktops(
+            ["d1", "d2"], {"hardware": {"interfaces": ["private1"]}}, JWT_PAYLOAD
+        )
+
+        update.assert_called_once_with(
+            ["d1", "d2"],
+            {"hardware": {"interfaces": ["private1"]}},
+            admin_or_manager=False,
+            bulk=True,
+            payload=JWT_PAYLOAD,
+        )
