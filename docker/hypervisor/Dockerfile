@@ -95,6 +95,27 @@ RUN printf '\nsource="$source fdmon-noiowait.patch"\n' >> APKBUILD && \
     sudo apk update && abuild checksum && abuild -r
 
 
+# Alpine's libvirt lacks numactl: it fakes the NUMA topology (all cells id 0) and refuses <numatune>.
+# Same package with numactl-dev; pkgrel is bumped so it outranks the repo one.
+FROM alpine:3.24@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS libvirt-build
+RUN apk add --no-cache alpine-sdk git sudo && \
+    adduser -D builder && addgroup builder abuild && \
+    echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
+USER builder
+RUN abuild-keygen -ain
+WORKDIR /home/builder
+# Pinned to the aports commit of the libvirt the runtime installs (12.3.0-r0).
+RUN git clone --filter=blob:none --sparse https://gitlab.alpinelinux.org/alpine/aports.git && \
+    git -C aports sparse-checkout set community/libvirt && \
+    git -C aports checkout 7df84aafa4a6b9775b2d2f9f8ae772e24f689753
+WORKDIR /home/builder/aports/community/libvirt
+# hadolint ignore=DL3004
+RUN sed -i 's|^pkgrel=.*|pkgrel=100|' APKBUILD && \
+    sed -i 's|^makedepends="$|makedepends="\n\tnumactl-dev|' APKBUILD && \
+    grep -q numactl-dev APKBUILD && \
+    sudo apk update && abuild -r
+
+
 FROM python:3.14-alpine3.24@sha256:bc62fbcb684904b1bb81a6240041bb60e9c1ee19ddeaf17a6b4297e1cc9c95d2 AS builder
 COPY --from=ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0 /uv /usr/local/bin/
 # UV_PROJECT_ENVIRONMENT pins the venv at the runtime path so the
@@ -164,6 +185,13 @@ COPY --from=qemu-build /home/builder/packages/community/ /tmp/qemu-repo/
 RUN apk add --no-cache --allow-untrusted --upgrade --repository /tmp/qemu-repo \
         qemu qemu-img qemu-modules qemu-system-x86_64 && \
     rm -rf /tmp/qemu-repo
+
+# Swap in the libvirt built with numactl (see the libvirt-build stage for why).
+COPY --from=libvirt-build /home/builder/packages/community/ /tmp/libvirt-repo/
+RUN apk add --no-cache --allow-untrusted --upgrade --repository /tmp/libvirt-repo \
+        libvirt libvirt-client libvirt-common-drivers libvirt-daemon libvirt-libs \
+        libvirt-qemu && \
+    rm -rf /tmp/libvirt-repo
 
 RUN /usr/bin/ovsdb-tool create /etc/openvswitch/conf.db
 RUN mkdir -pv /var/run/openvswitch/
