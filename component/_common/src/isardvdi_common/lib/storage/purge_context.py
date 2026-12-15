@@ -6,49 +6,51 @@
 
 """The covered and live lists of a recycle-bin purge pass, stored once for all its delete jobs."""
 
+import json
 import uuid
+import zlib
+from collections.abc import Iterable
+
+from redis import Redis
 
 PURGE_CONTEXT_TTL = 24 * 3600
-_CHUNK = 5000
 
 
 class PurgeContextExpired(Exception):
-    """The pass's lists are gone; the worker must not guess."""
+    """The pass's lists are gone or unreadable; the worker must not guess."""
 
 
-def _key(ref, kind):
-    return f"purge:{ref}:{kind}"
+def _key(ref: str) -> str:
+    return f"purge:{ref}"
 
 
-def store(redis, covered_paths, live_uuids, ttl=PURGE_CONTEXT_TTL):
-    """Store one pass's lists and return the ref its jobs carry; ``live_uuids=None`` stays unknown."""
+def store(
+    redis: Redis,
+    covered_paths: Iterable[str] | None,
+    live_uuids: Iterable[str] | None,
+    ttl: int = PURGE_CONTEXT_TTL,
+) -> str:
+    """Store one pass's lists in one key and return the ref its jobs carry; ``live_uuids=None`` stays unknown."""
     ref = uuid.uuid4().hex
-    pipe = redis.pipeline(transaction=True)
-    for kind, values in (("covered", covered_paths), ("live", live_uuids)):
-        values = list(values or [])
-        for i in range(0, len(values), _CHUNK):
-            pipe.sadd(_key(ref, kind), *values[i : i + _CHUNK])
-        pipe.expire(_key(ref, kind), ttl)
-    pipe.set(
-        _key(ref, "meta"), "known" if live_uuids is not None else "unknown", ex=ttl
-    )
-    pipe.execute()
+    lists = {
+        "covered": list(covered_paths or []),
+        "live": None if live_uuids is None else list(live_uuids),
+    }
+    blob = zlib.compress(json.dumps(lists, separators=(",", ":")).encode())
+    redis.set(_key(ref), blob, ex=ttl)
     return ref
 
 
-def _decode(members):
-    return [m.decode() if isinstance(m, bytes) else m for m in members]
-
-
-def load(redis, ref):
-    """``(covered_paths, live_uuids)`` of a pass; raises ``PurgeContextExpired`` when it is gone."""
-    meta = redis.get(_key(ref, "meta"))
-    if meta is None:
+def load(redis: Redis, ref: str) -> tuple[list[str], list[str] | None]:
+    """``(covered_paths, live_uuids)`` of a pass; raises ``PurgeContextExpired`` when gone or unreadable."""
+    blob = redis.get(_key(ref))
+    if blob is None:
         raise PurgeContextExpired(f"purge context {ref} is gone")
-    unknown = _decode([meta])[0] == "unknown"
-    covered = _decode(redis.smembers(_key(ref, "covered")))
-    live = None if unknown else _decode(redis.smembers(_key(ref, "live")))
-    # meta is written last, so it outlives the lists
-    if redis.get(_key(ref, "meta")) is None:
-        raise PurgeContextExpired(f"purge context {ref} expired while loading")
+    try:
+        lists = json.loads(zlib.decompress(blob))
+        covered, live = lists["covered"], lists["live"]
+    except (zlib.error, ValueError, TypeError, KeyError) as e:
+        raise PurgeContextExpired(f"purge context {ref} is unreadable") from e
+    if not isinstance(covered, list) or not isinstance(live, (list, type(None))):
+        raise PurgeContextExpired(f"purge context {ref} is unreadable")
     return covered, live

@@ -98,6 +98,11 @@ class BackingInUseError(Exception):
     """Refused: another qcow2 on disk reads through the file."""
 
 
+# change-handler matches this class name in the failed job's exc_info.
+class PurgeContextGoneError(Exception):
+    """Refused: the purge pass's stored lists are gone, so nothing can be checked."""
+
+
 def _unreadable_chain(storage_id, storage_path, reason):
     """Raise for RQ to retry; a chain step out of retries returns a reading without status."""
     job = get_current_job()
@@ -2159,28 +2164,21 @@ def _refuse_if_base(
         )
 
 
-_PURGE_CONTEXT_CACHE = {}
-_PURGE_CONTEXT_CACHE_MAX = 4
-
-
 def _purge_context(purge_ref, covered_paths, live_uuids):
     """``(covered_paths, live_uuids)`` of a purge job; a gone ref refuses the delete."""
     if purge_ref is None:
         return covered_paths, live_uuids
     from isardvdi_common.lib.storage import purge_context
 
-    cached = _PURGE_CONTEXT_CACHE.get(purge_ref)
-    if cached is None:
-        try:
-            cached = purge_context.load(_redis_connection(), purge_ref)
-        except purge_context.PurgeContextExpired as e:
-            raise BackingInUseError(
-                f"refusing to delete: the purge pass lists are gone ({e})"
-            ) from e
-        if len(_PURGE_CONTEXT_CACHE) >= _PURGE_CONTEXT_CACHE_MAX:
-            _PURGE_CONTEXT_CACHE.pop(next(iter(_PURGE_CONTEXT_CACHE)))
-        _PURGE_CONTEXT_CACHE[purge_ref] = cached
-    return cached
+    try:
+        return purge_context.load(_redis_connection(), purge_ref)
+    except purge_context.PurgeContextExpired as e:
+        job = get_current_job()
+        if job is not None:
+            job.retries_left = 0  # a retry would read the same gone ref
+        raise PurgeContextGoneError(
+            f"refusing to delete: the purge pass lists are gone ({e})"
+        ) from e
 
 
 CHECK_WRITER_POLL_S = 2.0
