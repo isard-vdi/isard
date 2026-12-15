@@ -3244,6 +3244,252 @@ def add_numa_pinning(
     return indent(etree.tostring(tree, encoding="unicode"))
 
 
+_PAGE_UNIT_KB = {"k": 1, "kib": 1, "m": 1024, "mib": 1024, "g": 1048576, "gib": 1048576}
+
+
+def _hex(value):
+    return int(value, 16) if str(value).lower().startswith("0x") else int(value)
+
+
+def _bdf(address):
+    return "{:04x}:{:02x}:{:02x}.{:x}".format(
+        _hex(address.get("domain", "0")),
+        _hex(address.get("bus", "0")),
+        _hex(address.get("slot", "0")),
+        _hex(address.get("function", "0")),
+    )
+
+
+def passthrough_gpu_numa_nodes(xml, pci_numa_nodes):
+    """Host NUMA node of each passed-through GPU, keyed by its guest PCI slot."""
+    tree = etree.parse(StringIO(xml), etree.XMLParser(remove_blank_text=True))
+    nodes = {}
+    for hostdev in tree.xpath("/domain/devices/hostdev[@type='pci']"):
+        source = hostdev.find("source/address")
+        guest = hostdev.find("address")
+        if source is None or guest is None or guest.get("slot") is None:
+            continue
+        if _hex(guest.get("bus", "0")) != 0:
+            continue
+        node = pci_numa_nodes.get(_bdf(source))
+        if node is None or int(node) < 0:
+            continue
+        nodes.setdefault(_hex(guest.get("slot")), int(node))
+    return nodes
+
+
+def gpu_numa_cells(gpu_nodes, vcpus, memory_kb, unit_kb):
+    """Split vCPUs and memory between host nodes by GPU share; None if there are too few to split."""
+    counts = {}
+    for node in gpu_nodes.values():
+        counts[node] = counts.get(node, 0) + 1
+    order = sorted(counts)
+    total = sum(counts.values())
+    units = memory_kb // unit_kb
+    if vcpus < len(order) or units < len(order):
+        return None
+
+    def share(amount):
+        exact = [amount * counts[n] / total for n in order]
+        parts = [max(1, int(x)) for x in exact]
+        by_remainder = sorted(
+            range(len(order)), key=lambda i: exact[i] - int(exact[i]), reverse=True
+        )
+        i = 0
+        while sum(parts) < amount:
+            parts[by_remainder[i % len(order)]] += 1
+            i += 1
+        while sum(parts) > amount:
+            j = max(range(len(order)), key=lambda k: parts[k])
+            parts[j] -= 1
+        return parts
+
+    cpu_parts = share(vcpus)
+    mem_parts = share(units)
+    cells, first = [], 0
+    for i, node in enumerate(order):
+        memory = mem_parts[i] * unit_kb
+        if i == len(order) - 1:
+            memory += memory_kb - units * unit_kb
+        cells.append(
+            {
+                "node": node,
+                "gpus": counts[node],
+                "first_vcpu": first,
+                "last_vcpu": first + cpu_parts[i] - 1,
+                "memory_kb": memory,
+            }
+        )
+        first += cpu_parts[i]
+    return cells
+
+
+def add_gpu_numa_spread(
+    xml,
+    gpu_nodes,
+    numa_nodes,
+    numa_hugepages_free_kb=None,
+    emit_numatune=True,
+    emit_cputune=True,
+):
+    """Spread a guest whose GPUs sit on several host NUMA nodes over those nodes."""
+    if len(set(gpu_nodes.values())) < 2:
+        return xml
+    parser = etree.XMLParser(remove_blank_text=True)
+    tree = etree.parse(StringIO(xml), parser)
+    domain = tree.getroot()
+
+    vcpu_elem = domain.find("vcpu")
+    vcpus = int(vcpu_elem.text) if vcpu_elem is not None and vcpu_elem.text else 1
+    mem_elem = domain.find("memory")
+    memory_kb = int(mem_elem.text) * _PAGE_UNIT_KB.get(
+        (mem_elem.get("unit") or "KiB").lower(), 1
+    )
+    page = domain.find("memoryBacking/hugepages/page")
+    page_kb = (
+        int(page.get("size"))
+        * _PAGE_UNIT_KB.get((page.get("unit") or "KiB").lower(), 1)
+        if page is not None
+        else 0
+    )
+    cells = gpu_numa_cells(gpu_nodes, vcpus, memory_kb, page_kb or 1024)
+    if cells is None or any(str(c["node"]) not in numa_nodes for c in cells):
+        return xml
+
+    cpu = domain.find("cpu")
+    if cpu is None:
+        cpu = etree.Element("cpu")
+        (vcpu_elem if vcpu_elem is not None else domain[0]).addnext(cpu)
+    for old in cpu.findall("numa"):
+        cpu.remove(old)
+    numa = etree.SubElement(cpu, "numa")
+    for cell_id, cell in enumerate(cells):
+        etree.SubElement(
+            numa,
+            "cell",
+            id=str(cell_id),
+            cpus="{}-{}".format(cell["first_vcpu"], cell["last_vcpu"]),
+            memory=str(cell["memory_kb"]),
+            unit="KiB",
+        )
+
+    anchor = domain.find("memoryBacking")
+    if anchor is None:
+        anchor = vcpu_elem
+    host_cpus = [numa_nodes[str(c["node"])].get("cpulist", "") for c in cells]
+    if emit_cputune:
+        for old in domain.findall("cputune"):
+            domain.remove(old)
+        cputune = etree.Element("cputune")
+        for cell, cpulist in zip(cells, host_cpus):
+            for v in range(cell["first_vcpu"], cell["last_vcpu"] + 1):
+                etree.SubElement(cputune, "vcpupin", vcpu=str(v), cpuset=cpulist)
+        etree.SubElement(cputune, "emulatorpin", cpuset=",".join(host_cpus))
+        anchor.addnext(cputune)
+        anchor = cputune
+    if emit_numatune:
+        for old in domain.findall("numatune"):
+            domain.remove(old)
+        numatune = etree.Element("numatune")
+        free = numa_hugepages_free_kb or {}
+        for cell_id, cell in enumerate(cells):
+            strict = page_kb and free.get(str(cell["node"]), 0) >= cell["memory_kb"]
+            etree.SubElement(
+                numatune,
+                "memnode",
+                cellid=str(cell_id),
+                mode="strict" if strict else "preferred",
+                nodeset=str(cell["node"]),
+            )
+        anchor.addnext(numatune)
+
+    machine = (
+        (domain.find("os/type").get("machine") or "")
+        if domain.find("os/type") is not None
+        else ""
+    )
+    devices = domain.find("devices")
+    if "q35" in machine and devices is not None:
+        _attach_gpus_to_cell_buses(devices, gpu_nodes, cells)
+
+    return indent(etree.tostring(tree, encoding="unicode"))
+
+
+def _attach_gpus_to_cell_buses(devices, gpu_nodes, cells):
+    indices = [
+        int(c.get("index"))
+        for c in devices.findall("controller[@type='pci']")
+        if c.get("index") is not None
+    ]
+    slots_of_cell = [
+        sorted(s for s, n in gpu_nodes.items() if n == cell["node"]) for cell in cells
+    ]
+    # An expander bus and its root ports take busNr..busNr+ports; libvirt picks
+    # colliding ranges on its own and the firmware then hangs enumerating them.
+    bus_numbers, top = [], 0xFF
+    for slots in reversed(slots_of_cell):
+        top -= len(slots)
+        bus_numbers.insert(0, top)
+        top -= 1
+    if bus_numbers[0] <= max(indices, default=0):
+        return
+    next_index = max(indices, default=0) + 1
+    controllers = []
+    bus_of_slot = {}
+    for cell_id, slots in enumerate(slots_of_cell):
+        expander = next_index
+        next_index += 1
+        pxb = etree.Element(
+            "controller", type="pci", index=str(expander), model="pcie-expander-bus"
+        )
+        etree.SubElement(pxb, "model", name="pxb-pcie")
+        target = etree.SubElement(pxb, "target", busNr=str(bus_numbers[cell_id]))
+        etree.SubElement(target, "node").text = str(cell_id)
+        controllers.append(pxb)
+        for port, slot in enumerate(slots):
+            root_port = next_index
+            next_index += 1
+            rp = etree.Element(
+                "controller", type="pci", index=str(root_port), model="pcie-root-port"
+            )
+            etree.SubElement(rp, "model", name="pcie-root-port")
+            etree.SubElement(
+                rp, "target", chassis=str(root_port), port="0x{:x}".format(port)
+            )
+            etree.SubElement(
+                rp,
+                "address",
+                type="pci",
+                domain="0x0000",
+                bus="0x{:02x}".format(expander),
+                slot="0x{:02x}".format(port),
+                function="0x0",
+            )
+            controllers.append(rp)
+            bus_of_slot[slot] = root_port
+    for hostdev in devices.findall("hostdev[@type='pci']"):
+        guest = hostdev.find("address")
+        if (
+            guest is None
+            or guest.get("slot") is None
+            or _hex(guest.get("bus", "0")) != 0
+        ):
+            continue
+        bus = bus_of_slot.get(_hex(guest.get("slot")))
+        if bus is None:
+            continue
+        guest.set("domain", "0x0000")
+        guest.set("bus", "0x{:02x}".format(bus))
+        guest.set("slot", "0x00")
+    existing = devices.findall("controller")
+    if existing:
+        for c in reversed(controllers):
+            existing[-1].addnext(c)
+    else:
+        for c in controllers:
+            devices.append(c)
+
+
 def add_qemu_pcie_reserve(xml, reserve_size="256G"):
     """Add qemu:commandline for PCIe BAR memory reservation.
 

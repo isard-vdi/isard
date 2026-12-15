@@ -252,3 +252,33 @@ def test_a_gpu_desktop_on_a_mixed_pool_gets_2m_pages(start):
     )
     assert _page_size(action["xml"]) == "2M"
     assert not action.get("expects_slow_createxml")
+
+
+def _gpu_on(monkeypatch, start, nodes):
+    monkeypatch.setattr(ui, "get_hyp_pci_numa_nodes", lambda _h: {})
+    monkeypatch.setattr(ui, "passthrough_gpu_numa_nodes", lambda _xml, _pci: nodes)
+    return start(
+        {
+            "numa_topology": _topology(),
+            "nvidia": True,
+            "gpu_id": "gpu-1",
+            "uid": "uuid-1",
+            "profile": "passthrough",
+            "gpu_numa_node": nodes[min(nodes)],
+        },
+        reservables={"vgpus": ["NVIDIA-H200NVL-passthrough"]},
+    )
+
+
+def test_gpus_on_two_nodes_spread_the_desktop_over_both(monkeypatch, start):
+    xml = _gpu_on(monkeypatch, start, {0x09: 0, 0x0A: 1})
+    assert re.search(r"<cell id=.0. cpus=.0-1.", xml)
+    assert re.search(r"<cell id=.1. cpus=.2-3.", xml)
+    assert "0-7,64-71" in xml and "8-15,72-79" in xml
+    assert re.search(r"<memnode cellid=.1. mode=.preferred. nodeset=.1.", xml)
+
+
+def test_gpus_on_one_node_keep_the_single_node_pinning(monkeypatch, start):
+    xml = _gpu_on(monkeypatch, start, {0x09: 1, 0x0A: 1})
+    assert "<numa>" not in xml and "<cell " not in xml
+    assert "8-15,72-79" in xml and "0-7,64-71" not in xml
