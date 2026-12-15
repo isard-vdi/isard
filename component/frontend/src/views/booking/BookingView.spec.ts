@@ -169,6 +169,15 @@ const eventTexts = (wrapper: Wrapper, selector = '') =>
       .join(' ')
   )
 
+const switchView = async (wrapper: Wrapper, name: string) => {
+  const button = wrapper
+    .findAll('[data-slot="scheduler"] button')
+    .find((candidate) => candidate.text() === name)
+  if (!button) throw new Error(`missing the ${name} view button`)
+  await button.trigger('click')
+  await flushPromises()
+}
+
 const statusText = (wrapper: Wrapper) => wrapper.find('[data-slot="booking-status-next"]').text()
 
 describe('BookingView', () => {
@@ -205,6 +214,32 @@ describe('BookingView', () => {
     expect(background).toContain(`Available ${localRange(noon.start, noon.end)}`)
     expect(background).toContain(`Overridable ${localRange(overridable.start, overridable.end)}`)
     expect(wrapper.find('h2').text()).toBe('GPU desktop')
+  })
+
+  it.each(['Week', 'Day'])('shows the hours from 06:00 to 23:00 in the %s view', async (name) => {
+    const wrapper = await mountView()
+    await switchView(wrapper, name)
+
+    const hours = wrapper.findAll('[data-slot="scheduler-time-axis-cell"]').map((h) => h.text())
+    expect(hours).toHaveLength(18)
+    expect(hours[0]).toBe('06:00 AM')
+    expect(hours[17]).toBe('11:00 PM')
+  })
+
+  it('leaves a booking before 06:00 out of the week but lists it in the month', async () => {
+    const early = {
+      ...booking,
+      start: new Date(2026, 5, 16, 2).toISOString(),
+      end: new Date(2026, 5, 16, 4).toISOString()
+    }
+    serve({ desktopBookings: [early] })
+    const wrapper = await mountView()
+
+    expect(eventTexts(wrapper, ':not([data-background])')).toEqual([])
+    await switchView(wrapper, 'Month')
+    expect(eventTexts(wrapper, ':not([data-background])')).toEqual([
+      `Lab session ${localRange(early.start, early.end)}`
+    ])
   })
 
   it("loads a deployment's calendar from the deployment endpoints", async () => {

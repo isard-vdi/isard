@@ -227,6 +227,8 @@ test.describe('Delete a booking', () => {
 
     await signIn(owner)
     await openBooking(page, 'desktop', desktop, now)
+    // It starts at the real time, which may be before the 06:00 the week view begins at.
+    await page.getByRole('button', { name: 'Month' }).click()
     await expect(bookingCards(page)).toHaveCount(1)
     await bookingCards(page).click()
     await page
