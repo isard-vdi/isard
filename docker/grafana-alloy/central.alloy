@@ -70,6 +70,7 @@ central_block "every_five_minutes" {
 		"ALERTS{alertstate=\"firing\"}",
 		"{__name__=~\"isardvdi_storage_reconcile\"}",
 		"{__name__=~\"loki_write_(sent|dropped)_entries_total\"}",
+		"{__name__=~\"isardvdi_isardvdi_api_(config_scrape_success|qos_profile_uses|recycle_bin_.+|desktops_priority_.+|unused_item_timeout_rules|usage_consolidation_.+|network_lab_opt|maintenance_.+)\"}",
 	]
 }
 
@@ -84,6 +85,7 @@ central_block "every_hour" {
 		"{__name__=~\"smartctl_device|smartctl_device_(smart_status|critical_warning|percentage_used|media_errors|capacity_bytes)\"}",
 		"{__name__=\"smartctl_device_attribute\",attribute_name=~\"Reallocated_Sector_Ct|Current_Pending_Sector|Offline_Uncorrectable|Reported_Uncorrect\",attribute_value_type=\"raw\"}",
 		"{__name__=~\"nvidia_smi_gpu_info|nvidia_smi_memory_total_bytes\"}",
+		"{__name__=\"isardvdi_isardvdi_api_usage_definitions\"}",
 	]
 }
 
@@ -164,6 +166,7 @@ prometheus.relabel "central_contract" {
 			"version",
 			"container_name",
 			"only_forced",
+			"range",
 			"device",
 			"mountpoint",
 			"fstype",
