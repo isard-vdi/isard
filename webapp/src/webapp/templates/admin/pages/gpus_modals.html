@@ -1,0 +1,442 @@
+<style>
+   [id^=modal_add_] .selected {
+      background-color: #e0f1af !important;
+  }
+
+  [id^=modal_add_] tr {
+      cursor: pointer;
+  }
+
+  .my-error{
+      margin-top: 5px;
+      color: #B94A48 !important;
+      background-color: #F2DEDE !important;
+      border: 1px solid #EED3D7 !important;
+      padding: 10px;
+  }
+
+  .gpu-item {
+   padding: 10px;
+  }
+
+  .gpu-item .table-wrapper {
+   max-height: 340px;
+   overflow-y: scroll;
+   width: 100%;
+  }
+
+  .delete-gpu-tables {
+   margin-bottom:20px;
+  }
+</style>
+
+<!-- ADD -->
+<div class="modal fade" id="modalAddGpu" tabindex="-1" role="dialog"
+   aria-labelledby="modalAddGpu" aria-hidden="true">
+   <div class="modal-dialog modal-lg">
+      <div class="modal-content">
+         <!-- Modal Header -->
+         <div class="modal-header">
+            <button type="button" class="close"
+               data-dismiss="modal">
+                  <span aria-hidden="true">&times;</span>
+                  <span class="sr-only">Close</span>
+            </button>
+            <h4 class="modal-title" id="myModalLabel">
+               <i class="fa fa-plus fa-1x"> </i> <i class="fa fa-briefcase"> </i> Add new GPU
+            </h4>
+         </div>
+         <!-- Modal Body -->
+         <div class="modal-body">
+            <form id="modalAdd" class="form-inline form-label-left">
+               <div class="x_panel">
+                  <h4><i class="fa fa-info-circle" aria-hidden="true"></i> GPU name and description</h4>
+                  <div class="x_content" style="padding: 0px;">
+                     <div class="row">
+                        <div class="col-md-4 col-xs-12">
+                           <label class="control-label" for="name">Name <span class="required">*</span>
+                           </label>
+                           <input id="name" class="roundbox" maxlength="50" pattern="^[\-_àèìòùáéíóúñçÀÈÌÒÙÁÉÍÓÚÑÇ .a-zA-Z0-9]+$" data-parsley-length="[4, 50]" name="name" placeholder="New GPU name" data-parsley-trigger="change" required type="text" style="width:100%">
+                        </div>
+                        <div class="col-md-8 col-xs-12">
+                           <label class="control-label" for="description">Description <span class="required">*</span>
+                           </label>
+                           <input id="description" class="roundbox"  name="description" data-parsley-length="[0, 255]"    data-parsley-trigger="change"  maxlength="255"  placeholder="GPU description"  type="text" style="width:100%">
+                        </div>
+                     </div>
+                  </div>
+               </div>
+               <div class="x_panel">
+                  <h4><i class="fa fa-briefcase" aria-hidden="true"></i> Select a vGPU Profile</h4>
+                  <input  id="reservable_type" name="reservable_type" type="hidden" required>
+                  <input  id="bookable" name="bookable" type="hidden" required>
+                  <table id="modal_add_gpu" class="table" cellspacing="0" width="100%"  style="margin-top: 0px;">
+                     <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Brand</th>
+                            <th>Model</th>
+                            <th>Description</th>
+                        </tr>
+                     </thead>
+                     <tbody>
+                     </tbody>
+                  </table>
+                  <div id="datatables-error-status"></div>
+               </div>
+            </form>
+            <!-- Modal Footer -->
+            <div class="modal-footer">
+               <ul class="nav navbar-left panel_toolbox">
+                  <li><button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button></li>
+                  </li>
+               </ul>
+               <ul class="nav navbar-right panel_toolbox">
+                  <li><button id="send" type="button" class="btn btn-success">Create GPU</button></li>
+                  </li>
+               </ul>
+            </div>
+         </div>
+      </div>
+   </div>
+</div>
+
+<div class="modal fade" id="modalEditGpu" tabindex="-1" role="dialog" aria-labelledby="modalEditGpu" aria-hidden="true">
+   <div class="modal-dialog">
+      <div class="modal-content">
+         <!-- Modal Header -->
+         <div class="modal-header">
+            <button type="button" class="close" data-dismiss="modal">
+               <span aria-hidden="true">&times;</span>
+               <span class="sr-only">Close</span>
+            </button>
+            <h4 class="modal-title" id="myModalLabel">
+               <i class="fa fa-pencil fa-1x"></i> <i class="fa fa-briefcase"></i> Edit GPU
+            </h4>
+         </div>
+         <!-- Modal Body -->
+         <div class="modal-body">
+            <form id="modalEditGpuForm" class="form-horizontal form-label-left">
+               <input type="hidden" id="id" name="id"/>
+               <div class="x_panel">
+                  <div class="x_content">
+                     <div class="item form-group">
+                        <label class="control-label col-md-3 col-sm-3 col-xs-12" for="name">Name <span class="required">*</span></label>
+                        <div class="col-md-6 col-sm-6 col-xs-12">
+                           <input id="name" class="form-control col-md-7 col-xs-12" maxlength="50" pattern="^[\-_àèìòùáéíóúñçÀÈÌÒÙÁÉÍÓÚÑÇ .a-zA-Z0-9]+$" data-parsley-length="[4, 50]" name="name" placeholder="GPU name" data-parsley-trigger="change" required type="text">
+                        </div>
+                     </div>
+                     <div class="item form-group">
+                        <label class="control-label col-md-3 col-sm-3 col-xs-12" for="description">Description</label>
+                        <div class="col-md-6 col-sm-6 col-xs-12">
+                           <input id="description" class="form-control col-md-7 col-xs-12" maxlength="255" data-parsley-length="[0, 255]" data-parsley-trigger="change" name="description" placeholder="GPU description" type="text">
+                        </div>
+                     </div>
+                     <div class="item form-group">
+                        <label class="control-label col-md-3 col-sm-3 col-xs-12" for="category">Delegated category</label>
+                        <div class="col-md-6 col-sm-6 col-xs-12">
+                           <select id="category" name="category" class="form-control col-md-7 col-xs-12">
+                              <option value="">&mdash; None (admin only / global) &mdash;</option>
+                           </select>
+                        </div>
+                     </div>
+                  </div>
+               </div>
+            </form>
+         </div>
+         <!-- Modal Footer -->
+         <div class="modal-footer">
+            <ul class="nav navbar-left panel_toolbox">
+               <li><button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button></li>
+            </ul>
+            <ul class="nav navbar-right panel_toolbox">
+               <li><button id="send" type="button" class="btn btn-success">Update GPU</button></li>
+            </ul>
+         </div>
+      </div>
+   </div>
+</div>
+
+<div class="modal fade" id="modalEditVariant" tabindex="-1" role="dialog" aria-labelledby="modalEditVariant" aria-hidden="true">
+   <div class="modal-dialog">
+      <div class="modal-content">
+         <!-- Modal Header -->
+         <div class="modal-header">
+            <button type="button" class="close" data-dismiss="modal">
+               <span aria-hidden="true">&times;</span>
+               <span class="sr-only">Close</span>
+            </button>
+            <h4 class="modal-title">
+               <i class="fa fa-pencil fa-1x"></i> <i class="fa fa-microchip"></i> Manage profile variant
+            </h4>
+         </div>
+         <!-- Modal Body -->
+         <div class="modal-body">
+            <form id="modalEditVariantForm" class="form-horizontal form-label-left">
+               <input type="hidden" id="variant_item_id" />
+               <input type="hidden" id="variant_base" />
+               <input type="hidden" id="variant_enabled_id" />
+               <input type="hidden" id="variant_reservable_type" value="gpus" />
+               <div class="x_panel">
+                  <div class="x_content">
+                     <p class="text-muted" style="margin-bottom:12px">
+                        A variant is an optional label that splits otherwise-identical
+                        cards (same model + profile) into separate bookable reservables.
+                        Re-use the <b>same</b> name to join a profile across several cards;
+                        the same name cannot be used for a different profile / RAM size.
+                     </p>
+                     <div class="item form-group">
+                        <label class="control-label col-md-4 col-sm-4 col-xs-12">Profile</label>
+                        <div class="col-md-8 col-sm-8 col-xs-12">
+                           <p class="form-control-static" id="variant_profile_label"></p>
+                        </div>
+                     </div>
+                     <div class="item form-group">
+                        <label class="control-label col-md-4 col-sm-4 col-xs-12" for="variant_select">Variant</label>
+                        <div class="col-md-8 col-sm-8 col-xs-12">
+                           <select id="variant_select" class="form-control"></select>
+                        </div>
+                     </div>
+                     <div class="item form-group" id="variant_new_group" style="display:none">
+                        <label class="control-label col-md-4 col-sm-4 col-xs-12" for="variant_new">New variant</label>
+                        <div class="col-md-8 col-sm-8 col-xs-12">
+                           <input id="variant_new" class="form-control" type="text"
+                              pattern="[a-z0-9]{1,20}" maxlength="20"
+                              placeholder="1-20 lowercase alphanumerics">
+                        </div>
+                     </div>
+                  </div>
+               </div>
+            </form>
+         </div>
+         <!-- Modal Footer -->
+         <div class="modal-footer">
+            <ul class="nav navbar-left panel_toolbox">
+               <li><button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button></li>
+            </ul>
+            <ul class="nav navbar-right panel_toolbox">
+               <li><button id="send" type="button" class="btn btn-success">Save</button></li>
+            </ul>
+         </div>
+      </div>
+   </div>
+</div>
+
+<div class="modal fade" id="modalDeleteGPU" tabindex="-1" role="dialog" aria-labelledby="myModalLabel"
+   aria-hidden="true">
+   <div class="modal-dialog" style="width:45%;">
+      <div class="modal-content">
+
+         <!-- Modal Header -->
+         <div class="modal-header">
+            <h4 class="modal-title">
+               <i class="fa fa-times fa-1x"> </i> <i class="fa fa-briefcase"> </i> <span id="title"></span>
+            </h4>
+         </div>
+
+         <!-- Modal Body -->
+         <div class="modal-body">
+            <form id="modalDeleteGPUForm" class="form-horizontal form-label-left">
+               <input id="item_id" hidden />
+               <input id="subitem_id" hidden />
+               <input id="reservable_type" hidden />
+               <input id="rekey_to" hidden />
+               <input id="desktops" name="desktops[]" hidden />
+               <input id="plans" name="plans[]" hidden />
+               <input id="bookings" name="bookings[]" hidden />
+               <div class="x_panel">
+                  <div class="">
+                     <div class="item form-profile row x_panel">
+                        <div class="col-md-12 delete-gpu-tables">
+                           <h4 style="color: red"><i class="fa fa-warning"> </i> These plans and bookings will be
+                              deleted.</h4>
+                           <div class="col-md-6 gpu-item">
+                              <h3><i class="fa fa-calendar"></i> Plans</h3>
+                              <div class="table-wrapper">
+                                 <table id="plans_table" class="table">
+                                    <thead>
+                                       <tr>
+                                          <th>owner</th>
+                                          <th>date</th>
+                                       </tr>
+                                    </thead>
+                                    <tbody>
+                                    </tbody>
+                                 </table>
+                              </div>
+                           </div>
+                           <div class="col-md-6 gpu-item">
+                              <h3><i class="fa fa-calendar"></i> Bookings</h3>
+                              <div class="table-wrapper">
+                                 <table id="bookings_table" class="table">
+                                    <thead>
+                                       <tr>
+                                          <th>owner</th>
+                                          <th>date</th>
+                                       </tr>
+                                    </thead>
+                                    <tbody>
+                                    </tbody>
+                                 </table>
+                              </div>
+                           </div>
+                        </div>
+
+                        <div class="col-md-12 delete-gpu-tables">
+                           <h4 style="color: red"><i class="fa fa-warning"> </i> This <span class="item_type"></span>
+                              will be removed
+                              from these desktops.</h4>
+                           <div class="col-md-6 gpu-item">
+                              <h3><i class="fa fa-desktop"></i> Desktops</h3>
+                              <div class="table-wrapper">
+                                 <table id="desktops_table" class="table">
+                                    <thead>
+                                       <tr>
+                                          <th>owner</th>
+                                          <th>name</th>
+                                          <th>category</th>
+                                       </tr>
+                                    </thead>
+                                    <tbody>
+                                    </tbody>
+                                 </table>
+                              </div>
+                           </div>
+                           <div class="col-md-6 gpu-item">
+                              <h3><i class="fa fa-tv"></i> Deployments</h3>
+                              <div class="table-wrapper">
+                                 <table id="deployments_table" class="table">
+                                    <thead>
+                                       <tr>
+                                          <th>owner</th>
+                                          <th>name</th>
+                                       </tr>
+                                    </thead>
+                                    <tbody>
+                                    </tbody>
+                                 </table>
+                              </div>
+                           </div>
+                        </div>
+
+                        <div class="col-md-12">
+                           <div class="x_content">
+                              <div class="checkbox">
+                                 <label class="">
+                                    <div class="icheckbox_flat-green" style="position: relative;">
+                                       <input type="checkbox" id="notify-user" name="notify-user" class="flat"
+                                          style="position: absolute; opacity: 0;">
+                                       <ins class="iCheck-helper"
+                                          style="position: absolute; top: 0%; left: 0%; display: block; width: 100%; height: 100%; margin: 0px; padding: 0px; background: rgb(255, 255, 255); border: 0px; opacity: 0;">
+                                       </ins>
+                                    </div> <b> Notify users that their bookings will be deleted</b>
+                                 </label>
+                           </div>
+                        </div>
+                     </div>
+                  </div>
+               </div>
+         </div>
+            </form>
+         </div>
+
+         <!-- Modal Footer -->
+         <div class="modal-footer">
+            <ul class="nav navbar-left panel_toolbox">
+               <li><button id="cancel" type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button></li>
+            </ul>
+            <ul class="nav navbar-right panel_toolbox">
+               <li><button id="send" type="button" class="btn btn-danger">Remove <span class="item_type"></span> </button>
+               </li>
+            </ul>
+         </div>
+      </div>
+   </div>
+</div>
+
+<div class="modal fade" id="modalForcedProfile" tabindex="-1" role="dialog" aria-labelledby="modalForcedProfile" aria-hidden="true">
+   <div class="modal-dialog">
+      <div class="modal-content">
+         <!-- Modal Header -->
+         <div class="modal-header" style="padding: 5px;">
+            <button type="button" class="close" data-dismiss="modal">
+               <span aria-hidden="true">&times;</span>
+               <span class="sr-only">Close</span>
+            </button>
+            <h4 class="modal-title" id="myModalLabel">
+               <i class="fa fa-flash"></i> Force GPU Active Profile
+            </h4>
+         </div>
+
+         <!-- Modal Body -->
+         <div class="modal-body">
+            <form id="modalForcedProfileForm" class="form-horizontal">
+               <div class="x_panel">
+                  <div class="x_content">
+                     <input hidden id="id" name="id"/>
+                     <input hidden id="physical_device" name="physical_device"/>
+                     <div class="item form-group">
+                        <label>Select which GPU profile you want to set: </label>
+                        <br>
+                        <div class="row">
+                           <div class="col-md-8 col-sm-8 col-xs-12">
+                              <select id="forced_active_profile" name="forced_active_profile" class="form-control" required>
+                              </select>
+                           </div>
+                        </div>
+                     </div>
+                  </div>
+                  <!-- Admin pre-flight impact preview (filled by forceProfilePreview) -->
+                  <div id="forcedProfilePreview" style="margin-top:8px"></div>
+                  <label style="color:red">WARNING! If there are started desktops with current active profile, this action will stop them immediately if forcing a different active profile.
+                     This action will not consider current plannings of GPU profiles in order to be able to change the active profile.
+                  </label>
+               </div>
+            </form>
+         </div>
+
+         <!-- Modal Footer -->
+         <div class="modal-footer">
+            <ul class="nav navbar-left panel_toolbox">
+                <li><button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button></li>
+            </ul>
+            <ul class="nav navbar-right panel_toolbox">
+               <li><button id="send" type="button" class="btn btn-success">Update active profile</button></li>
+            </ul>
+        </div>
+      </div>
+   </div>
+</div>
+
+<!-- GPU Running Desktops Modal -->
+<div class="modal fade" id="modalGpuDesktops" tabindex="-1" role="dialog" aria-labelledby="modalGpuDesktopsLabel" aria-hidden="true">
+   <div class="modal-dialog modal-lg" role="document">
+      <div class="modal-content">
+         <div class="modal-header">
+            <h5 class="modal-title" id="modalGpuDesktopsLabel">Running desktops</h5>
+            <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+               <span aria-hidden="true">&times;</span>
+            </button>
+         </div>
+         <div class="modal-body">
+            <table id="table-gpu-desktops" class="table table-striped table-bordered" style="width:100%">
+               <thead>
+                  <tr>
+                     <th>Info</th>
+                     <th>Name</th>
+                     <th>Status</th>
+                     <th>Owner</th>
+                     <th>Group</th>
+                     <th>Category</th>
+                     <th>Accessed</th>
+                  </tr>
+               </thead>
+               <tbody></tbody>
+            </table>
+         </div>
+         <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+         </div>
+      </div>
+   </div>
+</div>

@@ -1,4 +1,4 @@
-// Drives the GPU admin flows on /isard-admin/admin/hypervisors and the
+// Drives the GPU admin flows on /isard-admin/admin/gpus and the
 // Bookables admin page. Mirrors testing/e2e/specs/webapp/gpus.md — each
 // `test(...)` corresponds to a numbered scenario in that spec.
 //
@@ -113,8 +113,8 @@ function uniqueGpuName(testInfo, suffix = '') {
   return `e2e-gpu-${testInfo.workerIndex}-${Date.now()}${suffix ? `-${suffix}` : ''}`
 }
 
-async function gotoHypervisors(page) {
-  await page.goto('/isard-admin/admin/hypervisors')
+async function gotoGpus(page) {
+  await page.goto('/isard-admin/admin/gpus')
   await page
     .locator('#table-gpus ~ .dataTables_wrapper, .dataTables_wrapper:has(#table-gpus)')
     .first()
@@ -141,7 +141,7 @@ async function gotoHypervisors(page) {
 async function findGpuRowAfterNavigation(page, gpuId, maxAttempts = 3) {
   let lastError
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    await gotoHypervisors(page)
+    await gotoGpus(page)
     const row = page.locator(`#table-gpus tbody tr[id="${gpuId}"]`)
     try {
       await expect(row).toBeVisible({ timeout: 8000 })
@@ -221,6 +221,20 @@ test.describe('Admin GPUs — webapp', () => {
   })
 
   // ---------------------------------------------------------------------
+  // Scenario 0 — the GPUs page has its own sidebar entry
+  // ---------------------------------------------------------------------
+  test('S0: the sidebar opens the GPUs page and Hypervisors has no GPU panel', async ({ authenticatedPage: page }) => {
+    await page.goto('/isard-admin/admin/hypervisors')
+    await expect(page.locator('#table-gpus')).toHaveCount(0)
+    await expect(page.locator('.btn-new-gpu')).toHaveCount(0)
+
+    await page.locator('a[href="/isard-admin/admin/gpus"]').first().click({ force: true })
+    await expect(page).toHaveURL(/\/isard-admin\/admin\/gpus$/)
+    await expect(page.locator('#table-gpus')).toBeVisible({ timeout: 15000 })
+    await expect(page.locator('.btn-new-gpu[data-panel="gpus"]').first()).toBeVisible()
+  })
+
+  // ---------------------------------------------------------------------
   // Scenario 1 — admin creates a GPU and sees it listed
   // ---------------------------------------------------------------------
   test('S1: creates a GPU and lists it in #table-gpus', async ({ authenticatedPage: page, apiv4Admin }, testInfo) => {
@@ -229,7 +243,7 @@ test.describe('Admin GPUs — webapp', () => {
     expect(gpuName).toMatch(VALID_NAME_RE)
     await trackGpuName(testInfo, gpuName)
 
-    await gotoHypervisors(page)
+    await gotoGpus(page)
 
     await page.locator('.btn-new-gpu[data-panel="gpus"]').first().click()
     const modal = page.locator('#modalAddGpu')
@@ -501,7 +515,7 @@ test.describe('Admin GPUs — webapp', () => {
       }
     })
 
-    await gotoHypervisors(page)
+    await gotoGpus(page)
     const child = await expandGpuRow(page, SEED_GPU_ID)
     const row = child.locator(`tbody tr[data-subitemid="${SEED_PROFILE_ID}"]`)
     const checkbox = row.locator('input#chk-enabled')
@@ -590,7 +604,7 @@ test.describe('Admin GPUs — webapp', () => {
     expect(gpu.physical_device).toBeTruthy()
     expect(gpu.active_profile).toBe(SEED_ACTIVE_PROFILE_TEXT)
 
-    await gotoHypervisors(page)
+    await gotoGpus(page)
     const row = page.locator(`#table-gpus tbody tr[id="${SEED_GPU_ID}"]`)
     await expect(row).toBeVisible({ timeout: 10000 })
 
@@ -627,7 +641,7 @@ test.describe('Admin GPUs — webapp', () => {
     const profiles = await listAvailableProfiles(apiv4Admin)
     test.skip(profiles.length === 0, 'no GPU profiles available in the dev DB')
 
-    await gotoHypervisors(page)
+    await gotoGpus(page)
     await page.locator('.btn-new-gpu[data-panel="gpus"]').first().click()
     const modal = page.locator('#modalAddGpu')
     await modal.waitFor({ state: 'visible', timeout: 10000 })
@@ -671,7 +685,7 @@ test.describe('Admin GPUs — webapp', () => {
   // Scenario 10 — Send pressed without selecting a profile
   // ---------------------------------------------------------------------
   test('S10: Send is blocked when no profile row is selected', async ({ authenticatedPage: page }, testInfo) => {
-    await gotoHypervisors(page)
+    await gotoGpus(page)
     await page.locator('.btn-new-gpu[data-panel="gpus"]').first().click()
     const modal = page.locator('#modalAddGpu')
     await modal.waitFor({ state: 'visible', timeout: 10000 })
@@ -719,7 +733,7 @@ test.describe('Admin GPUs — webapp', () => {
       bookable: profiles[0].id,
     })
 
-    await gotoHypervisors(page)
+    await gotoGpus(page)
     await page.locator('.btn-new-gpu[data-panel="gpus"]').first().click()
     const modal = page.locator('#modalAddGpu')
     await modal.waitFor({ state: 'visible', timeout: 10000 })
