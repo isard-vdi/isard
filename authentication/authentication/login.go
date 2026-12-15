@@ -144,21 +144,21 @@ func (a *Authentication) startLogin(ctx context.Context, remoteAddr string, p pr
 				providerConfigured = true
 				providerDisabled = c.Authentication.LDAP.Disabled
 				emailRestriction = c.Authentication.LDAP.EmailDomainRestriction
-				maxRole = c.Authentication.LDAP.MaxRole
+				maxRole = c.Authentication.LDAP.MaxRole.OrCustomDefault(c.Authentication.LDAP.ConfigSource)
 			}
 		case types.ProviderSAML:
 			if c.Authentication.SAML != nil {
 				providerConfigured = true
 				providerDisabled = c.Authentication.SAML.Disabled
 				emailRestriction = c.Authentication.SAML.EmailDomainRestriction
-				maxRole = c.Authentication.SAML.MaxRole
+				maxRole = c.Authentication.SAML.MaxRole.OrCustomDefault(c.Authentication.SAML.ConfigSource)
 			}
 		case types.ProviderGoogle:
 			if c.Authentication.Google != nil {
 				providerConfigured = true
 				providerDisabled = c.Authentication.Google.Disabled
 				emailRestriction = c.Authentication.Google.EmailDomainRestriction
-				maxRole = c.Authentication.Google.MaxRole
+				maxRole = c.Authentication.Google.MaxRole.OrCustomDefault(c.Authentication.Google.ConfigSource)
 			}
 		}
 	}

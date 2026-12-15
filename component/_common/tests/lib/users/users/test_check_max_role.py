@@ -73,3 +73,21 @@ def test_admin_over_manager_cap_rejected(cat):
     with pytest.raises(Error) as exc:
         UP.check_max_role("c1", "saml", "admin")
     assert exc.value.status_code == 403
+
+
+def test_custom_config_without_max_role_is_capped_at_manager(cat):
+    cat["doc"] = {"ldap": {"config_source": "custom"}}
+    assert UP.check_max_role("c1", "ldap", "manager") in (None, False)
+    with pytest.raises(Error) as exc:
+        UP.check_max_role("c1", "ldap", "admin")
+    assert exc.value.error["description_code"] == "role_above_provider_max_role"
+
+
+def test_custom_config_with_admin_max_role_allows_admin(cat):
+    cat["doc"] = {"saml": {"config_source": "custom", "max_role": "admin"}}
+    assert UP.check_max_role("c1", "saml", "admin") in (None, False)
+
+
+def test_global_config_without_max_role_is_not_capped(cat):
+    cat["doc"] = {"google": {"config_source": "global"}}
+    assert UP.check_max_role("c1", "google", "admin") in (None, False)

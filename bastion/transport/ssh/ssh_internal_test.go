@@ -620,7 +620,7 @@ func TestBastionHandleAuth(t *testing.T) {
 
 	assert := assert.New(t)
 
-	key, _ := testKey(t, 3)
+	key, authKey := testKey(t, 3)
 
 	cases := map[string]struct {
 		Enabled     bool
@@ -648,6 +648,104 @@ func TestBastionHandleAuth(t *testing.T) {
 			},
 			Target:      "22222222-2222-2222-2222-222222222222",
 			ExpectedErr: "SSH is not enabled for this target\n",
+		},
+		"should refuse the authentication if the bastion is disabled in the target user category": {
+			Enabled: true,
+			PrepareDB: func(m *r.Mock) {
+				m.On(r.Table("targets").Get("33333333-3333-3333-3333-333333333333")).Once().Return([]any{
+					map[string]any{
+						"id":         "33333333-3333-3333-3333-333333333333",
+						"user_id":    "user-of-category-bastion-disabled",
+						"desktop_id": "desktop-of-category-bastion-disabled",
+						"ssh": map[string]any{
+							"enabled":         true,
+							"authorized_keys": []string{authKey},
+						},
+					},
+				}, nil)
+
+				m.On(r.Table("users").Get("user-of-category-bastion-disabled")).Once().Return([]any{
+					map[string]any{
+						"id":       "user-of-category-bastion-disabled",
+						"active":   true,
+						"category": "category-bastion-disabled",
+					},
+				}, nil)
+
+				m.On(r.Table("categories").Get("category-bastion-disabled")).Once().Return([]any{
+					map[string]any{
+						"id":             "category-bastion-disabled",
+						"bastion_domain": false,
+					},
+				}, nil)
+			},
+			Target:      "33333333-3333-3333-3333-333333333333",
+			ExpectedErr: "authentication failed\n",
+		},
+		"should refuse the authentication if the target user is deactivated, even with a target authorized key": {
+			Enabled: true,
+			PrepareDB: func(m *r.Mock) {
+				m.On(r.Table("targets").Get("44444444-4444-4444-4444-444444444444")).Once().Return([]any{
+					map[string]any{
+						"id":         "44444444-4444-4444-4444-444444444444",
+						"user_id":    "deactivated-user",
+						"desktop_id": "desktop-of-deactivated-user",
+						"ssh": map[string]any{
+							"enabled":         true,
+							"authorized_keys": []string{authKey},
+						},
+					},
+				}, nil)
+
+				m.On(r.Table("users").Get("deactivated-user")).Once().Return([]any{
+					map[string]any{
+						"id":       "deactivated-user",
+						"active":   false,
+						"category": "category-of-deactivated-user",
+					},
+				}, nil)
+			},
+			Target:      "44444444-4444-4444-4444-444444444444",
+			ExpectedErr: "authentication failed\n",
+		},
+		"should keep authenticating an active user in a category with the bastion enabled, so the guards are not just always false": {
+			Enabled: true,
+			PrepareDB: func(m *r.Mock) {
+				m.On(r.Table("targets").Get("55555555-5555-5555-5555-555555555555")).Once().Return([]any{
+					map[string]any{
+						"id":         "55555555-5555-5555-5555-555555555555",
+						"user_id":    "active-user",
+						"desktop_id": "desktop-stopped",
+						"ssh": map[string]any{
+							"enabled":         true,
+							"authorized_keys": []string{authKey},
+						},
+					},
+				}, nil)
+
+				m.On(r.Table("users").Get("active-user")).Once().Return([]any{
+					map[string]any{
+						"id":       "active-user",
+						"active":   true,
+						"category": "category-bastion-enabled",
+					},
+				}, nil)
+
+				m.On(r.Table("categories").Get("category-bastion-enabled")).Once().Return([]any{
+					map[string]any{
+						"id": "category-bastion-enabled",
+					},
+				}, nil)
+
+				m.On(r.Table("domains").Get("desktop-stopped")).Once().Return([]any{
+					map[string]any{
+						"id":     "desktop-stopped",
+						"status": "Stopped",
+					},
+				}, nil)
+			},
+			Target:      "55555555-5555-5555-5555-555555555555",
+			ExpectedErr: "Desktop not started. Ensure it's started in IsardVDI\n",
 		},
 	}
 

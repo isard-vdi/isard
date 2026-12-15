@@ -491,6 +491,58 @@ func TestStartLogin(t *testing.T) {
 
 			ExpectedErr: provider.ErrInvalidCredentials.Error(),
 		},
+		"should cap a custom category provider config without max_role at manager": {
+			PrepareDB: func(m *r.Mock) {
+				m.On(r.Table("users").GetAllByIndex("uid_category_provider", []interface{}{
+					"08fff46e-cbd3-40d2-9d8e-e2de7a8da654",
+					"default",
+					"ldap",
+				})).Return([]interface{}{
+					map[string]interface{}{
+						"id":       "user ID",
+						"uid":      "08fff46e-cbd3-40d2-9d8e-e2de7a8da654",
+						"category": "default",
+						"provider": "ldap",
+						"username": "nefix",
+						"name":     "Néfix Estrada",
+						"email":    "nefix@example.org",
+						"role":     "admin",
+						"active":   true,
+					},
+				}, nil)
+
+				m.On(r.Table("categories").Get("default")).Return([]interface{}{
+					map[string]interface{}{
+						"id": "default",
+						"authentication": map[string]interface{}{
+							"ldap": map[string]interface{}{
+								"disabled":                 false,
+								"config_source":            "custom",
+								"email_domain_restriction": map[string]interface{}{"enabled": false},
+							},
+						},
+					},
+				}, nil)
+			},
+			PrepareAPI: func(c *apiv4.MockInvoker) {},
+			PrepareProvider: func(p *provider.MockProvider) {
+				p.On("SaveEmail").Return(true)
+				p.On("String").Return("ldap")
+			},
+
+			Provider:   "ldap",
+			CategoryID: "default",
+			ProviderUserData: func() *types.ProviderUserData {
+				return &types.ProviderUserData{
+					Provider: "ldap",
+					Category: "default",
+					UID:      "08fff46e-cbd3-40d2-9d8e-e2de7a8da654",
+				}
+			},
+			Redirect: "/",
+
+			ExpectedErr: provider.ErrInvalidCredentials.Error(),
+		},
 		"should allow default admin even when provider is disabled": {
 			PrepareDB: func(m *r.Mock) {
 				m.On(r.Table("categories").Get("default")).Return([]interface{}{

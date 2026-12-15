@@ -12,7 +12,11 @@ mirroring how secrets are preserved.
 
 import pytest
 from api.schemas.admin.users import AdminCategoryAuthenticationData
-from api.services.admin.categories import _enforce_max_role_admin_only
+from api.services.admin.categories import (
+    _enforce_admin_capable_provider_admin_only,
+    _enforce_admin_role_mapping_admin_only,
+    _enforce_max_role_admin_only,
+)
 from api.services.error import Error
 from pydantic import ValidationError
 
@@ -79,3 +83,86 @@ class TestMaxRoleAdminOnly:
         with pytest.raises(Error) as exc:
             _enforce_max_role_admin_only(new, {"saml": {"disabled": False}}, False)
         assert exc.value.status_code == 403
+
+
+def _ldap(**config):
+    return {"ldap": {"disabled": False, "ldap_config": config}}
+
+
+class TestAdminRoleMappingAdminOnly:
+    @pytest.mark.parametrize(
+        "mapping",
+        [
+            {"role_default": "admin"},
+            {"auto_register_roles": ["user", "admin"]},
+            {"role_admin_ids": "cn=admins"},
+        ],
+    )
+    def test_manager_adding_admin_mapping_is_forbidden(self, mapping):
+        with pytest.raises(Error) as exc:
+            _enforce_admin_role_mapping_admin_only(_ldap(**mapping), _ldap(), False)
+        assert exc.value.status_code == 403
+        assert exc.value.error["description_code"] == "role_mapping_admin_only"
+
+    def test_admin_may_add_admin_mapping(self):
+        _enforce_admin_role_mapping_admin_only(
+            _ldap(role_default="admin"), _ldap(), True
+        )  # no raise
+
+    def test_manager_may_map_up_to_manager(self):
+        _enforce_admin_role_mapping_admin_only(
+            _ldap(role_default="manager", auto_register_roles=["manager", "user"]),
+            _ldap(),
+            False,
+        )  # no raise
+
+    def test_manager_resaving_stored_admin_mapping_allowed(self):
+        # The DB keeps auto_register_roles as a comma-separated string.
+        stored = _ldap(role_admin_ids="cn=admins", auto_register_roles="admin,user")
+        new = _ldap(role_admin_ids="cn=admins", auto_register_roles=["user", "admin"])
+        _enforce_admin_role_mapping_admin_only(new, stored, False)  # no raise
+
+    def test_manager_changing_stored_admin_mapping_is_forbidden(self):
+        with pytest.raises(Error):
+            _enforce_admin_role_mapping_admin_only(
+                _ldap(role_admin_ids="cn=everyone"),
+                _ldap(role_admin_ids="cn=admins"),
+                False,
+            )
+
+
+class TestAdminCapableProviderAdminOnly:
+    def _stored(self):
+        auth = _ldap(host="ldap.example.org", role_admin_ids="cn=admins")
+        auth["ldap"].update({"config_source": "custom", "max_role": "admin"})
+        return auth
+
+    def test_manager_swapping_the_identity_source_is_forbidden(self):
+        new = _ldap(host="evil.example.org", role_admin_ids="cn=admins")
+        with pytest.raises(Error) as exc:
+            _enforce_admin_capable_provider_admin_only(new, self._stored(), False)
+        assert exc.value.status_code == 403
+        assert (
+            exc.value.error["description_code"] == "admin_capable_provider_admin_only"
+        )
+
+    def test_manager_switching_the_config_source_is_forbidden(self):
+        new = {"ldap": {"config_source": "global"}}
+        with pytest.raises(Error):
+            _enforce_admin_capable_provider_admin_only(new, self._stored(), False)
+
+    def test_manager_resaving_unchanged_or_toggling_is_allowed(self):
+        new = _ldap(host="ldap.example.org", role_admin_ids="cn=admins")
+        new["ldap"]["disabled"] = True
+        _enforce_admin_capable_provider_admin_only(new, self._stored(), False)
+
+    def test_admin_may_change_it(self):
+        new = _ldap(host="evil.example.org")
+        _enforce_admin_capable_provider_admin_only(new, self._stored(), True)
+
+    def test_manager_may_change_a_provider_without_admin_cap(self):
+        stored = _ldap(host="ldap.example.org")
+        stored["ldap"]["config_source"] = "custom"
+        _enforce_admin_capable_provider_admin_only(
+            _ldap(host="other.example.org"), stored, False
+        )

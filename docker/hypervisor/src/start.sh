@@ -36,9 +36,6 @@ echo "---> Cleaning old libvirt info dirs..."
 rm -rf /run/libvirt/*
 rm -r /var/lib/libvirt/dnsmasq
 
-echo "---> Setting ssh password to API_HYPERVISORS_SECRET"
-echo "root:$API_HYPERVISORS_SECRET" |chpasswd
-
 echo "---> Starting sshd server..."
 ssh-keygen -A
 /usr/sbin/sshd -D -e -f /etc/ssh/sshd_config >/dev/null 2>&1 &

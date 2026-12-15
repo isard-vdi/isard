@@ -77,7 +77,7 @@
           label="Max role",
           type="select",
           required=false,
-          options={"": "No limit", "user": "User", "advanced": "Advanced", "manager": "Manager", "admin": "Administrator"}
+          options={"": "Default (Global: no limit, Custom: Manager)", "user": "User", "advanced": "Advanced", "manager": "Manager", "admin": "Administrator"}
         %}
           {% include '/snippets/form_field.html' %}
         {% endwith %}

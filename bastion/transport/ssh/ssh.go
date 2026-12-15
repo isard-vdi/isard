@@ -149,6 +149,50 @@ func (b *bastion) handleAuth(ctx context.Context, conn ssh.ConnMetadata, key ssh
 		}
 	}
 
+	usr := &model.User{ID: target.UserID}
+	if err := usr.Load(ctx, b.db); err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			b.log.Error().Str("target", target.ID).Str("user", usr.ID).Msg("target user not found")
+			return nil, &ssh.BannerError{
+				Message: "authentication failed\n",
+			}
+		}
+
+		b.log.Error().Str("target", target.ID).Str("user", usr.ID).Err(err).Msg("load target user from DB")
+		return nil, &ssh.BannerError{
+			Message: "service not available\n",
+		}
+	}
+
+	if !usr.Active {
+		b.log.Debug().Str("target", target.ID).Str("user", usr.ID).Msg("target user is not active")
+		return nil, &ssh.BannerError{
+			Message: "authentication failed\n",
+		}
+	}
+
+	category := &model.Category{ID: usr.CategoryID}
+	if err := category.Load(ctx, b.db); err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			b.log.Error().Str("target", target.ID).Str("category", category.ID).Msg("target user category not found")
+			return nil, &ssh.BannerError{
+				Message: "authentication failed\n",
+			}
+		}
+
+		b.log.Error().Str("target", target.ID).Str("category", category.ID).Err(err).Msg("load target user category from DB")
+		return nil, &ssh.BannerError{
+			Message: "service not available\n",
+		}
+	}
+
+	if category.BastionDomain == "0" {
+		b.log.Debug().Str("target", target.ID).Str("category", category.ID).Msg("bastion disabled in category")
+		return nil, &ssh.BannerError{
+			Message: "authentication failed\n",
+		}
+	}
+
 	ok, err := b.checkAuthorizedKeys(ctx, target, key)
 	if err != nil {
 		b.log.Error().Str("target", target.ID).Str("desktop", target.DesktopID).Err(err).Msg("check the target authorized keys")

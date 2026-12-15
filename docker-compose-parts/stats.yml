@@ -11,6 +11,10 @@ services:
         target: /etc/localtime
         read_only: true
         bind: { create_host_path: true }
+      - type: bind
+        source: /opt/isard-local/stats/hypervisor-authorized-keys
+        target: /hypervisor-authorized-keys
+        bind: { create_host_path: true }
     container_name: isard-stats-go
     logging:
       driver: "json-file"

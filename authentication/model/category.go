@@ -32,6 +32,15 @@ const (
 	CategoryAuthenticationConfigSourceCustom CategoryAuthenticationConfigSource = "custom"
 )
 
+// OrCustomDefault caps a custom provider config without max_role at manager: a manager can write it.
+func (r Role) OrCustomDefault(src CategoryAuthenticationConfigSource) Role {
+	if r == "" && src == CategoryAuthenticationConfigSourceCustom {
+		return RoleManager
+	}
+
+	return r
+}
+
 type CategoryAuthLocal struct {
 	Disabled               bool                                         `rethinkdb:"disabled"`
 	EmailDomainRestriction CategoryAuthenticationEmailDomainRestriction `rethinkdb:"email_domain_restriction"`

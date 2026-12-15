@@ -172,7 +172,10 @@ class AdminCategoryService:
             )
         existing = Category(category_id).authentication or {}
         _preserve_authentication_secrets(auth, existing)
-        _enforce_max_role_admin_only(auth, existing, payload.get("role_id") == "admin")
+        is_admin = payload.get("role_id") == "admin"
+        _enforce_max_role_admin_only(auth, existing, is_admin)
+        _enforce_admin_role_mapping_admin_only(auth, existing, is_admin)
+        _enforce_admin_capable_provider_admin_only(auth, existing, is_admin)
         _reject_globally_disabled(auth)
         Category(category_id).authentication = auth
         # check_max_role reads the cached category: drop it so the cap applies now.
@@ -438,6 +441,85 @@ def _enforce_max_role_admin_only(
                 "forbidden",
                 "Only an admin can set or change max_role",
                 description_code="max_role_admin_only",
+            )
+
+
+def _role_mapping(config: dict) -> tuple:
+    roles = config.get("auto_register_roles") or []
+    if isinstance(roles, str):
+        roles = roles.split(",")
+    return (
+        config.get("role_default") or "",
+        sorted(r.strip() for r in roles if r.strip()),
+        (config.get("role_admin_ids") or "").strip(),
+    )
+
+
+def _grants_admin(config: dict) -> bool:
+    role_default, roles, admin_ids = _role_mapping(config)
+    return role_default == "admin" or "admin" in roles or bool(admin_ids)
+
+
+_ADMIN_ROLE_MAPPING_KEYS = ("role_default", "auto_register_roles", "role_admin_ids")
+
+
+def _enforce_admin_role_mapping_admin_only(
+    new_auth: dict, existing_auth: dict, is_admin: bool
+) -> None:
+    """Only an admin may add or change a provider role mapping that grants admin."""
+    if is_admin:
+        return
+    for provider, provider_data in new_auth.items():
+        if not isinstance(provider_data, dict):
+            continue
+        stored_provider = (
+            (existing_auth.get(provider) or {})
+            if isinstance(existing_auth, dict)
+            else {}
+        )
+        for config_key, config in provider_data.items():
+            if not isinstance(config, dict) or not _grants_admin(config):
+                continue
+            stored = dict(stored_provider.get(config_key) or {})
+            stored.update(
+                {k: v for k, v in config.items() if k in _ADMIN_ROLE_MAPPING_KEYS}
+            )
+            if _role_mapping(stored) != _role_mapping(
+                stored_provider.get(config_key) or {}
+            ):
+                raise Error(
+                    "forbidden",
+                    "Only an admin can map provider users to the admin role",
+                    description_code="role_mapping_admin_only",
+                )
+
+
+def _enforce_admin_capable_provider_admin_only(
+    new_auth: dict, existing_auth: dict, is_admin: bool
+) -> None:
+    """Only an admin may change the source or config of a provider capped at admin."""
+    if is_admin or not isinstance(existing_auth, dict):
+        return
+    for provider, provider_data in new_auth.items():
+        stored = existing_auth.get(provider) or {}
+        if not isinstance(provider_data, dict) or stored.get("max_role") != "admin":
+            continue
+        changed = (
+            "config_source" in provider_data
+            and provider_data["config_source"] != stored.get("config_source")
+        ) or any(
+            isinstance(config, dict)
+            and any(
+                value != (stored.get(config_key) or {}).get(key)
+                for key, value in config.items()
+            )
+            for config_key, config in provider_data.items()
+        )
+        if changed:
+            raise Error(
+                "forbidden",
+                "Only an admin can change a provider that may grant the admin role",
+                description_code="admin_capable_provider_admin_only",
             )
 
 

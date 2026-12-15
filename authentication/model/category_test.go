@@ -534,3 +534,36 @@ func TestSaveCategoryProviderStatus(t *testing.T) {
 		})
 	}
 }
+
+func TestRoleOrCustomDefault(t *testing.T) {
+	assert := assert.New(t)
+
+	cases := map[string]struct {
+		Role     model.Role
+		Source   model.CategoryAuthenticationConfigSource
+		Expected model.Role
+	}{
+		"should cap a custom config without max_role at manager": {
+			Source:   model.CategoryAuthenticationConfigSourceCustom,
+			Expected: model.RoleManager,
+		},
+		"should keep an explicit max_role of a custom config": {
+			Role:     model.RoleAdmin,
+			Source:   model.CategoryAuthenticationConfigSourceCustom,
+			Expected: model.RoleAdmin,
+		},
+		"should not cap the global config": {
+			Source:   model.CategoryAuthenticationConfigSourceGlobal,
+			Expected: "",
+		},
+		"should not cap a config without source": {
+			Expected: "",
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(tc.Expected, tc.Role.OrCustomDefault(tc.Source))
+		})
+	}
+}
