@@ -280,7 +280,7 @@ _stack_redis_password := REDIS_PASSWORD="$$(docker exec isard-redis printenv RED
 
 test-integration: seed-test-db
 	$(_uv_pick) $(_stack_redis_password) $(_stack_rethinkdb_admin) docker run $(_docker_tty) --rm --network=isard-network $$uvenv \
-	-e UV_PROJECT_ENVIRONMENT=/tmp/.venv -e REDIS_PASSWORD -e E2E_MEDIA_URL \
+	-e UV_PROJECT_ENVIRONMENT=/tmp/.venv -e REDIS_PASSWORD -e E2E_MEDIA_URL -e ALPINE_MIRROR \
 	-e RETHINKDB_USER=admin -e RETHINKDB_PASSWORD \
 	-v "${ISARDVDI_SRC}:/src" -w /src \
 	-v /var/run/docker.sock:/var/run/docker.sock \
@@ -290,7 +290,7 @@ test-integration: seed-test-db
 .PHONY: ci-test-integration
 ci-test-integration: seed-test-db
 	$(_uv_pick) $(_stack_redis_password) $(_stack_rethinkdb_admin) docker run $(_docker_tty) --rm --network=isard-network $$uvenv \
-	-e UV_PROJECT_ENVIRONMENT=/tmp/.venv -e REDIS_PASSWORD -e E2E_MEDIA_URL \
+	-e UV_PROJECT_ENVIRONMENT=/tmp/.venv -e REDIS_PASSWORD -e E2E_MEDIA_URL -e ALPINE_MIRROR \
 	-e RETHINKDB_USER=admin -e RETHINKDB_PASSWORD \
 	-v "${ISARDVDI_SRC}:/src" -w /src \
 	-v /var/run/docker.sock:/var/run/docker.sock \

@@ -6,6 +6,8 @@ FROM oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c4
 ARG SRC_VERSION_ID
 ARG SRC_VERSION_LINK
 
+ARG ALPINE_MIRROR
+RUN if [ -n "$ALPINE_MIRROR" ]; then sed -i -E "s#https?://dl-cdn.alpinelinux.org/alpine#$ALPINE_MIRROR#" /etc/apk/repositories; fi
 RUN apk add --no-cache \
     python3 \
     make \
