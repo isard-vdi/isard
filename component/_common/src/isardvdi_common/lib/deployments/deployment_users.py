@@ -140,11 +140,15 @@ class DeploymentUsers(RethinkSharedConnection):
             groups_users_ids = list(
                 r.table("users")
                 .get_all(r.args(group_ids), index="group")
-                .pluck("id")["id"]
+                .union(
+                    r.table("users").get_all(
+                        r.args(group_ids), index="secondary_groups"
+                    )
+                )["id"]
                 .run(cls._rdb_connection)
             )
 
-        return user_ids + groups_users_ids
+        return list(dict.fromkeys(user_ids + groups_users_ids))
 
     @classmethod
     def get_selected_users(

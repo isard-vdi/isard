@@ -558,6 +558,10 @@ class DeploymentsProcessed(RethinkSharedConnection):
         """
         Get all deployments that the user has access to, according to the deployments' allowed lists
         """
+        user_group_ids = [user_payload["group_id"]] + (
+            Caches.get_document("users", user_payload["user_id"], ["secondary_groups"])
+            or []
+        )
         with cls._rdb_context():
             deployments = list(
                 r.table(cls._rdb_table)
@@ -576,12 +580,10 @@ class DeploymentsProcessed(RethinkSharedConnection):
                             r.branch(
                                 deployment["allowed"]["groups"].eq(False),
                                 False,
-                                r.and_(
-                                    deployment["allowed"]["groups"].count().gt(0),
-                                    deployment["allowed"]["groups"].contains(
-                                        user_payload["group_id"]
-                                    ),
-                                ),
+                                deployment["allowed"]["groups"]
+                                .set_intersection(user_group_ids)
+                                .count()
+                                .gt(0),
                             ),
                         ),
                     )

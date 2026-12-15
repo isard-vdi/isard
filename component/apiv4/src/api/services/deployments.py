@@ -465,17 +465,15 @@ class DeploymentService:
     ) -> None:
         # Ownership is already checked by the route, but not that user_id
         # belongs to the deployment; without this, an owner could probe
-        # arbitrary user_ids via the 404-vs-success response. Enforce
-        # membership only when allowed.users is an explicit list (False
-        # means open to anyone the other ACLs permit).
+        # arbitrary user_ids via the 404-vs-success response. A user belongs
+        # to it when listed in allowed.users or a member of one of its groups.
         deployment = Caches.get_document("deployments", deployment_id)
         if deployment is None:
             raise Error(
                 "not_found",
                 f"Deployment with ID {deployment_id} does not exist.",
             )
-        allowed_users = (deployment.get("allowed") or {}).get("users")
-        if isinstance(allowed_users, list) and user_id not in allowed_users:
+        if user_id not in CommonDeploymentUsers.get_users(deployment_id):
             raise Error(
                 "forbidden",
                 f"User {user_id} is not a member of deployment {deployment_id}.",

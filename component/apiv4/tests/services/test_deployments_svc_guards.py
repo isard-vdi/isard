@@ -4,8 +4,8 @@
 
 * ``stop_all_desktops`` -- an empty deployment -> not_found; force is forwarded
   and decides whether desktops already shutting down are killed too.
-* ``stop_user_desktops`` -- unknown deployment -> not_found; a user_id not in an
-  explicit ``allowed.users`` list -> forbidden (blocks probing arbitrary users);
+* ``stop_user_desktops`` -- unknown deployment -> not_found; a user_id that is not
+  one of the deployment's users -> forbidden (blocks probing arbitrary users);
   a member with no desktops -> not_found; a member with desktops is stopped, and
   force decides whether the ones already shutting down are killed too.
 * ``toggle_domain_visibility`` -- unknown domain -> not_found; a desktop with no
@@ -59,6 +59,14 @@ class TestStopAllDesktops:
 
 
 class TestStopUserDesktops:
+    MEMBERS = ["alice", "bob"]
+
+    def _members(self):
+        return patch(
+            "api.services.deployments.CommonDeploymentUsers.get_users",
+            return_value=self.MEMBERS,
+        )
+
     def test_unknown_deployment_not_found(self):
         with patch("api.services.deployments.Caches.get_document", return_value=None):
             with pytest.raises(Error) as exc:
@@ -66,16 +74,18 @@ class TestStopUserDesktops:
         assert exc.value.error["error"] == "not_found"
 
     def test_non_member_forbidden(self):
-        dep = {"allowed": {"users": ["alice", "bob"]}}
-        with patch("api.services.deployments.Caches.get_document", return_value=dep):
+        with (
+            patch("api.services.deployments.Caches.get_document", return_value={}),
+            self._members(),
+        ):
             with pytest.raises(Error) as exc:
                 DeploymentService.stop_user_desktops("dep1", "intruder")
         assert exc.value.error["description_code"] == "not_enough_rights"
 
     def test_member_without_desktops_not_found(self):
-        dep = {"allowed": {"users": ["alice"]}}
         with (
-            patch("api.services.deployments.Caches.get_document", return_value=dep),
+            patch("api.services.deployments.Caches.get_document", return_value={}),
+            self._members(),
             patch(
                 "api.services.deployments.CommonDeploymentDesktops.get_user_desktop_ids",
                 return_value=[],
@@ -86,9 +96,9 @@ class TestStopUserDesktops:
         assert exc.value.error["error"] == "not_found"
 
     def test_member_with_desktops_is_stopped(self):
-        dep = {"allowed": {"users": ["alice"]}}
         with (
-            patch("api.services.deployments.Caches.get_document", return_value=dep),
+            patch("api.services.deployments.Caches.get_document", return_value={}),
+            self._members(),
             patch(
                 "api.services.deployments.CommonDeploymentDesktops.get_user_desktop_ids",
                 return_value=["d1", "d2"],
@@ -101,9 +111,9 @@ class TestStopUserDesktops:
         )
 
     def test_force_kills_shutting_down_too(self):
-        dep = {"allowed": {"users": ["alice"]}}
         with (
-            patch("api.services.deployments.Caches.get_document", return_value=dep),
+            patch("api.services.deployments.Caches.get_document", return_value={}),
+            self._members(),
             patch(
                 "api.services.deployments.CommonDeploymentDesktops.get_user_desktop_ids",
                 return_value=["d1"],
