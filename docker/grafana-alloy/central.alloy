@@ -70,6 +70,7 @@ central_block "every_five_minutes" {
 		"ALERTS{alertstate=\"firing\"}",
 		"{__name__=~\"isardvdi_storage_reconcile\"}",
 		"{__name__=~\"loki_write_(sent|dropped)_entries_total\"}",
+		"{__name__=~\"isardcheck_(result|skipped|stage_duration_seconds_(sum|count)|last_run_timestamp_seconds|build_info)\"}",
 		"{__name__=~\"isardvdi_isardvdi_api_(config_scrape_success|qos_profile_uses|recycle_bin_.+|desktops_priority_.+|unused_item_timeout_rules|usage_consolidation_.+|network_lab_opt|maintenance_.+)\"}",
 	]
 }
@@ -167,6 +168,8 @@ prometheus.relabel "central_contract" {
 			"container_name",
 			"only_forced",
 			"range",
+			"hypervisor",
+			"stage",
 			"device",
 			"mountpoint",
 			"fstype",
