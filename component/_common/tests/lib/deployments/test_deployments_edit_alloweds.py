@@ -10,12 +10,14 @@ first still sees the new users without desktops and creates them again.
 ``edit_deployment_data`` therefore leaves creating them to its caller, which
 creates them once the whole edit is applied, while the alloweds route keeps
 creating them straight away. A desktop the owner deleted is not brought back
-by either, and alloweds sent back unchanged are no edit at all.
+by either, and alloweds sent back unchanged are no edit at all. A real
+alloweds edit waits for the deployment's scheduled booking to end.
 """
 
 from unittest.mock import MagicMock
 
 import pytest
+from isardvdi_common.helpers.error_factory import Error
 from isardvdi_common.lib.deployments import deployment_users as users_mod
 from isardvdi_common.lib.deployments import deployments as mod
 
@@ -101,7 +103,11 @@ class TestEditDeploymentUsersCreatesAddedDesktops:
         domains = rdb.table.return_value.get_all.return_value
         domains.pluck.return_value.__getitem__.return_value.run.return_value = []
         monkeypatch.setattr(users_mod, "r", rdb)
-        monkeypatch.setattr(DP, "_parse_booking", MagicMock(return_value={}))
+        monkeypatch.setattr(
+            users_mod.BookingsProcessed,
+            "get_cached_deployment_bookings",
+            MagicMock(return_value=[]),
+        )
         # The stored alloweds resolve to u-1, the edited ones to u-1 and u-2
         monkeypatch.setattr(
             DU,
@@ -134,6 +140,27 @@ class TestEditDeploymentUsersCreatesAddedDesktops:
         )
 
         assert added == []
+        rdb.table.return_value.get.return_value.update.assert_not_called()
+        create_added.assert_not_called()
+
+    def test_a_scheduled_booking_refuses_new_users(
+        self, monkeypatch, rdb, create_added
+    ):
+        # The first desktop is of a desktop type without vGPUs and shows no
+        # booking: the deployment's own bookings are what counts
+        monkeypatch.setattr(
+            DP, "_parse_booking", MagicMock(return_value={"next_booking_end": None})
+        )
+        monkeypatch.setattr(
+            users_mod.BookingsProcessed,
+            "get_cached_deployment_bookings",
+            MagicMock(return_value=[{"id": "booking-1"}]),
+        )
+
+        with pytest.raises(Error) as exc:
+            DU.edit_deployment_users({"user_id": "owner"}, "dep-1", ALLOWED)
+
+        assert exc.value.error["description_code"] == "cant_edit_booked_deployment"
         rdb.table.return_value.get.return_value.update.assert_not_called()
         create_added.assert_not_called()
 

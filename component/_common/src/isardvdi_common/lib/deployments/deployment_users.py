@@ -27,6 +27,7 @@ from isardvdi_common.connections.rethink_connection_factory import (
 from isardvdi_common.helpers.caches import Caches
 from isardvdi_common.helpers.desktop_events import DesktopEvents
 from isardvdi_common.helpers.error_factory import Error
+from isardvdi_common.lib.bookings.bookings import BookingsProcessed
 from isardvdi_common.lib.deployments.deployment_desktops import (
     DeploymentDesktopsProcessed,
 )
@@ -249,16 +250,12 @@ class DeploymentUsers(RethinkSharedConnection):
 
     @classmethod
     def check_no_scheduled_booking(cls, deployment_id: str) -> None:
-        # Circular import
-        from isardvdi_common.lib.deployments.deployments import (  # noqa: E501
-            DeploymentsProcessed,
-        )
-
-        deployment_booking = DeploymentsProcessed._parse_booking(deployment_id)
-        if deployment_booking.get("next_booking_end"):
+        # Read the deployment's own bookings: its first desktop, which
+        # ``_parse_booking`` reads, may have no vGPUs or be gone
+        if BookingsProcessed.get_cached_deployment_bookings(deployment_id):
             raise Error(
                 "precondition_required",
-                "Can't edit a deployment with a scheduled booking",
+                "Can't change the users or vGPU profiles of a deployment with a scheduled booking",
                 traceback.format_exc(),
                 "cant_edit_booked_deployment",
             )

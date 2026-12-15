@@ -3772,6 +3772,10 @@
         "vgpu_profiles_different_models": {
           "title": "vGPU profilek modelo berekoak izan behar dute",
           "description": "Hedapen bateko vGPU profilak dituzten mahaigain guztiek modelo bera izan behar dute. Ziurtatu vGPU profilak dituzten mahaigain guztiek modelo bera dutela eta saiatu berriro."
+        },
+        "cant_edit_booked_deployment": {
+          "title": "Hedapenak programatutako erreserba bat du",
+          "description": "Erabiltzaileak eta vGPU profilak ezin dira aldatu erreserba amaitu edo ezabatu arte. Gainerakoa editatzen jarrai dezakezu."
         }
       }
     },
