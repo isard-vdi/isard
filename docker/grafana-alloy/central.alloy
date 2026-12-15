@@ -73,6 +73,9 @@ central_block "every_five_minutes" {
 		"{__name__=~\"loki_write_(sent|dropped)_entries_total\"}",
 		"{__name__=~\"isardcheck_(result|skipped|stage_duration_seconds_(sum|count)|last_run_timestamp_seconds|build_info)\"}",
 		"{__name__=~\"isardvdi_isardvdi_api_(config_scrape_success|qos_profile_uses|recycle_bin_.+|desktops_priority_.+|unused_item_timeout_rules|usage_consolidation_.+|network_lab_opt|maintenance_.+)\"}",
+		"{__name__=~\"loki_process_custom_viewer_(client_rtt_seconds_(bucket|count)|connections_total|slow_connections_total|retransmits_total|aborted_total)\"}",
+		"{__name__=~\"(websockify_conn_quality|guac_sync)_rtt_seconds_bucket\",le=~\"0\\\\.04|0\\\\.06|0\\\\.1|0\\\\.2|0\\\\.4|1|1\\\\.0|\\\\+Inf\"}",
+		"{__name__=~\"(websockify_conn_quality|guac_sync)_rtt_seconds_count\"}",
 	]
 }
 
@@ -208,6 +211,10 @@ prometheus.relabel "central_contract" {
 			"consumer_group",
 			"class",
 			"reason",
+			"viewer",
+			"frontend",
+			"backend",
+			"le",
 			"commit",
 			"release",
 			"machine",
