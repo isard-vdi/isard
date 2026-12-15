@@ -47,6 +47,7 @@ central_block "every_minute" {
 		"{__name__=~\"isardvdi_storage_governor_(backlog|oldest_queued_age_seconds|stranded_lane)\",category=\"_pool\"}",
 		"{__name__=\"haproxy_frontend_http_responses_total\"}",
 		"{__name__=~\"ha_cluster_(pacemaker_(nodes|resources|fail_count)|corosync_quorate|drbd_(resources|connections|connections_sync))\"}",
+		"{__name__=~\"ups_(nut_.+|snmp_up|on_battery|battery_minutes_remaining|last_poll_timestamp_seconds)\"}",
 	]
 }
 
@@ -195,6 +196,7 @@ prometheus.relabel "central_contract" {
 			"peer_disk_state",
 			"peer_role",
 			"peer_node_id",
+			"ups",
 			"alertname",
 			"alertstate",
 			"severity",
