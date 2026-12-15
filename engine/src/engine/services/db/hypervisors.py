@@ -1480,17 +1480,26 @@ def get_gpu_card_models(hyper_id):
     model name for a given PCI slot should consult this rather than the
     freshly-discovered ``nvidia_gpus`` payload.
 
+    A card of any ``id`` bound to the slot by ``physical_device`` wins.
+
     Returns a dict keyed by libvirt-style PCI name (``pci_0000_41_00_0``)
     mapping to the card's stored model string.  Cards without a model are
     skipped.
     """
     prefix = f"auto-{hyper_id}-"
+    bound_prefix = f"{hyper_id}-"
     r_conn = new_rethink_connection()
     try:
         rows = list(
             r.table("gpus")
             .filter(lambda gpu: gpu["id"].match(f"^{prefix}"))
             .pluck("id", "model")
+            .run(r_conn)
+        )
+        bound_rows = list(
+            r.table("gpus")
+            .filter(lambda gpu: gpu["physical_device"].default(None).ne(None))
+            .pluck("physical_device", "model")
             .run(r_conn)
         )
     finally:
@@ -1502,6 +1511,17 @@ def get_gpu_card_models(hyper_id):
         if not model:
             continue
         pci_name = row["id"][len(prefix) :]
+        result[pci_name] = model
+    for row in bound_rows:
+        model = row.get("model")
+        physical_device = row.get("physical_device") or ""
+        pci_name = physical_device[len(bound_prefix) :]
+        if (
+            not model
+            or not physical_device.startswith(bound_prefix)
+            or not pci_name.startswith("pci_")
+        ):
+            continue
         result[pci_name] = model
     return result
 
