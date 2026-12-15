@@ -2101,7 +2101,12 @@ class DeploymentsProcessed(RethinkSharedConnection):
             )
 
         if "visible" in data:
-            data["tag_visible"] = data.pop("visible")
+            visible = data.pop("visible")
+            # The edit form always sends its switch, seeded from this flag
+            # (true when any desktop is visible). Sent back unchanged, it must
+            # not overwrite each desktop's own visibility.
+            if visible != Deployment(deployment_id).tag_visible:
+                data["tag_visible"] = visible
 
         with cls._rdb_context():
             r.table("deployments").get(deployment_id).update(
