@@ -30,3 +30,11 @@ export const bookingEventSchema = z
   })
 
 export type BookingEventDraft = z.input<typeof bookingEventSchema>
+
+/** A confirmation shown in place of the booking form. */
+export interface BookingConfirmStep {
+  title: string
+  description: string
+  alert?: { variant: 'warning'; text: string }
+  action: string
+}

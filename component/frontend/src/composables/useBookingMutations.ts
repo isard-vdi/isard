@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import {
   createBookingEventMutation,
-  deleteBookingEventMutation
+  deleteBookingEventMutation,
+  updateBookingEventMutation
 } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
 
 const BOOKING_QUERY_IDS = ['getUserBookings', 'getBookingDesktop', 'getBookingDeployment']
@@ -19,10 +20,15 @@ export function useBookingMutations() {
     onSuccess: invalidateBookingQueries
   })
 
+  const updateEvent = useMutation({
+    ...updateBookingEventMutation(),
+    onSuccess: invalidateBookingQueries
+  })
+
   const deleteEvent = useMutation({
     ...deleteBookingEventMutation(),
     onSuccess: invalidateBookingQueries
   })
 
-  return { createEvent, deleteEvent, invalidateBookingQueries }
+  return { createEvent, updateEvent, deleteEvent, invalidateBookingQueries }
 }

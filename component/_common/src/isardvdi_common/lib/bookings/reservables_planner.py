@@ -847,15 +847,11 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
             end,
             skip_booking_id=booking["id"],
         )
-        portion_plans = [P.closedopen(p["start"], p["end"]) for p in plans]
-        new_booking = P.closedopen(start, end)
-        fits = [p for p in portion_plans if p.contains(new_booking)]
-        if len(fits) == 1:
-            return True
-        if not len(fits):
-            return False
-        log.error("The booking fits in more than one plan!?!?")
-        return False
+        bookable = P.empty()
+        for plan in plans:
+            if plan.get("event_type") in ("available", "overridable"):
+                bookable |= P.closedopen(plan["start"], plan["end"])
+        return bookable.contains(P.closedopen(start, end))
 
     @classmethod
     def new_booking_plans(cls, payload, booking, skip_booking_id=None):

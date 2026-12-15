@@ -15,6 +15,7 @@ import {
   SchedulerWeekView,
   type SchedulerCreatePayload,
   type SchedulerEvent,
+  type SchedulerEventChange,
   type SchedulerView
 } from '@/components/scheduler'
 
@@ -31,6 +32,7 @@ const emit = defineEmits<{
   cellClick: [payload: { date: Date }]
   dragCreate: [payload: SchedulerCreatePayload]
   eventClick: [payload: { event: SchedulerEvent; originalEvent: MouseEvent }]
+  eventChange: [payload: SchedulerEventChange]
 }>()
 
 const { t, locale } = useI18n()
@@ -61,6 +63,7 @@ const stickyTop = computed(() => ({
     @cell-click="(payload) => emit('cellClick', payload)"
     @drag-create="(payload) => emit('dragCreate', payload)"
     @event-click="(payload) => emit('eventClick', payload)"
+    @event-change="(payload) => emit('eventChange', payload)"
   >
     <div ref="toolbar" class="@container sticky top-16 z-20 bg-base-white py-2">
       <div class="flex flex-wrap items-center justify-between gap-2">

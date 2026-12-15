@@ -3136,19 +3136,35 @@
             "overlap": "Dagoeneko badago erreserba bat ordutegi horretan."
           },
           "details": {
-            "modal-title": "Erreserba"
+            "modal-title": "Erreserba",
+            "locked": "Erreserba hau hasi da dagoeneko, edo laster hasiko da aldatzeko. Ezabatu soilik egin daiteke."
+          },
+          "edit": {
+            "description": "Aldatu noiz egiten den erreserba hau, edo ezabatu.",
+            "button": "Gorde",
+            "success": "Erreserba eguneratu da"
           },
           "delete": {
             "button": "Ezabatu",
             "success": "Erreserba ezabatu da"
           },
+          "back": "Atzera",
           "cancel": "Utzi"
+        },
+        "confirm": {
+          "change-title": "Erreserba hau aldatu nahi duzu?",
+          "change-dates": "Erreserba {start}(e)tik {end}(e)ra arte izango da.",
+          "change": "Aldatu erreserba"
         }
       },
       "errors": {
         "past-booking": "Ezin da erreserbarik sortu iraganean",
         "end-before-start": "Erreserbaren amaiera-ordua ezin da izan hasiera-ordua baino lehenagokoa",
-        "minimum-time": "Erreserbak 5 minutu iraun behar du gutxienez"
+        "minimum-time": "Erreserbak 5 minutu iraun behar du gutxienez",
+        "locked": "Erreserba hau hasi da dagoeneko, edo laster hasiko da; ezin da aldatu.",
+        "too-soon": "Erreserbak {minutes} minutuko aurrerapena behar du.",
+        "too-long": "Erreserbak gehienez {minutes} minutu iraun dezake.",
+        "full": "Ordutegi hori dagoeneko dena okupatuta dago."
       },
       "summary": {
         "empty": "Ez duzu erreserbarik aldi honetan.",

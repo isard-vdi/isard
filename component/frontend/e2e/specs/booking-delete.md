@@ -4,7 +4,7 @@ Scenarios of the booking modal on `/frontend/bookings/{desktop|deployment}/{id}`
 to Wednesday 06:00 UTC of next week (UTC, en-US). Each test seeds its own GPU profile, plan, item and booking
 through the API and removes them afterwards.
 
-1. Clicking a booking opens its title and times, read only.
+1. Clicking a booking that has started opens its title and times, read only.
 2. Delete removes the booking from the calendar.
 3. Cancel closes the modal and keeps the booking.
 4. Deleting one booking leaves the others of the desktop.
