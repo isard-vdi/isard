@@ -53,7 +53,6 @@ test.describe('Desktop bookings: layers and views', () => {
     await monthRequest
     await expect(bookingCards(page).first()).toBeVisible()
     await expect(backgroundCards(page)).toHaveCount(0)
-    await expect(page.locator('[data-slot="booking-nothing-bookable"]')).toHaveCount(0)
 
     // Back to the week: its availability comes from the cache, so there is no new request.
     await page.getByRole('button', { name: 'Week' }).click()

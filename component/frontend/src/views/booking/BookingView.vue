@@ -6,8 +6,12 @@ import { useNow } from '@vueuse/core'
 import { useQuery } from '@tanstack/vue-query'
 
 import BookingEventModal from '@/components/booking/BookingEventModal.vue'
+import BookingItemGpus from '@/components/booking/BookingItemGpus.vue'
 import BookingScheduler from '@/components/booking/BookingScheduler.vue'
 import BookingStatusBar, { type NextBooking } from '@/components/booking/BookingStatusBar.vue'
+import DesktopImage from '@/components/desktops-data-table/parts/DesktopImage.vue'
+import DomainImage from '@/components/domain/DomainImage.vue'
+import { Icon } from '@/components/icon'
 import { EmptyState, PageContainer } from '@/components/page'
 import {
   computeRange,
@@ -18,6 +22,13 @@ import {
   type SchedulerView
 } from '@/components/scheduler'
 import { Button } from '@/components/ui/button'
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger
+} from '@/components/ui/context-menu'
+import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/toast'
 import {
@@ -25,7 +36,6 @@ import {
   getUserDesktopsOptions
 } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
 import {
-  availabilityWindows,
   overridableWindows,
   unavailableEvents,
   type BookingLayer,
@@ -34,7 +44,6 @@ import {
 import { describeApiError } from '@/lib/api-errors'
 import type { BookingItemType, BookingReturnType } from '@/lib/booking/constants'
 import { formatAsDate, formatAsTime } from '@/lib/booking/date-utils'
-import { bookingItemColor } from '@/lib/booking/item-color'
 import { bookingLoadError } from '@/lib/booking/load-error'
 import {
   fitToNotice,
@@ -43,6 +52,8 @@ import {
   type BookingRuleError
 } from '@/lib/booking/rules'
 import { toLocalDate, type BookingConfirmStep, type BookingEventDraft } from '@/lib/booking/schema'
+import { domainKindStyle } from '@/lib/domainKind'
+import { copyToClipboard } from '@/lib/utils'
 import { useItemBookings } from '@/composables/useBookingCalendar'
 import { useBookingMutations } from '@/composables/useBookingMutations'
 import { useBookingPriority } from '@/composables/useBookingPriority'
@@ -77,6 +88,7 @@ const {
 const {
   priority,
   itemName,
+  gpuProfiles,
   isPending: priorityPending,
   isError: priorityError,
   error: priorityFailure,
@@ -103,11 +115,35 @@ const desktops = useQuery(
 const deployments = useQuery(
   computed(() => ({ ...getAllDeploymentsOptions(), enabled: itemType.value === 'deployment' }))
 )
+// Both lists hold only the user's own items: someone else's has a name but no image or kind.
+const desktop = computed(() =>
+  itemType.value === 'desktop'
+    ? desktops.data.value?.desktops?.find((candidate) => candidate.id === itemId.value)
+    : undefined
+)
+const deployment = computed(() =>
+  itemType.value === 'deployment'
+    ? deployments.data.value?.deployments?.find((candidate) => candidate.id === itemId.value)
+    : undefined
+)
+const itemPending = computed(() =>
+  itemType.value === 'desktop' ? desktops.isPending.value : deployments.isPending.value
+)
+const itemTypeText = computed(() => {
+  const type = t(`components.bookings.item.type.${itemType.value}`)
+  const users = deployment.value?.total_users
+  return users === undefined
+    ? type
+    : `${type} · ${t('components.bookings.item.type.users', { count: users }, users)}`
+})
+// The route tells a deployment apart, but not which kind of desktop it is: that one stays gray.
+const unknownItemStyle = computed(() =>
+  itemType.value === 'deployment'
+    ? domainKindStyle('deployment')
+    : { badge: 'bg-gray-warm-200', icon: 'monitor-02', iconColor: 'gray-warm-700' }
+)
 const nextBooking = computed<NextBooking | null>(() => {
-  const item =
-    itemType.value === 'desktop'
-      ? desktops.data.value?.desktops?.find((desktop) => desktop.id === itemId.value)
-      : deployments.data.value?.deployments?.find((deployment) => deployment.id === itemId.value)
+  const item = desktop.value ?? deployment.value
   if (!item) return null
   return {
     needsBooking: item.needs_booking === true,
@@ -122,14 +158,9 @@ const toggleLayer = (layer: BookingLayer) => {
 }
 
 const showsAvailability = computed(() => returnType.value === 'all' && isSuccess.value)
-const windows = computed(() =>
-  showsAvailability.value ? availabilityWindows(events.value, visibleRange.value) : []
-)
 const overridable = computed(() =>
   showsAvailability.value ? overridableWindows(events.value) : []
 )
-const nothingBookable = computed(() => showsAvailability.value && windows.value.length === 0)
-const allBooked = computed(() => nothingBookable.value && events.value.some((event) => event.full))
 
 const unavailable = computed<BookingSchedulerEvent[]>(() =>
   showsAvailability.value ? unavailableEvents(visibleRange.value, events.value) : []
@@ -488,15 +519,6 @@ const submitBooking = (value: BookingEventDraft) => {
 
 <template>
   <PageContainer>
-    <h2 v-if="itemName" class="flex items-center gap-2 text-lg font-semibold text-gray-warm-900">
-      <span
-        aria-hidden="true"
-        data-slot="booking-item-swatch"
-        class="inline-block size-3 rounded-full"
-        :class="bookingItemColor(itemId).swatch"
-      />
-      {{ itemName }}
-    </h2>
     <EmptyState
       v-if="noGpuProfile"
       data-slot="booking-no-gpu-profile"
@@ -515,6 +537,80 @@ const submitBooking = (value: BookingEventDraft) => {
       v-else
       class="flex flex-col gap-4 rounded-lg border border-gray-warm-300 bg-base-white px-8 py-4"
     >
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div v-if="itemName" class="flex min-w-0 items-center gap-3">
+          <Skeleton v-if="itemPending" class="size-8 shrink-0 rounded-md" />
+          <DesktopImage
+            v-else-if="desktop"
+            data-slot="booking-item-desktop"
+            class="shrink-0"
+            :desktop="desktop"
+            @copy-to-clipboard="copyToClipboard"
+          />
+          <ContextMenu v-else>
+            <ContextMenuTrigger as-child>
+              <div
+                v-if="deployment"
+                data-slot="booking-item-deployment"
+                class="flex shrink-0 items-center gap-1"
+              >
+                <span aria-hidden="true" class="h-8 w-[3px] rounded-full bg-secondary-2-500" />
+                <DomainImage
+                  :image-url="deployment.image?.url"
+                  variant="compact"
+                  class="size-8 shrink-0 rounded-md"
+                />
+              </div>
+              <div
+                v-else
+                data-slot="booking-item-unknown"
+                class="flex size-8 shrink-0 items-center justify-center rounded-md"
+                :class="unknownItemStyle.badge"
+              >
+                <Icon
+                  :name="unknownItemStyle.icon"
+                  size="sm"
+                  :stroke-color="unknownItemStyle.iconColor"
+                  aria-hidden="true"
+                />
+              </div>
+            </ContextMenuTrigger>
+            <ContextMenuContent class="rounded-lg border border-gray-warm-300 bg-base-white">
+              <ContextMenuItem @click="copyToClipboard(itemId)">
+                {{ t('components.templates.delete-confirmation-modal.debug-options.copy-id') }}
+              </ContextMenuItem>
+            </ContextMenuContent>
+          </ContextMenu>
+          <div class="min-w-0">
+            <h2 class="text-lg leading-6 font-semibold wrap-anywhere text-brand-700">
+              {{ itemName }}
+            </h2>
+            <div class="flex flex-wrap items-center gap-x-1.5 text-xs text-gray-warm-600">
+              <div class="flex items-center gap-1">
+                <Icon
+                  :name="itemType === 'deployment' ? 'layout-alt-04' : 'monitor-02'"
+                  size="xs"
+                  stroke-color="gray-warm-600"
+                  class="shrink-0"
+                  aria-hidden="true"
+                  data-slot="booking-item-type-icon"
+                />
+                <p data-slot="booking-item-type">{{ itemTypeText }}</p>
+              </div>
+              <template v-if="gpuProfiles.length">
+                <span aria-hidden="true">·</span>
+                <BookingItemGpus :profiles="gpuProfiles" />
+              </template>
+            </div>
+          </div>
+        </div>
+        <BookingStatusBar
+          v-if="!loadError"
+          class="ml-auto"
+          :priority="priority"
+          :next-booking="nextBooking"
+        />
+      </div>
       <div
         v-if="loadError"
         data-slot="booking-load-error"
@@ -526,24 +622,6 @@ const submitBooking = (value: BookingEventDraft) => {
         </Button>
       </div>
       <template v-else>
-        <BookingStatusBar
-          :priority="priority"
-          :next-booking="nextBooking"
-          @add-booking="onAddBooking"
-        />
-        <p
-          v-if="nothingBookable"
-          data-slot="booking-nothing-bookable"
-          class="text-sm text-gray-warm-600"
-        >
-          {{
-            t(
-              allBooked
-                ? 'components.bookings.item.all-booked'
-                : 'components.bookings.item.nothing-bookable'
-            )
-          }}
-        </p>
         <BookingScheduler
           v-model:view="view"
           v-model:anchor="anchor"
@@ -579,6 +657,12 @@ const submitBooking = (value: BookingEventDraft) => {
                 {{ t('components.bookings.item.split-labels.bookings') }}
               </Button>
             </div>
+          </template>
+          <template #actions>
+            <Separator orientation="vertical" color="gray-warm-300" class="mx-1 h-8" />
+            <Button icon="plus" size="sm" @click="onAddBooking">
+              {{ t('components.bookings.item.status-bar.buttons.add-booking') }}
+            </Button>
           </template>
         </BookingScheduler>
       </template>

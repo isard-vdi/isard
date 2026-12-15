@@ -77,7 +77,8 @@ const URL = {
   desktopPriority: '/api/v4/items/bookings/get-priority-desktop/{item_id}',
   deploymentPriority: '/api/v4/items/bookings/get-priority-deployment/{item_id}',
   desktops: '/api/v4/items/desktops',
-  deployments: '/api/v4/items/deployments'
+  deployments: '/api/v4/items/deployments',
+  hardware: '/api/v4/item/user/get-allowed-hardware'
 }
 
 const NOW = new Date('2026-06-15T08:00:00Z')
@@ -138,6 +139,7 @@ function serve(overrides: Partial<Record<keyof typeof URL, unknown>> = {}) {
       desktops: [nextBookingOf('d1', '2026-06-16T10:00:00Z', '2026-06-16T12:00:00Z')]
     },
     deployments: { deployments: [] },
+    hardware: { reservables: { vgpus: [{ id: 'NVIDIA-A40-1Q', name: 'GPU NVIDIA A40 1024' }] } },
     ...overrides
   }
   api.responses = Object.fromEntries(
@@ -224,6 +226,125 @@ describe('BookingView', () => {
     expect(statusText(wrapper)).toContain('Next booking')
   })
 
+  const itemVisual = (wrapper: Wrapper) =>
+    ['desktop', 'deployment', 'unknown'].filter((kind) =>
+      wrapper.find(`[data-slot="booking-item-${kind}"]`).exists()
+    )
+
+  const itemTypeText = (wrapper: Wrapper) => wrapper.find('[data-slot="booking-item-type"]').text()
+
+  it("shows the desktop's kind and image next to its name", async () => {
+    const image = { id: 'i1', type: 'user', url: '/img/d1.png' }
+    serve({ desktops: { desktops: [{ id: 'd1', type: 'persistent', image }] } })
+    const wrapper = await mountView()
+
+    expect(itemVisual(wrapper)).toEqual(['desktop'])
+    expect(itemTypeText(wrapper)).toBe('Desktop')
+    expect(wrapper.find('[data-slot="booking-item-desktop"] img').attributes('src')).toBe(image.url)
+  })
+
+  it("shows the deployment's image next to its name", async () => {
+    const image = { id: 'i1', type: 'user', url: '/img/dep1.png' }
+    serve({ deployments: { deployments: [{ id: 'dep1', image, total_users: 20 }] } })
+    const wrapper = await mountView('deployment', 'dep1')
+
+    expect(itemVisual(wrapper)).toEqual(['deployment'])
+    expect(wrapper.find('[data-slot="booking-item-deployment"] img').attributes('src')).toBe(
+      image.url
+    )
+    expect(itemTypeText(wrapper)).toBe('Deployment · 20 users')
+  })
+
+  it.each([
+    ['desktop', 'bg-gray-warm-200', 'Desktop'],
+    ['deployment', 'bg-secondary-2-300', 'Deployment']
+  ] as const)(
+    "shows an icon in its type's colour for someone else's %s",
+    async (type, background, label) => {
+      serve({ desktops: { desktops: [] }, deployments: { deployments: [] } })
+      const wrapper = await mountView(type, 'x1')
+
+      expect(itemVisual(wrapper)).toEqual(['unknown'])
+      expect(wrapper.find('[data-slot="booking-item-unknown"]').classes()).toContain(background)
+      expect(itemTypeText(wrapper)).toBe(label)
+      expect(wrapper.find('h2').text()).not.toBe('')
+    }
+  )
+
+  it.each([
+    ['deployment', 'dep1', 'deployment'],
+    ['deployment', 'x1', 'unknown'],
+    ['desktop', 'x1', 'unknown']
+  ] as const)('copies the id of the %s %s from its context menu', async (type, id, kind) => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    serve({ deployments: { deployments: [{ id: 'dep1', total_users: 1 }] } })
+    const wrapper = await mountView(type, id)
+
+    await wrapper.find(`[data-slot="booking-item-${kind}"]`).trigger('contextmenu')
+    await flushPromises()
+    const option = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+      (candidate) => candidate.textContent?.trim() === 'Copy ID'
+    )
+    option?.click()
+    await flushPromises()
+
+    expect(writeText).toHaveBeenCalledWith(id)
+    vi.unstubAllGlobals()
+  })
+
+  describe('the GPUs of the item', () => {
+    const gpus = (wrapper: Wrapper) => wrapper.find('[data-slot="booking-item-gpus"]')
+    const withProfiles = (...ids: string[]) => ({
+      ...priority,
+      priority: Object.fromEntries(ids.map((id) => [id, 1]))
+    })
+
+    it.each([
+      ['desktop', 'desktopPriority'],
+      ['deployment', 'deploymentPriority']
+    ] as const)('shows the name of the GPU of a %s', async (type, response) => {
+      serve({ [response]: withProfiles('NVIDIA-A40-1Q') })
+      const wrapper = await mountView(type, 'x1')
+
+      expect(gpus(wrapper).text()).toContain('GPU NVIDIA A40 1024')
+      expect(gpus(wrapper).text()).not.toContain('+')
+    })
+
+    it('counts the GPUs after the first and lists them all for screen readers', async () => {
+      serve({ desktopPriority: withProfiles('NVIDIA-A40-1Q', 'NVIDIA-T4-2Q', 'NVIDIA-T4-4Q') })
+      const wrapper = await mountView()
+
+      expect(gpus(wrapper).text()).toContain('+2')
+      // The user is not allowed the last two, so they come without a name.
+      expect(gpus(wrapper).find('.sr-only').text()).toBe(
+        'GPU NVIDIA A40 1024, NVIDIA-T4-2Q, NVIDIA-T4-4Q'
+      )
+    })
+
+    it('pairs each GPU with its profile in the tooltip', async () => {
+      serve({ desktopPriority: withProfiles('NVIDIA-A40-1Q', 'NVIDIA-T4-2Q') })
+      const wrapper = await mountView()
+
+      await gpus(wrapper).trigger('focus')
+      await flushPromises()
+
+      expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(
+        'GPU NVIDIA A40 1024 · NVIDIA-A40-1Q\nNVIDIA-T4-2Q'
+      )
+    })
+
+    it('shows the profile id when the names cannot be loaded', async () => {
+      serve({
+        desktopPriority: withProfiles('NVIDIA-A40-1Q'),
+        hardware: new TypeError('Failed to fetch')
+      })
+      const wrapper = await mountView()
+
+      expect(gpus(wrapper).text()).toContain('NVIDIA-A40-1Q')
+    })
+  })
+
   it('covers exactly the time between the plan windows with unavailable cards', async () => {
     const wrapper = await mountView()
 
@@ -241,45 +362,74 @@ describe('BookingView', () => {
     )
   })
 
-  it('says nothing can be booked on dates without a window, and still shows the calendar', async () => {
+  it('marks every day as unavailable on dates without a window', async () => {
     serve({ desktopBookings: [booking] })
     const wrapper = await mountView()
 
-    expect(wrapper.find('[data-slot="booking-nothing-bookable"]').text()).toBe(
-      'Nothing can be booked on these dates.'
-    )
     expect(eventTexts(wrapper, '[data-variant="destructive"]')).toHaveLength(7)
     expect(eventTexts(wrapper, ':not([data-background])')).toHaveLength(1)
   })
 
-  it('says everything is booked when the plan is full on the dates shown', async () => {
+  it('marks a full plan as fully booked', async () => {
     const full = { ...morning, event_type: 'unavailable', units: 0 }
     serve({ desktopBookings: [booking, full] })
     const wrapper = await mountView()
 
-    expect(wrapper.find('[data-slot="booking-nothing-bookable"]').text()).toBe(
-      'Everything is booked on these dates.'
-    )
     expect(eventTexts(wrapper, '[data-variant="destructive"]')).toContain(
       `Fully booked ${localRange(full.start, full.end)}`
     )
   })
 
-  it('says nothing can be booked when the only windows lie outside the dates shown', async () => {
+  it('marks every day as unavailable when the only windows lie outside the dates shown', async () => {
     const farAway = { ...morning, start: '2400-12-22T20:00:00Z', end: '2400-12-22T21:00:00Z' }
     serve({ desktopBookings: [booking, farAway] })
     const wrapper = await mountView()
 
-    expect(wrapper.find('[data-slot="booking-nothing-bookable"]').exists()).toBe(true)
+    expect(eventTexts(wrapper, '[data-variant="destructive"]')).toHaveLength(7)
   })
 
   it("shows the item's booking limits", async () => {
     const wrapper = await mountView()
 
     const limits = wrapper.find('[data-slot="booking-status-limits"]').text()
-    expect(limits).toContain('30 min')
-    expect(limits).toContain('120 min')
-    expect(limits).toMatch(/Maximum bookings:\s*2/)
+    expect(limits).toContain('Book 30 min in advance')
+    expect(limits).toContain('Book at least 30 min before the start time.')
+    expect(limits).toContain('Max. 2 h')
+    expect(limits).toContain('Each booking can last up to 2 h.')
+    expect(limits).toContain('Max. 2 bookings')
+    expect(limits).toContain(
+      'You can have up to 2 upcoming bookings across all your desktops and deployments.'
+    )
+  })
+
+  it('leaves out the limits that are not set', async () => {
+    serve({
+      desktopPriority: { ...priority, forbid_time: 0, max_time: 999999, max_items: 2 }
+    })
+    const wrapper = await mountView()
+
+    const limits = wrapper.findAll('[data-slot="booking-status-limits"] li')
+    expect(limits).toHaveLength(1)
+    expect(limits[0].text()).toContain('Max. 2 bookings')
+  })
+
+  it('shows no limits at all when none is set', async () => {
+    serve({
+      desktopPriority: { ...priority, forbid_time: 0, max_time: 999999, max_items: 999999 }
+    })
+    const wrapper = await mountView()
+
+    expect(wrapper.find('[data-slot="booking-status-limits"]').exists()).toBe(false)
+    expect(wrapper.find('[data-slot="booking-status-next"]').exists()).toBe(true)
+  })
+
+  it('keeps a maximum of 0, which forbids booking', async () => {
+    serve({ desktopPriority: { ...priority, forbid_time: 0, max_time: 0, max_items: 0 } })
+    const wrapper = await mountView()
+
+    const limits = wrapper.find('[data-slot="booking-status-limits"]').text()
+    expect(limits).toContain('Max. 0 min')
+    expect(limits).toContain('Max. 0 bookings')
   })
 
   it("shows the desktop's next booking in the status bar", async () => {
@@ -500,7 +650,7 @@ describe('BookingView', () => {
     const wrapper = await mountView()
 
     const add = present(
-      wrapper.findAll('#statusbar button').find((b) => b.text() === 'Add booking'),
+      wrapper.findAll('[data-slot="scheduler"] button').find((b) => b.text() === 'Add booking'),
       'add booking'
     )
     await add.trigger('click')

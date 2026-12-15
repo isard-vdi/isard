@@ -10,11 +10,12 @@ Cards of the availability layer: "Available", "Overridable" (a booking of lower 
 outranks), "Fully booked" (a plan window with no free unit for the viewer) and "No plan" (dates no plan covers).
 
 1. Desktop with a continuous plan and bookings shows them, the availability and the status bar.
-2. Fragmented plan with the strict rule (limits 0, 30 and 1) shows every window and the limits.
-3. GPU without any plan says that nothing can be booked.
+2. Fragmented plan with the strict rule (limits 0, 30 and 1) shows every window and the limits,
+   leaving out the advance time of 0.
+3. GPU without any plan shows the dates as unavailable.
 4. Desktop without a GPU profile shows the no-GPU-profile state.
 5. Profile that the role is not allowed to use shows the no-GPU-profile state.
-6. Two GPUs with the capacity of one used up show a fully booked window and say that everything is booked.
+6. Two GPUs with the capacity of one used up show a fully booked window.
 7. Deployment with bookings shows them, and a user is denied access.
 8. A desktop that does not exist shows the load error and its retry button, as an admin.
 9. The availability and bookings layers toggle, and the month view lists only bookings.

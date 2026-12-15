@@ -3103,22 +3103,32 @@
           "availability": "Erabilgarritasun",
           "bookings": "Erreserbak"
         },
+        "type": {
+          "desktop": "Mahaigaina",
+          "deployment": "Hedapena",
+          "users": "Erabiltzaile {count} | {count} erabiltzaile"
+        },
         "status-bar": {
           "buttons": {
             "add-booking": "Gehitu erreserba"
           },
-          "forbid-time": "Aurreratzeko denbora behar da",
-          "max-time": "Erreserbak egiteko gehienezko denbora",
-          "max-items": "Erreserbak gehienez",
-          "minutes": "{count} min"
+          "forbid-time": "Erreserbatu hasiera-ordua baino gutxienez {time} lehenago.",
+          "max-time": "Erreserba bakoitzak gehienez {time} iraun dezake.",
+          "max-items": "Gehienez erreserba {count} izan dezakezu zain, zure mahaigain eta hedapen guztien artean. | Gehienez {count} erreserba izan ditzakezu zain, zure mahaigain eta hedapen guztien artean.",
+          "days": "{count} egun | {count} egun",
+          "hours": "{count} h",
+          "minutes": "{count} min",
+          "short": {
+            "forbid-time": "Erreserbatu {time} lehenago",
+            "max-time": "Geh. {time}",
+            "max-items": "Geh. erreserba {count} | Geh. {count} erreserba"
+          }
         },
         "no-gpu-profile": {
           "title": "Ez dago ezer erreserbatzeko",
           "desktop": "Mahaigain honek ez du GPU profilik, eta ezin da erreserbatu.",
           "deployment": "Hedapen honek ez du GPU profilik, eta ezin da erreserbatu."
         },
-        "nothing-bookable": "Ezin da ezer erreserbatu data hauetan.",
-        "all-booked": "Data hauetan dena erreserbatuta dago.",
         "modal": {
           "title": "Izenburu",
           "title-placeholder": "Sartu izenburu bat",

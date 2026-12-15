@@ -67,7 +67,6 @@ test.describe('Desktop bookings: overridable windows', () => {
     await expect(windowCards(page, 'Available').first()).toBeVisible()
     // The other user's booking is not the viewer's own: it is a window, not a booking card.
     await expect(bookingCards(page)).toHaveCount(0)
-    await expect(page.locator('[data-slot="booking-nothing-bookable"]')).toHaveCount(0)
   })
 
   test('11. A booking of higher priority leaves the window unavailable, not overridable', async ({
@@ -109,7 +108,6 @@ test.describe('Desktop bookings: overridable windows', () => {
     await openBooking(page, 'desktop', s.viewerDesktop, s.base)
 
     await expect(windowCards(page, 'Overridable').first()).toBeVisible()
-    await expect(page.locator('[data-slot="booking-nothing-bookable"]')).toHaveCount(0)
   })
 
   test('14. The availability layer hides and shows the overridable windows', async ({
@@ -141,7 +139,7 @@ test.describe('Desktop bookings: overridable windows', () => {
     await openBooking(page, 'desktop', s.viewerDesktop, s.base)
 
     const limits = page.locator('[data-slot="booking-status-limits"]')
-    await expect(limits).toContainText(/Maximum booking time:\s*600 min/)
-    await expect(limits).toContainText(/Maximum bookings:\s*4/)
+    await expect(limits).toContainText('Max. 10 h')
+    await expect(limits).toContainText('Max. 4 bookings')
   })
 })

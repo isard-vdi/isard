@@ -2255,22 +2255,32 @@
           "availability": "Disponibilidad",
           "bookings": "Reservas"
         },
+        "type": {
+          "desktop": "Escritorio",
+          "deployment": "Despliegue",
+          "users": "{count} usuario | {count} usuarios"
+        },
         "status-bar": {
           "buttons": {
             "add-booking": "Añadir reserva"
           },
-          "forbid-time": "Tiempo de antelación necesario",
-          "max-time": "Tiempo máximo de reserva",
-          "max-items": "Máximo de reservas",
-          "minutes": "{count} min"
+          "forbid-time": "Reserva al menos {time} antes de la hora de inicio.",
+          "max-time": "Cada reserva puede durar hasta {time}.",
+          "max-items": "Puedes tener hasta {count} reserva pendiente entre todos tus escritorios y despliegues. | Puedes tener hasta {count} reservas pendientes entre todos tus escritorios y despliegues.",
+          "days": "{count} día | {count} días",
+          "hours": "{count} h",
+          "minutes": "{count} min",
+          "short": {
+            "forbid-time": "Reserva {time} antes",
+            "max-time": "Máx. {time}",
+            "max-items": "Máx. {count} reserva | Máx. {count} reservas"
+          }
         },
         "no-gpu-profile": {
           "title": "No hay nada que reservar",
           "desktop": "Este escritorio no tiene ningún perfil de GPU, así que no se puede reservar.",
           "deployment": "Este despliegue no tiene ningún perfil de GPU, así que no se puede reservar."
         },
-        "nothing-bookable": "No se puede reservar nada en estas fechas.",
-        "all-booked": "Todo está reservado en estas fechas.",
         "modal": {
           "title": "Título",
           "title-placeholder": "Introduce un título",
