@@ -128,6 +128,8 @@ const formatHour = (h: number): string => {
 }
 const formatDayLabel = (d: Date): string =>
   formatter.custom(d, { weekday: 'short', day: 'numeric' })
+const formatFullDay = (d: Date): string =>
+  formatter.custom(d, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 const formatTime = (d: Date): string => formatter.custom(d, { hour: '2-digit', minute: '2-digit' })
 const formatEventRange = (start: Date, end: Date): string => {
   if (isSameDay(start, end)) return `${formatTime(start)} – ${formatTime(end)}`
@@ -153,12 +155,7 @@ const weekdays = computed<string[]>(() => {
 const headingValue = computed(() => {
   locale.value
   if (view.value === 'day') {
-    return formatter.custom(anchor.value, {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric'
-    })
+    return formatFullDay(anchor.value)
   }
   if (view.value === 'week') {
     const { start } = range.value
@@ -228,6 +225,7 @@ provideSchedulerContext({
   headingValue,
   formatHour,
   formatDayLabel,
+  formatFullDay,
   formatTime,
   formatEventRange,
   weekdays,

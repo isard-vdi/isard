@@ -4,8 +4,9 @@ import { computed } from 'vue'
 import { Icon } from '@/components/icon'
 import { cn } from '@/lib/utils'
 import { injectSchedulerContext } from './context'
-import { addDays, isSameDay, overlapsDay, TODAY_CLASS } from './helpers'
+import { addDays, isSameDay, overlapsDay, toDate, TODAY_CLASS } from './helpers'
 import SchedulerEvent from './SchedulerEvent.vue'
+import SchedulerMonthMore from './SchedulerMonthMore.vue'
 import type { SchedulerDayMark, SchedulerEvent as TEvent } from './types'
 
 const props = withDefaults(
@@ -26,18 +27,27 @@ const props = withDefaults(
 )
 const ctx = injectSchedulerContext()
 
+const MAX_EVENTS = 3
+
 const weeks = computed(() =>
   Array.from({ length: 6 }, (_, week) =>
     Array.from({ length: 7 }, (_, weekday) => {
       const date = addDays(ctx.range.value.start, week * 7 + weekday)
-      return { date, mark: props.dayMark(date), clickable: isClickable(date) }
+      return {
+        date,
+        mark: props.dayMark(date),
+        clickable: isClickable(date),
+        events: eventsForDay(date)
+      }
     })
   )
 )
 
 function eventsForDay(day: Date): TEvent[] {
   // Background events mark hours, which the month does not show.
-  return ctx.events.value.filter((e) => !e.background && overlapsDay(e, day))
+  return ctx.events.value
+    .filter((e) => !e.background && overlapsDay(e, day))
+    .sort((a, b) => toDate(a.start).getTime() - toDate(b.start).getTime())
 }
 
 function isCurrentMonth(d: Date): boolean {
@@ -92,7 +102,7 @@ function onCellClick(day: Date) {
         :style="{ gridTemplateColumns: 'repeat(7, minmax(0, 1fr))' }"
       >
         <div
-          v-for="{ date: day, mark, clickable } in week"
+          v-for="{ date: day, mark, clickable, events } in week"
           :key="day.toISOString()"
           role="gridcell"
           class="flex bg-base-white"
@@ -134,22 +144,22 @@ function onCellClick(day: Date) {
                 cn(
                   'pointer-events-none absolute flex items-center justify-center rounded-full opacity-0',
                   'group-hover/day:opacity-100 group-has-[[data-slot=scheduler-month-day-number]:focus-visible]/day:opacity-100',
-                  'group-has-[[data-slot=scheduler-event]:hover]/day:opacity-0',
+                  'group-has-[[data-slot=scheduler-event]:hover]/day:opacity-0 group-has-[[data-slot=scheduler-month-more]:hover]/day:opacity-0',
                   // The events would cover it in the middle: it goes next to the number instead.
-                  eventsForDay(day).length ? 'left-1 top-1 size-5' : 'inset-0 m-auto size-8',
+                  events.length ? 'left-1 top-1 size-5' : 'inset-0 m-auto size-8',
                   mark.iconClass
                 )
               "
             >
               <Icon
                 :name="mark.icon"
-                :size="eventsForDay(day).length ? 'xs' : 'md'"
+                :size="events.length ? 'xs' : 'md'"
                 stroke-color="base-white"
                 class="[&_path]:stroke-[3]"
               />
             </span>
             <SchedulerEvent
-              v-for="event in eventsForDay(day).slice(0, 3)"
+              v-for="event in events.slice(0, MAX_EVENTS)"
               :key="event.id"
               :event="event"
               class="relative !block w-full text-xs"
@@ -158,9 +168,16 @@ function onCellClick(day: Date) {
                 <slot name="event" v-bind="slotProps" />
               </template>
             </SchedulerEvent>
-            <span v-if="eventsForDay(day).length > 3" class="text-xs text-gray-warm-600">{{
-              props.moreLabel(eventsForDay(day).length - 3)
-            }}</span>
+            <SchedulerMonthMore
+              v-if="events.length > MAX_EVENTS"
+              :day="day"
+              :events="events"
+              :label="props.moreLabel(events.length - MAX_EVENTS)"
+            >
+              <template v-if="$slots.event" #event="slotProps">
+                <slot name="event" v-bind="slotProps" />
+              </template>
+            </SchedulerMonthMore>
           </div>
         </div>
       </div>

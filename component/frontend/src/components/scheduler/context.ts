@@ -30,6 +30,7 @@ export interface SchedulerContext {
   headingValue: ComputedRef<string>
   formatHour: (h: number) => string
   formatDayLabel: (d: Date) => string
+  formatFullDay: (d: Date) => string
   formatTime: (d: Date) => string
   formatEventRange: (start: Date, end: Date) => string
   weekdays: ComputedRef<string[]>

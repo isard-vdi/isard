@@ -631,6 +631,61 @@ describe('SchedulerMonthView days', () => {
     expect(w.findAll('[data-slot="scheduler-month-day-number"].bg-brand-700')).toHaveLength(1)
   })
 
+  describe('a day with more events than fit', () => {
+    const mountDay = () =>
+      mount(Scheduler, {
+        props: {
+          // Out of order, as a server may send them.
+          events: [13, 9, 17, 11, 15].map((hour) => ({
+            id: `at-${hour}`,
+            title: `At ${hour}`,
+            start: new Date(2026, 5, 15, hour),
+            end: new Date(2026, 5, 15, hour + 1)
+          })),
+          defaultView: 'month',
+          defaultAnchor: new Date(2026, 5, 15),
+          locale: 'en-US'
+        },
+        slots: { default: () => h(SchedulerMonthView) },
+        attachTo: document.body
+      })
+    const titles = (root: ParentNode) =>
+      Array.from(root.querySelectorAll('[data-slot="scheduler-event"]')).map(
+        (card) => card.querySelector('.font-semibold')?.textContent
+      )
+    const list = () => document.querySelector('[data-slot="scheduler-month-day-events"]')
+
+    it('shows the earliest ones in its cell', () => {
+      const w = mountDay()
+      expect(titles(w.element)).toEqual(['At 9', 'At 11', 'At 13'])
+      w.unmount()
+    })
+
+    it('lists all of them from its "+N more", without clicking the day', async () => {
+      const w = mountDay()
+      const more = w.find('[data-slot="scheduler-month-more"]')
+      expect(more.attributes('aria-label')).toBe('+2 more, Monday, June 15, 2026')
+      await more.trigger('click')
+      await nextTick()
+
+      expect(titles(list()!)).toEqual(['At 9', 'At 11', 'At 13', 'At 15', 'At 17'])
+      expect(list()!.contains(document.activeElement)).toBe(true)
+      expect(w.emitted('cellClick')).toBeUndefined()
+      w.unmount()
+    })
+
+    it('opens an event of the list like one of the cell', async () => {
+      const w = mountDay()
+      await w.find('[data-slot="scheduler-month-more"]').trigger('click')
+      await nextTick()
+      list()!.querySelectorAll<HTMLElement>('[data-slot="scheduler-event"]')[4].click()
+
+      expect(w.emitted('eventClick')).toMatchObject([[{ event: { id: 'at-17' } }]])
+      expect(w.emitted('cellClick')).toBeUndefined()
+      w.unmount()
+    })
+  })
+
   it('marks a day with its class and label', () => {
     const dayMark = (day: Date) =>
       day.getDate() === 15 && day.getMonth() === 5
