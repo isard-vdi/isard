@@ -12,6 +12,49 @@ const PREFERRED_HOUR = 9
 
 const later = (a: Date, b: Date) => (a > b ? a : b)
 
+/** Whether a plan window with room covers the time. */
+const bookableWindowAt = (date: Date, events: BookingSchedulerEvent[]) =>
+  events.find(
+    (event) =>
+      event.layer === 'availability' &&
+      !event.full &&
+      toDate(event.start) <= date &&
+      toDate(event.end) > date
+  )
+
+/** Whether the time is outside every plan window with room and every booking of the item. */
+export function isClosedTime(date: Date, events: BookingSchedulerEvent[]): boolean {
+  return (
+    !bookableWindowAt(date, events) &&
+    !events.some(
+      (event) =>
+        event.layer === 'bookings' && toDate(event.start) <= date && toDate(event.end) > date
+    )
+  )
+}
+
+/**
+ * Range to propose for a booking that starts exactly at `start`: `minutes` long, or up to the end
+ * of the window or the next booking; undefined when none can start there.
+ */
+export function timeSlot(
+  start: Date,
+  earliest: Date,
+  minutes: number,
+  events: BookingSchedulerEvent[]
+): TimeRange | undefined {
+  const window = bookableWindowAt(start, events)
+  if (!window || start < earliest) return undefined
+  const bookings = events.filter((event) => event.layer === 'bookings' && toDate(event.end) > start)
+  const end = Math.min(
+    start.getTime() + minutes * 60_000,
+    toDate(window.end).getTime(),
+    ...bookings.map((event) => toDate(event.start).getTime())
+  )
+  if (end - start.getTime() < MINIMUM_BOOKING_MINUTES * 60_000) return undefined
+  return { start, end: new Date(end) }
+}
+
 /**
  * Range to propose for a booking that starts on `day`, not before `earliest`; undefined when none
  * can. `minutes` is the length to propose: a shorter slot is used only when no window of the day

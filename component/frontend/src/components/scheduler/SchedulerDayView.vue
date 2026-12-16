@@ -16,11 +16,15 @@ import SchedulerTimeAxis from './SchedulerTimeAxis.vue'
 import SchedulerSplitHeader from './SchedulerSplitHeader.vue'
 import SchedulerEvent from './SchedulerEvent.vue'
 import SchedulerNowIndicator from './SchedulerNowIndicator.vue'
+import SchedulerTimeGuide from './SchedulerTimeGuide.vue'
 import type { SchedulerSplit } from './types'
+import { DRAG_THRESHOLD } from './useEventDrag'
 import { useScrollToHour } from './useScrollToHour'
+import { useTimeGuide, type SchedulerTimeRules } from './useTimeGuide'
 
-const props = defineProps<{ class?: HTMLAttributes['class'] }>()
+const props = defineProps<SchedulerTimeRules & { class?: HTMLAttributes['class'] }>()
 const ctx = injectSchedulerContext()
+const { guide, moveGuide, clearGuide } = useTimeGuide(props)
 useScrollToHour(useTemplateRef<HTMLElement>('root'))
 
 const day = computed(() => ctx.anchor.value)
@@ -48,20 +52,26 @@ function setLaneRef(splitId: string, el: HTMLElement | null) {
   else laneRefs.value.delete(splitId)
 }
 
-function pointerToDateTime(splitId: string, clientY: number): Date {
+function pointerToDateTime(splitId: string, clientY: number, snap = ctx.snapToMinutes.value): Date {
   const el = laneRefs.value.get(splitId)
   if (!el) return new Date(day.value)
   const rect = el.getBoundingClientRect()
   const ratio = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height))
   const minutesFromTop = ratio * totalMinutes.value
-  const snapped = snapMinutes(minutesFromTop, ctx.snapToMinutes.value)
+  const snapped = snapMinutes(minutesFromTop, snap)
   const date = new Date(day.value)
   date.setHours(hourFrom.value, 0, 0, 0)
   date.setMinutes(snapped)
   return date
 }
 
-const dragStart = ref<{ date: Date; splitId: string } | null>(null)
+const dragStart = ref<{
+  date: Date
+  splitId: string
+  originX: number
+  originY: number
+  moved: boolean
+} | null>(null)
 let clickHandledByPointer = false
 
 function onCellClick(splitId: string, hourIndex: number) {
@@ -74,16 +84,39 @@ function onCellClick(splitId: string, hourIndex: number) {
   if (ctx.disabledSplitIds.value.has(splitId)) return
   const date = new Date(day.value)
   date.setHours(hourFrom.value + hourIndex, 0, 0, 0)
+  if (props.isTimeDisabled?.(date)) return
   ctx.emitCellClick(date, splitId === '__default' ? undefined : splitId)
+}
+
+function trackGuide(e: PointerEvent, splitId: string) {
+  if (ctx.readonly.value || ctx.interacting.value || ctx.disabledSplitIds.value.has(splitId)) {
+    clearGuide()
+    return
+  }
+  moveGuide(
+    e,
+    splitId,
+    pointerToDateTime(splitId, e.clientY, 1),
+    pointerToDateTime(splitId, e.clientY)
+  )
 }
 
 function onPointerDown(e: PointerEvent, splitId: string) {
   clickHandledByPointer = false
   if (ctx.readonly.value) return
+  if (e.button > 0) return
   if ((e.target as HTMLElement).closest?.('[data-slot="scheduler-event"]')) return
   if (ctx.disabledSplitIds.value.has(splitId)) return
+  if (props.isTimeDisabled?.(pointerToDateTime(splitId, e.clientY, 1))) return
   const date = pointerToDateTime(splitId, e.clientY)
-  dragStart.value = { date, splitId }
+  clearGuide()
+  dragStart.value = {
+    date,
+    splitId,
+    originX: e.clientX,
+    originY: e.clientY,
+    moved: false
+  }
   ctx.dragRange.value = {
     start: date,
     end: date,
@@ -94,7 +127,18 @@ function onPointerDown(e: PointerEvent, splitId: string) {
 }
 
 function onPointerMove(e: PointerEvent, splitId: string) {
-  if (!dragStart.value || dragStart.value.splitId !== splitId) return
+  if (!dragStart.value) {
+    trackGuide(e, splitId)
+    return
+  }
+  if (dragStart.value.splitId !== splitId) return
+  const { originX, originY } = dragStart.value
+  if (
+    !dragStart.value.moved &&
+    Math.hypot(e.clientX - originX, e.clientY - originY) < DRAG_THRESHOLD
+  )
+    return
+  dragStart.value.moved = true
   const date = pointerToDateTime(splitId, e.clientY)
   const start = dragStart.value.date < date ? dragStart.value.date : date
   const end = dragStart.value.date < date ? date : dragStart.value.date
@@ -110,8 +154,9 @@ function onPointerUp(e: PointerEvent, splitId: string) {
   const target = e.target as HTMLElement
   if (target.releasePointerCapture) target.releasePointerCapture(e.pointerId)
   if (!drag) return
+  // The browser sends a click after a drag too.
+  clickHandledByPointer = true
   if (drag.start.getTime() === drag.end.getTime()) {
-    clickHandledByPointer = true
     ctx.emitCellClick(startInit, splitId === '__default' ? undefined : splitId)
   } else {
     ctx.emitDragCreate({
@@ -120,6 +165,12 @@ function onPointerUp(e: PointerEvent, splitId: string) {
       splitId: splitId === '__default' ? undefined : splitId
     })
   }
+}
+
+function onPointerCancel() {
+  dragStart.value = null
+  ctx.dragRange.value = null
+  clearGuide()
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -180,10 +231,18 @@ function onKeydown(e: KeyboardEvent) {
         :ref="(el) => setLaneRef(lane.id, el as HTMLElement | null)"
         data-slot="scheduler-day-column"
         :data-split-id="lane.id"
-        class="relative isolate border-l border-gray-warm-200 first:border-l-0"
+        :class="
+          cn(
+            'relative isolate border-l border-gray-warm-200 first:border-l-0',
+            guide?.lane === lane.id && !guide.locked && 'cursor-pointer',
+            dragStart && 'cursor-pointer'
+          )
+        "
         @pointerdown="(e) => onPointerDown(e, lane.id)"
         @pointermove="(e) => onPointerMove(e, lane.id)"
         @pointerup="(e) => onPointerUp(e, lane.id)"
+        @pointercancel="onPointerCancel"
+        @pointerleave="clearGuide"
       >
         <div
           v-for="h in hourTo - hourFrom"
@@ -211,6 +270,13 @@ function onKeydown(e: KeyboardEvent) {
             <slot name="event" v-bind="slotProps" />
           </template>
         </SchedulerEvent>
+        <SchedulerTimeGuide
+          v-if="guide?.lane === lane.id"
+          :date="guide.date"
+          :day="day"
+          :locked="guide.locked"
+          :label="props.offerLabel"
+        />
         <div
           v-if="ctx.dragRange.value && (ctx.dragRange.value.splitId ?? '__default') === lane.id"
           class="absolute z-50 left-1 right-1 rounded-md border border-brand-700 bg-brand-100/40 text-brand-700 text-xs px-1 py-0.5 pointer-events-none flex items-center justify-center"

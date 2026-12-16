@@ -156,6 +156,8 @@ export function layoutSegments(segments: DaySegment[]): PlacedSegment[] {
 }
 
 const OVERLAP_SHARE = 1.7
+// Leaves room for the hover guide between the background events and the rest.
+const FOREGROUND_Z = 10
 
 /** Position of a placed segment in its day column; later columns overlap earlier ones. */
 export function segmentStyle(segment: PlacedSegment, day: Date, hourRange: [number, number]) {
@@ -172,7 +174,7 @@ export function segmentStyle(segment: PlacedSegment, day: Date, hourRange: [numb
     height: `${Math.max(2, ((bottom - top) / total) * 100)}%`,
     left: `calc(${left}% + 0.25rem)`,
     width: `calc(${width}% - 0.5rem)`,
-    zIndex: segment.column + 1
+    zIndex: segment.column + (segment.event.background ? 1 : FOREGROUND_Z)
   }
 }
 

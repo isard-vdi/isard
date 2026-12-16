@@ -575,6 +575,15 @@ describe('BookingView', () => {
     await flushPromises()
     await nextTick()
   }
+  // The drags below go over Sunday, the last lane.
+  const sunday = {
+    start: new Date(2026, 5, 21, 6).toISOString(),
+    end: new Date(2026, 5, 21, 23).toISOString(),
+    event_type: 'available',
+    units: 1
+  }
+  const serveSunday = (bookings: unknown[] = [booking]) =>
+    serve({ desktopBookings: [...bookings, morning, noon, sunday] })
   const dragLane = async (wrapper: Wrapper) => {
     const lanes = wrapper.findAll('[data-slot="scheduler-week-lane"]')
     const lane = present(lanes[lanes.length - 1], 'lane')
@@ -592,6 +601,7 @@ describe('BookingView', () => {
   }
 
   it('opens the booking modal with the dragged range', async () => {
+    serveSunday()
     const wrapper = await mountView()
 
     const { start, end } = await dragLane(wrapper)
@@ -606,6 +616,7 @@ describe('BookingView', () => {
   const notice = () => openDialog().querySelector('[data-slot="booking-start-adjusted"]')
 
   it('opens the dragged range without a notice when it respects the advance time', async () => {
+    serveSunday()
     const wrapper = await mountView()
 
     await dragLane(wrapper)
@@ -615,6 +626,7 @@ describe('BookingView', () => {
   })
 
   it('tells why the start was moved when a drag begins inside the advance time', async () => {
+    serveSunday()
     const wrapper = await mountView()
     const { start } = await dragLane(wrapper)
     present(
@@ -637,17 +649,12 @@ describe('BookingView', () => {
   })
 
   it('refuses a drag over an existing booking of the item and says so', async () => {
+    serveSunday()
     const first = await mountView()
     const { start, end } = await dragLane(first)
     first.unmount()
     document.body.replaceChildren()
-    serve({
-      desktopBookings: [
-        { ...booking, start: start.toISOString(), end: end.toISOString() },
-        morning,
-        noon
-      ]
-    })
+    serveSunday([{ ...booking, start: start.toISOString(), end: end.toISOString() }])
     const wrapper = await mountView()
 
     await dragLane(wrapper)
@@ -657,21 +664,18 @@ describe('BookingView', () => {
   })
 
   it('opens the modal when the drag only touches the end of an existing booking', async () => {
+    serveSunday()
     const first = await mountView()
     const { start, end } = await dragLane(first)
     first.unmount()
     document.body.replaceChildren()
-    serve({
-      desktopBookings: [
-        {
-          ...booking,
-          start: new Date(start.getTime() - 60 * 60_000).toISOString(),
-          end: start.toISOString()
-        },
-        morning,
-        noon
-      ]
-    })
+    serveSunday([
+      {
+        ...booking,
+        start: new Date(start.getTime() - 60 * 60_000).toISOString(),
+        end: start.toISOString()
+      }
+    ])
     const wrapper = await mountView()
 
     await dragLane(wrapper)
@@ -679,6 +683,133 @@ describe('BookingView', () => {
     expect(dialog()).not.toBeNull()
     expect(toast.error).not.toHaveBeenCalled()
     expect(field('End time').value).toBe(formatAsTime(end))
+  })
+
+  describe.each([
+    ['Week', 'scheduler-week-lane', 5],
+    ['Day', 'scheduler-day-column', 0]
+  ])('pointing at a time in the %s view', (name, slot, index) => {
+    const saturday = (hour: number) => new Date(2026, 5, 20, hour).toISOString()
+    const open = async () => {
+      serve({
+        desktopBookings: [
+          { ...sunday, start: saturday(10), end: saturday(14) },
+          { ...booking, start: saturday(14), end: saturday(15) }
+        ]
+      })
+      const wrapper = await mountView()
+      if (name === 'Day') {
+        await switchView(wrapper, 'Day')
+        for (let day = 15; day < 20; day++) {
+          await wrapper.find('[data-slot="scheduler-next-button"]').trigger('click')
+        }
+        await flushPromises()
+      }
+      const lane = wrapper.findAll(`[data-slot="${slot}"]`)[index]
+      // 10px an hour from 06:00.
+      ;(lane.element as HTMLElement).getBoundingClientRect = () =>
+        ({ top: 0, height: 180 }) as DOMRect
+      const at = (hour: number) => ({ clientX: 0, clientY: (hour - 6) * 10, pointerId: 1 })
+      const guide = () => wrapper.find('[data-slot="scheduler-time-guide"]')
+      const press = async (hour: number) => {
+        await lane.trigger('pointerdown', at(hour))
+        await lane.trigger('pointerup', at(hour))
+        await flushPromises()
+      }
+      return { wrapper, lane, at, guide, press }
+    }
+
+    it('shows the time everywhere, locked and without the pointer cursor where no booking can start', async () => {
+      const { lane, at, guide } = await open()
+
+      await lane.trigger('pointermove', at(11.5))
+      expect(guide().text()).toMatch(/^11:30 AM\s*Add booking$/)
+      expect(guide().attributes('data-locked')).toBeUndefined()
+      expect(lane.classes()).toContain('cursor-pointer')
+
+      for (const [hour, time] of [
+        [8, '08:00 AM'],
+        [14.5, '02:30 PM'],
+        [17, '05:00 PM'],
+        [24, '12:00 AM']
+      ] as const) {
+        await lane.trigger('pointermove', at(hour))
+        expect(guide().text()).toBe(time)
+        expect((guide().element as HTMLElement).style.top).toBe(`${((hour - 6) / 18) * 100}%`)
+        expect(guide().attributes('data-locked')).toBe('true')
+        expect(lane.classes()).not.toContain('cursor-pointer')
+      }
+
+      await lane.trigger('pointermove', at(11.5))
+      await lane.trigger('pointerleave')
+      expect(guide().exists()).toBe(false)
+    })
+
+    it('keeps the guide with the availability layer off, but not over a booking', async () => {
+      const { wrapper, lane, at, guide } = await open()
+      const toggle = wrapper.findAll('[aria-pressed]').find((b) => b.text() === 'Availability')
+      await present(toggle, 'toggle').trigger('click')
+
+      await lane.trigger('pointermove', at(11.5))
+      expect(guide().attributes('data-locked')).toBeUndefined()
+
+      await lane
+        .find('[data-slot="scheduler-event"]:not([data-background])')
+        .trigger('pointermove', at(14.5))
+      expect(guide().exists()).toBe(false)
+    })
+
+    it('opens the modal at the time clicked, up to the end of the window', async () => {
+      const { press } = await open()
+
+      await press(13.5)
+
+      expect(field('Start date').value).toBe('2026-06-20')
+      expect(field('Start time').value).toBe('13:30')
+      expect(field('End time').value).toBe('14:00')
+    })
+
+    it('takes a press that barely moves as a click', async () => {
+      const { wrapper, lane, at } = await open()
+
+      await lane.trigger('pointerdown', at(11))
+      await lane.trigger('pointermove', at(11.2))
+      await lane.trigger('pointerup', at(11.2))
+      await flushPromises()
+
+      expect(wrapper.findComponent(Scheduler).emitted('dragCreate')).toBeUndefined()
+      expect(field('End time').value).toBe('12:00')
+    })
+
+    it('keeps the dragged range when the browser sends a click after it', async () => {
+      const { wrapper, lane, at } = await open()
+
+      await lane.trigger('pointerdown', at(11))
+      await lane.trigger('pointermove', at(13))
+      await lane.trigger('pointerup', at(13))
+      await lane.find('[aria-hidden="true"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.findComponent(Scheduler).emitted('cellClick')).toBeUndefined()
+      expect(field('End time').value).toBe('13:00')
+    })
+
+    it('starts nothing outside the availability, even with its layer hidden', async () => {
+      const { wrapper, lane, at, press } = await open()
+      const toggle = wrapper.findAll('[aria-pressed]').find((b) => b.text() === 'Availability')
+      await present(toggle, 'toggle').trigger('click')
+
+      await press(17)
+      await lane.trigger('pointerdown', at(17))
+      await lane.trigger('pointermove', at(19))
+      await lane.trigger('pointerup', at(19))
+      await lane.trigger('pointerdown', { ...at(11), button: 2 })
+      await lane.trigger('pointerup', { ...at(11), button: 2 })
+      await flushPromises()
+
+      expect(wrapper.findComponent(Scheduler).emitted('dragCreate')).toBeUndefined()
+      expect(dialog()).toBeNull()
+    })
   })
 
   it('opens the booking modal from the add booking button, starting in the future', async () => {
@@ -830,6 +961,7 @@ describe('BookingView', () => {
   })
 
   it('creates the booking, closes the modal and reloads the calendar', async () => {
+    serveSunday()
     const wrapper = await mountView()
     const { start, end } = await dragLane(wrapper)
     const loadsBefore = api.calls.filter((url) => url === URL.desktopBookings).length
@@ -855,6 +987,7 @@ describe('BookingView', () => {
   })
 
   it("keeps the modal open with the API's reason when the booking is refused", async () => {
+    serveSunday()
     api.postResult = { error: 'conflict', description_code: 'booking_does_not_fit_date' }
     const wrapper = await mountView()
     await dragLane(wrapper)

@@ -22,6 +22,7 @@ import {
   type SchedulerDayMark,
   type SchedulerEvent,
   type SchedulerEventChange,
+  type SchedulerTimeRules,
   type SchedulerView
 } from '@/components/scheduler'
 import { Button } from '@/components/ui/button'
@@ -47,7 +48,7 @@ import {
 import { describeApiError } from '@/lib/api-errors'
 import { BOOKING_EDIT_ICON, type BookingItemType } from '@/lib/booking/constants'
 import { formatAsDate, formatAsTime } from '@/lib/booking/date-utils'
-import { daySlot } from '@/lib/booking/day-slot'
+import { daySlot, isClosedTime, timeSlot } from '@/lib/booking/day-slot'
 import { bookingItemColor } from '@/lib/booking/item-color'
 import { bookingLoadError } from '@/lib/booking/load-error'
 import {
@@ -259,10 +260,18 @@ const onAddBooking = () => {
   openCreate(start, defaultEnd(start))
 }
 
-const slotOf = (day: Date) => {
-  const minutes = (defaultEnd(day).getTime() - day.getTime()) / 60_000
-  return daySlot(day, earliestStart(), minutes, events.value)
+const defaultMinutes = () => {
+  const start = new Date()
+  return (defaultEnd(start).getTime() - start.getTime()) / 60_000
 }
+const slotOf = (day: Date) => daySlot(day, earliestStart(), defaultMinutes(), events.value)
+const slotAt = (date: Date) => timeSlot(date, earliestStart(), defaultMinutes(), events.value)
+
+const timeRules = computed<SchedulerTimeRules>(() => ({
+  isTimeDisabled: (date) => isClosedTime(date, events.value),
+  isTimeOffered: (date) => slotAt(date) !== undefined,
+  offerLabel: t('components.bookings.item.status-bar.buttons.add-booking')
+}))
 
 // Times of the month view's days that can be booked; empty until the availability has loaded.
 const bookableDays = computed(() => {
@@ -293,11 +302,10 @@ const dayMark = (day: Date): SchedulerDayMark | undefined => {
   }
 }
 
-// Only the month: a click in the day and week views creates nothing, a drag does.
+// The month view gives the day; the day and week ones, the time too.
 const onCellClick = ({ date }: { date: Date }) => {
-  if (view.value !== 'month') return
   // Computed again: the page may have been open long enough for the slot to pass.
-  const slot = slotOf(date)
+  const slot = view.value === 'month' ? slotOf(date) : slotAt(date)
   if (slot) openCreate(slot.start, slot.end)
 }
 
@@ -673,6 +681,7 @@ const submitBooking = (value: BookingEventDraft) => {
           :events="visibleEvents"
           :is-day-disabled="isDayDisabled"
           :day-mark="dayMark"
+          :time-rules="timeRules"
           @cell-click="onCellClick"
           @drag-create="onDragCreate"
           @event-click="onEventClick"

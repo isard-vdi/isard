@@ -17,11 +17,15 @@ import SchedulerTimeAxis from './SchedulerTimeAxis.vue'
 import SchedulerSplitHeader from './SchedulerSplitHeader.vue'
 import SchedulerEvent from './SchedulerEvent.vue'
 import SchedulerNowIndicator from './SchedulerNowIndicator.vue'
+import SchedulerTimeGuide from './SchedulerTimeGuide.vue'
 import type { SchedulerSplit } from './types'
+import { DRAG_THRESHOLD } from './useEventDrag'
 import { useScrollToHour } from './useScrollToHour'
+import { useTimeGuide, type SchedulerTimeRules } from './useTimeGuide'
 
-const props = defineProps<{ class?: HTMLAttributes['class'] }>()
+const props = defineProps<SchedulerTimeRules & { class?: HTMLAttributes['class'] }>()
 const ctx = injectSchedulerContext()
+const { guide, moveGuide, clearGuide } = useTimeGuide(props)
 useScrollToHour(useTemplateRef<HTMLElement>('root'))
 
 const days = computed<Date[]>(() =>
@@ -56,7 +60,12 @@ function setLaneRef(key: string, el: HTMLElement | null) {
   else laneRefs.value.delete(key)
 }
 
-function pointerToDateTime(day: Date, splitId: string, clientY: number): Date {
+function pointerToDateTime(
+  day: Date,
+  splitId: string,
+  clientY: number,
+  snap = ctx.snapToMinutes.value
+): Date {
   const el = laneRefs.value.get(laneKey(day, splitId))
   const date = new Date(day)
   date.setHours(hourFrom.value, 0, 0, 0)
@@ -64,19 +73,49 @@ function pointerToDateTime(day: Date, splitId: string, clientY: number): Date {
   const rect = el.getBoundingClientRect()
   const ratio = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height))
   const minutesFromTop = ratio * totalMinutes.value
-  const snapped = snapMinutes(minutesFromTop, ctx.snapToMinutes.value)
+  const snapped = snapMinutes(minutesFromTop, snap)
   date.setMinutes(snapped)
   return date
 }
 
-const dragStart = ref<{ date: Date; day: Date; splitId: string } | null>(null)
+const dragStart = ref<{
+  date: Date
+  day: Date
+  splitId: string
+  originX: number
+  originY: number
+  moved: boolean
+} | null>(null)
+
+function trackGuide(e: PointerEvent, day: Date, splitId: string) {
+  if (ctx.readonly.value || ctx.interacting.value || ctx.disabledSplitIds.value.has(splitId)) {
+    clearGuide()
+    return
+  }
+  moveGuide(
+    e,
+    laneKey(day, splitId),
+    pointerToDateTime(day, splitId, e.clientY, 1),
+    pointerToDateTime(day, splitId, e.clientY)
+  )
+}
 
 function onPointerDown(e: PointerEvent, day: Date, splitId: string) {
   if (ctx.readonly.value) return
+  if (e.button > 0) return
   if ((e.target as HTMLElement).closest?.('[data-slot="scheduler-event"]')) return
   if (ctx.disabledSplitIds.value.has(splitId)) return
+  if (props.isTimeDisabled?.(pointerToDateTime(day, splitId, e.clientY, 1))) return
   const date = pointerToDateTime(day, splitId, e.clientY)
-  dragStart.value = { date, day, splitId }
+  clearGuide()
+  dragStart.value = {
+    date,
+    day,
+    splitId,
+    originX: e.clientX,
+    originY: e.clientY,
+    moved: false
+  }
   ctx.dragRange.value = {
     start: date,
     end: date,
@@ -87,12 +126,18 @@ function onPointerDown(e: PointerEvent, day: Date, splitId: string) {
 }
 
 function onPointerMove(e: PointerEvent, day: Date, splitId: string) {
+  if (!dragStart.value) {
+    trackGuide(e, day, splitId)
+    return
+  }
+  if (dragStart.value.splitId !== splitId || !isSameDay(dragStart.value.day, day)) return
+  const { originX, originY } = dragStart.value
   if (
-    !dragStart.value ||
-    dragStart.value.splitId !== splitId ||
-    !isSameDay(dragStart.value.day, day)
+    !dragStart.value.moved &&
+    Math.hypot(e.clientX - originX, e.clientY - originY) < DRAG_THRESHOLD
   )
     return
+  dragStart.value.moved = true
   const date = pointerToDateTime(day, splitId, e.clientY)
   const start = dragStart.value.date < date ? dragStart.value.date : date
   const end = dragStart.value.date < date ? date : dragStart.value.date
@@ -122,6 +167,12 @@ function onPointerUp(e: PointerEvent, day: Date, splitId: string) {
       splitId: splitId === '__default' ? undefined : splitId
     })
   }
+}
+
+function onPointerCancel() {
+  dragStart.value = null
+  ctx.dragRange.value = null
+  clearGuide()
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -199,10 +250,18 @@ function onKeydown(e: KeyboardEvent) {
             :ref="(el) => setLaneRef(laneKey(day, lane.id), el as HTMLElement | null)"
             data-slot="scheduler-week-lane"
             :data-split-id="lane.id"
-            class="relative isolate border-l border-gray-warm-100 first:border-l-0"
+            :class="
+              cn(
+                'relative isolate border-l border-gray-warm-100 first:border-l-0',
+                guide?.lane === laneKey(day, lane.id) && !guide.locked && 'cursor-pointer',
+                dragStart && 'cursor-pointer'
+              )
+            "
             @pointerdown="(e) => onPointerDown(e, day, lane.id)"
             @pointermove="(e) => onPointerMove(e, day, lane.id)"
             @pointerup="(e) => onPointerUp(e, day, lane.id)"
+            @pointercancel="onPointerCancel"
+            @pointerleave="clearGuide"
           >
             <div
               v-for="h in hourTo - hourFrom"
@@ -229,6 +288,13 @@ function onKeydown(e: KeyboardEvent) {
                 <slot name="event" v-bind="slotProps" />
               </template>
             </SchedulerEvent>
+            <SchedulerTimeGuide
+              v-if="guide?.lane === laneKey(day, lane.id)"
+              :date="guide.date"
+              :day="day"
+              :locked="guide.locked"
+              :label="props.offerLabel"
+            />
             <div
               v-if="
                 ctx.dragRange.value &&

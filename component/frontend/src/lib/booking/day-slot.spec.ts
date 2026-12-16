@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { BookingSchedulerEvent } from './adapter'
-import { daySlot } from './day-slot'
+import { daySlot, isClosedTime, timeSlot } from './day-slot'
 
 const day = new Date(2026, 5, 17)
 const at = (hour: number, minute = 0, date = 17) => new Date(2026, 5, date, hour, minute)
@@ -68,5 +68,36 @@ describe('daySlot', () => {
     ['whose last window has passed', [event(at(8), at(10))], at(15)]
   ])('has no slot on a day %s', (_, events, earliest) => {
     expect(check(events, earliest)).toBeUndefined()
+  })
+})
+
+describe('timeSlot', () => {
+  const events = [event(at(10), at(14)), full(at(15), at(16)), booking(at(12), at(13))]
+  const slot = (start: Date, earliest = longAgo) => timeSlot(start, earliest, 60, events)
+
+  it.each([
+    ['for the length asked', at(10, 15), at(11, 15)],
+    ['up to the next booking', at(11, 30), at(12)],
+    ['up to the end of the window', at(13, 30), at(14)]
+  ])('proposes a booking %s', (_, start, end) => {
+    expect(slot(start)).toEqual({ start, end })
+  })
+
+  it.each([
+    ['outside the windows', at(9), longAgo],
+    ['at the end of a window', at(14), longAgo],
+    ['in a full window', at(15), longAgo],
+    ['inside a booking', at(12, 30), longAgo],
+    ['before the earliest time allowed', at(10), at(10, 15)]
+  ])('proposes nothing %s', (_, start, earliest) => {
+    expect(slot(start, earliest)).toBeUndefined()
+  })
+})
+
+describe('isClosedTime', () => {
+  it('leaves open the windows with room and the bookings of the item', () => {
+    const events = [event(at(10), at(12)), full(at(15), at(16)), booking(at(12), at(13))]
+    const closed = [9, 10, 12, 13, 15].filter((hour) => isClosedTime(at(hour), events))
+    expect(closed).toEqual([9, 13, 15])
   })
 })

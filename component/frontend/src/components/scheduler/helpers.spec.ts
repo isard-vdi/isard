@@ -254,12 +254,12 @@ describe('segmentStyle', () => {
       height: '12.5%',
       left: 'calc(0% + 0.25rem)',
       width: 'calc(85% - 0.5rem)',
-      zIndex: 1
+      zIndex: 10
     })
     expect(segmentStyle(last, day, [0, 24])).toMatchObject({
       left: 'calc(50% + 0.25rem)',
       width: 'calc(50% - 0.5rem)',
-      zIndex: 2
+      zIndex: 11
     })
   })
 })

@@ -9,7 +9,8 @@ import type {
   SchedulerView
 } from './types'
 
-const DRAG_THRESHOLD = 4
+/** Pixels the pointer moves before a press counts as a drag. */
+export const DRAG_THRESHOLD = 4
 const MINUTE = 60_000
 const LANE = '[data-slot="scheduler-week-lane"], [data-slot="scheduler-day-column"]'
 const WEEK_DAY = '[data-slot="scheduler-week-day"]'

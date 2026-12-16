@@ -17,6 +17,7 @@ import {
   type SchedulerDayMark,
   type SchedulerEvent,
   type SchedulerEventChange,
+  type SchedulerTimeRules,
   type SchedulerView
 } from '@/components/scheduler'
 
@@ -27,8 +28,10 @@ interface Props {
   isDayDisabled?: (day: Date) => boolean
   /** How the month view marks a day. */
   dayMark?: (day: Date) => SchedulerDayMark | undefined
+  /** What can be created where in the day and week views. */
+  timeRules?: SchedulerTimeRules
 }
-const { events, readonly = false, isDayDisabled, dayMark } = defineProps<Props>()
+const { events, readonly = false, isDayDisabled, dayMark, timeRules } = defineProps<Props>()
 
 const view = defineModel<SchedulerView>('view', { required: true })
 const anchor = defineModel<Date>('anchor', { required: true })
@@ -105,8 +108,8 @@ const stickyTop = computed(() => ({
         </div>
       </div>
     </div>
-    <SchedulerWeekView class="overflow-visible" />
-    <SchedulerDayView class="overflow-visible" />
+    <SchedulerWeekView v-bind="timeRules" class="overflow-visible" />
+    <SchedulerDayView v-bind="timeRules" class="overflow-visible" />
     <SchedulerMonthView
       :more-label="moreLabel"
       :is-day-disabled="isDayDisabled"
