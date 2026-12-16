@@ -651,11 +651,13 @@
       "data-table": {
         "headers": {
           "visibility": "Visibility",
-          "name": "Deployment",
+          "name": "Name",
           "description": "Description",
           "started-desktops": "Started",
-          "visible-desktops": "Visible",
           "total-users": "Users"
+        },
+        "debug-options": {
+          "copy-id": "Copy Deployment ID"
         }
       },
       "table-title": "Click on a deployment to view and manage details",
@@ -666,6 +668,7 @@
         "status": {
           "started": "Started",
           "visible": "Visible",
+          "partial": "Partially visible",
           "hidden": "Hidden",
           "label": "Status"
         }
@@ -693,7 +696,8 @@
       "visibility": {
         "visible": "Visible",
         "hidden": "Hidden",
-        "mixed": "Partially visible"
+        "mixed": "Partially visible",
+        "tooltip": "{state} · {visible} of {total} desktops visible"
       },
       "actions": {
         "go-to-direct-viewer": "Go to direct viewer"

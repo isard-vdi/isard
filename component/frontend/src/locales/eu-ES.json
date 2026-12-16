@@ -675,11 +675,13 @@
       "data-table": {
         "headers": {
           "visibility": "Ikusgaitasuna",
-          "name": "Hedapena",
+          "name": "Izena",
           "description": "Deskribapena",
           "started-desktops": "Piztuta daudenak",
-          "visible-desktops": "Ikusgai",
           "total-users": "Erabiltzaileak"
+        },
+        "debug-options": {
+          "copy-id": "Kopiatu hedapenaren IDa"
         }
       },
       "table-title": "Klikatu hedapen batean xehetasunak ikusteko eta kudeatzeko",
@@ -690,6 +692,7 @@
         "status": {
           "started": "Abiarazitakoak",
           "visible": "Ikusgai",
+          "partial": "Partzialki ikusgai daudenak",
           "hidden": "Ezkutuan daudenak",
           "label": "Egoera"
         }
@@ -717,7 +720,8 @@
       "visibility": {
         "visible": "Ikusgai",
         "hidden": "Ezkutuan",
-        "mixed": "Partzialki ikusgai"
+        "mixed": "Partzialki ikusgai",
+        "tooltip": "{state} · {total} mahaigainetatik {visible} ikusgai"
       },
       "actions": {
         "go-to-direct-viewer": "Zuzenean ikustailerera joan"

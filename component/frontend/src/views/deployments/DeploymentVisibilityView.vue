@@ -9,7 +9,6 @@ import type { DeploymentUserDetail, SetDeploymentVisibilityData } from '@/gen/oa
 
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/badge'
-import { Icon } from '@/components/icon'
 import { Skeleton } from '@/components/ui/skeleton'
 import { AvatarLabel } from '@/components/avatar-label'
 import { DataTable } from '@/components/data-table'
@@ -44,7 +43,10 @@ import {
   rowState,
   runningCount,
   userDesktops,
+  visibilityKey,
+  visibilityStyle,
   visibleCount,
+  VISIBILITY_LABELS,
   type MatrixDesktop,
   type DesktopColumn
 } from '@/lib/deployment-visibility'
@@ -72,6 +74,7 @@ const columns = computed(() => desktopColumns(info.value?.desktops ?? []))
 
 const allCells = computed(() => users.value.flatMap(userDesktops))
 const masterState = computed(() => deploymentState(users.value, !!info.value?.tag_visible))
+const masterStyle = computed(() => visibilityStyle(visibilityKey(masterState.value)))
 
 const { mutate: setVisibility, mutateAsync: setVisibilityAsync } = useDeploymentVisibility(
   () => deploymentId.value
@@ -440,7 +443,6 @@ const goBack = () =>
     >
       <div class="flex flex-col gap-2">
         <div class="flex items-center gap-2">
-          <Icon name="eye" size="md" stroke-color="gray-warm-600" />
           <Skeleton v-if="isPending" class="h-5 w-40" />
           <TruncatedText
             v-else
@@ -449,25 +451,12 @@ const goBack = () =>
             class="max-w-120 text-lg font-bold"
           />
           <Badge
-            v-if="masterState === 'indeterminate'"
-            color="lightyellow"
-            icon="minus"
+            :color="masterStyle.color"
+            :icon="masterStyle.icon"
+            :icon-color="masterStyle.iconColor"
+            :class="masterStyle.badgeClass"
             shape="square"
-            :content="t('views.deployments.visibility.mixed')"
-          />
-          <Badge
-            v-else-if="masterState"
-            color="blue"
-            icon="eye"
-            shape="square"
-            :content="t('views.deployments.visibility.visible')"
-          />
-          <Badge
-            v-else
-            color="gray"
-            icon="eye-off"
-            shape="square"
-            :content="t('views.deployments.visibility.hidden')"
+            :content="t(VISIBILITY_LABELS[visibilityKey(masterState)])"
           />
         </div>
         <p class="text-sm text-gray-warm-600">

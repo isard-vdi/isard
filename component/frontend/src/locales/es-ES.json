@@ -643,11 +643,13 @@
       "data-table": {
         "headers": {
           "visibility": "Visibilidad",
-          "name": "Despliegue",
+          "name": "Nombre",
           "description": "Descripción",
           "started-desktops": "Iniciados",
-          "visible-desktops": "Visibles",
           "total-users": "Usuarios"
+        },
+        "debug-options": {
+          "copy-id": "Copiar ID del despliegue"
         }
       },
       "table-title": "Haz clic en un desplegable para ver y gestionar los detalles",
@@ -658,6 +660,7 @@
         "status": {
           "started": "Iniciados",
           "visible": "Visibles",
+          "partial": "Parcialmente visibles",
           "hidden": "Ocultos",
           "label": "Estado"
         }
@@ -685,7 +688,8 @@
       "visibility": {
         "visible": "Visible",
         "hidden": "Oculto",
-        "mixed": "Parcialmente visible"
+        "mixed": "Parcialmente visible",
+        "tooltip": "{state} · {visible} de {total} escritorios visibles"
       },
       "actions": {
         "go-to-direct-viewer": "Ir al visor directo"
