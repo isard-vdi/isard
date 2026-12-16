@@ -4,6 +4,24 @@
 
 /* Not a screen: a raw screen also feeds .container and emits an invalid media query. */
 @custom-variant tall (@media (min-height: 1000px));
+/* Room enough for the booking calendar to scroll on its own rather than with the page. */
+@custom-variant calendar-fit (@media (min-width: 80rem) and (min-height: 40rem));
+
+/* Fades the bottom edge of a scrolling grid or flex column while there is more below. It is the
+   last thing inside, so at the end of the scroll it covers nothing. */
+@utility fade-bottom {
+  &::after {
+    content: '';
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    grid-column: 1 / -1;
+    flex-shrink: 0;
+    height: 2rem;
+    background: linear-gradient(to top, var(--base-white), transparent);
+    pointer-events: none;
+  }
+}
 
 /* Shadcn Default Variables */
 

@@ -58,9 +58,16 @@ const moreLabel = (count: number) => t('components.calendar.more', { count })
 
 const toolbar = useTemplateRef<HTMLElement>('toolbar')
 const { height: toolbarHeight } = useElementSize(toolbar, undefined, { box: 'border-box' })
+// Where the day headers stick when the page scrolls: below the page header and the toolbar.
 const stickyTop = computed(() => ({
   '--scheduler-sticky-top': `calc(var(--spacing-16) + ${toolbarHeight.value}px)`
 }))
+
+// With room enough the view scrolls inside, and its headers stick to its own top. Otherwise the
+// whole page scrolls, and they stick below the toolbar.
+const SCROLL_CLASS =
+  'calendar-fit:overflow-x-hidden calendar-fit:overflow-y-auto calendar-fit:fade-bottom'
+const TIME_VIEW_CLASS = `overflow-visible ${SCROLL_CLASS} calendar-fit:[--scheduler-sticky-top:0px]`
 </script>
 
 <template>
@@ -72,6 +79,7 @@ const stickyTop = computed(() => ({
     :hour-range="HOUR_RANGE"
     :locale="locale"
     :label="t('components.calendar.label')"
+    class="calendar-fit:min-h-0"
     :style="stickyTop"
     @cell-click="(payload) => emit('cellClick', payload)"
     @locked-click="(payload) => emit('lockedClick', payload)"
@@ -110,9 +118,10 @@ const stickyTop = computed(() => ({
         </div>
       </div>
     </div>
-    <SchedulerWeekView v-bind="timeRules" class="overflow-visible" />
-    <SchedulerDayView v-bind="timeRules" class="overflow-visible" />
+    <SchedulerWeekView v-bind="timeRules" :class="TIME_VIEW_CLASS" />
+    <SchedulerDayView v-bind="timeRules" :class="TIME_VIEW_CLASS" />
     <SchedulerMonthView
+      :class="SCROLL_CLASS"
       :more-label="moreLabel"
       :is-day-disabled="isDayDisabled"
       :day-mark="dayMark"

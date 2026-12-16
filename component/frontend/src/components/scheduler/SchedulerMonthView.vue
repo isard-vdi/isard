@@ -81,7 +81,7 @@ function onCellClick(day: Date) {
       )
     "
   >
-    <div role="rowgroup" class="border-b border-gray-warm-200 bg-base-white">
+    <div role="rowgroup" class="sticky top-0 z-10 border-b border-gray-warm-200 bg-base-white">
       <div role="row" class="grid" :style="{ gridTemplateColumns: 'repeat(7, minmax(0, 1fr))' }">
         <div
           v-for="(label, i) in ctx.weekdays.value"

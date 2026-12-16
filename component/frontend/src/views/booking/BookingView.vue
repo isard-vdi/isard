@@ -605,7 +605,9 @@ const submitBooking = (value: BookingEventDraft) => {
 </script>
 
 <template>
-  <PageContainer>
+  <!-- Down to 1rem from the bottom of the viewport: all of it less that, the page header (4rem) and
+       the layout's top padding (2rem), over most of its bottom one (6rem). -->
+  <PageContainer class="calendar-fit:-mb-20 calendar-fit:max-h-[calc(100svh-7rem)]">
     <Button icon="arrow-left" hierarchy="link-color" class="-my-4 w-min" @click="goBack">
       {{ t('layouts.single-page.go-back') }}
     </Button>
@@ -625,7 +627,7 @@ const submitBooking = (value: BookingEventDraft) => {
     </div>
     <div
       v-else
-      class="flex flex-col gap-4 rounded-lg border border-gray-warm-300 bg-base-white px-8 py-4"
+      class="flex flex-col gap-4 rounded-lg border border-gray-warm-300 bg-base-white px-8 py-4 calendar-fit:min-h-0 calendar-fit:flex-1 calendar-fit:pb-8"
     >
       <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div v-if="itemName" class="flex min-w-0 items-center gap-3">

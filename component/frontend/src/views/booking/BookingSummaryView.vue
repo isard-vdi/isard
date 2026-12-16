@@ -122,7 +122,9 @@ const itemKind = computed(() =>
 </script>
 
 <template>
-  <PageContainer>
+  <!-- Down to 1rem from the bottom of the viewport: all of it less that, the page header (4rem) and
+       the layout's top padding (2rem), over most of its bottom one (6rem). -->
+  <PageContainer class="calendar-fit:-mb-20 calendar-fit:max-h-[calc(100svh-7rem)]">
     <div
       v-if="isPending"
       data-slot="booking-summary-loading"
@@ -133,7 +135,7 @@ const itemKind = computed(() =>
     </div>
     <div
       v-else
-      class="flex flex-col gap-4 rounded-lg border border-gray-warm-300 bg-base-white px-8 py-4"
+      class="flex flex-col gap-4 rounded-lg border border-gray-warm-300 bg-base-white px-8 py-4 calendar-fit:min-h-0 calendar-fit:flex-1 calendar-fit:pb-8"
     >
       <div
         v-if="isError"

@@ -206,6 +206,8 @@ function onKeydown(e: KeyboardEvent) {
     :class="
       cn(
         'grid grid-cols-[4rem_1fr] flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700',
+        // The hours take the height to spare, not the headers.
+        lanes.length > 1 ? 'grid-rows-[auto_auto_1fr]' : 'grid-rows-[auto_1fr]',
         props.class
       )
     "
@@ -254,7 +256,7 @@ function onKeydown(e: KeyboardEvent) {
       >
         <SchedulerNowIndicator :day="day" />
         <div
-          class="grid relative"
+          class="grid relative h-full"
           :style="{ gridTemplateColumns: `repeat(${lanes.length}, minmax(0, 1fr))` }"
         >
           <div
@@ -265,7 +267,7 @@ function onKeydown(e: KeyboardEvent) {
             :data-split-id="lane.id"
             :class="
               cn(
-                'relative isolate border-l border-gray-warm-100 first:border-l-0',
+                'relative isolate flex flex-col border-l border-gray-warm-100 first:border-l-0',
                 guide?.lane === laneKey(day, lane.id) &&
                   (guide.locked ? 'cursor-not-allowed' : 'cursor-pointer'),
                 dragStart && 'cursor-pointer'
@@ -285,7 +287,7 @@ function onKeydown(e: KeyboardEvent) {
               aria-hidden="true"
               :class="
                 cn(
-                  'min-h-10 border-t border-gray-warm-100',
+                  'min-h-10 flex-1 border-t border-gray-warm-100',
                   'hover:bg-gray-warm-50',
                   ctx.disabledSplitIds.value.has(lane.id) && 'cursor-not-allowed opacity-50'
                 )

@@ -23,7 +23,7 @@ const hours = computed(() => {
       v-for="h in hours"
       :key="h"
       data-slot="scheduler-time-axis-cell"
-      class="h-10 pr-1 text-right border-t border-gray-warm-100 first:border-t-0 leading-none pt-1"
+      class="min-h-10 flex-1 pr-1 text-right border-t border-gray-warm-100 first:border-t-0 leading-none pt-1"
     >
       {{ ctx.formatHour(h) }}
     </div>

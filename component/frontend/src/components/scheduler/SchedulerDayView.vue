@@ -33,6 +33,7 @@ const isToday = computed(() => isSameDay(day.value, ctx.now.value))
 const lanes = computed<SchedulerSplit[]>(() =>
   ctx.splits.value.length > 0 ? ctx.splits.value : [{ id: '__default', label: '' }]
 )
+const hasLaneHeader = computed(() => lanes.value.length > 1 || lanes.value[0]?.id !== '__default')
 
 function placedForLane(splitId: string): PlacedSegment[] {
   const laneEvents = ctx.events.value.filter((e) =>
@@ -205,6 +206,8 @@ function onKeydown(e: KeyboardEvent) {
     :class="
       cn(
         'grid grid-cols-[4rem_1fr] flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700',
+        // The hours take the height to spare, not the headers.
+        hasLaneHeader ? 'grid-rows-[auto_auto_1fr]' : 'grid-rows-[auto_1fr]',
         props.class
       )
     "
@@ -225,7 +228,7 @@ function onKeydown(e: KeyboardEvent) {
       </div>
     </div>
     <div
-      v-if="lanes.length > 1 || (lanes[0] && lanes[0].id !== '__default')"
+      v-if="hasLaneHeader"
       class="col-span-2 sticky top-[calc(var(--scheduler-sticky-top,0px)+1.75rem)] z-10 bg-base-white border-b border-gray-warm-100 grid grid-cols-[4rem_1fr]"
     >
       <div></div>
@@ -247,7 +250,7 @@ function onKeydown(e: KeyboardEvent) {
         :data-split-id="lane.id"
         :class="
           cn(
-            'relative isolate border-l border-gray-warm-200 first:border-l-0',
+            'relative isolate flex flex-col border-l border-gray-warm-200 first:border-l-0',
             guide?.lane === lane.id && (guide.locked ? 'cursor-not-allowed' : 'cursor-pointer'),
             dragStart && 'cursor-pointer'
           )
@@ -266,7 +269,7 @@ function onKeydown(e: KeyboardEvent) {
           aria-hidden="true"
           :class="
             cn(
-              'min-h-10 border-t border-gray-warm-100',
+              'min-h-10 flex-1 border-t border-gray-warm-100',
               'hover:bg-gray-warm-50',
               ctx.disabledSplitIds.value.has(lane.id) && 'cursor-not-allowed opacity-50'
             )
