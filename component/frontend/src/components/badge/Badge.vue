@@ -132,20 +132,44 @@ const shape = computed(() => shapes[props.shape] ?? shapes.square)
     "
   >
     <!-- `leading` replaces the icon with any other mark, e.g. a status dot. -->
-    <slot name="leading">
-      <Icon
-        v-if="props.icon"
-        :name="props.icon"
-        :size="size.icon"
-        :stroke-color="props.iconColor ?? color.icon"
-      />
-    </slot>
-    <span v-if="props.widthOf" class="inline-grid">
-      <span aria-hidden="true" class="invisible col-start-1 row-start-1 h-0">{{
-        props.widthOf
-      }}</span>
-      <span class="col-start-1 row-start-1">{{ props.content }}</span>
+    <!-- The invisible copy sizes the badge; the real mark and text centre as one in it. -->
+    <span v-if="props.widthOf" class="inline-grid gap-[inherit]">
+      <span
+        aria-hidden="true"
+        class="invisible col-start-1 row-start-1 flex h-0 items-center gap-[inherit]"
+      >
+        <slot name="leading">
+          <Icon
+            v-if="props.icon"
+            :name="props.icon"
+            :size="size.icon"
+            :stroke-color="props.iconColor ?? color.icon"
+          />
+        </slot>
+        <span>{{ props.widthOf }}</span>
+      </span>
+      <span class="col-start-1 row-start-1 flex items-center justify-center gap-[inherit]">
+        <slot name="leading">
+          <Icon
+            v-if="props.icon"
+            :name="props.icon"
+            :size="size.icon"
+            :stroke-color="props.iconColor ?? color.icon"
+          />
+        </slot>
+        <span>{{ props.content }}</span>
+      </span>
     </span>
-    <span v-else>{{ props.content }}</span>
+    <template v-else>
+      <slot name="leading">
+        <Icon
+          v-if="props.icon"
+          :name="props.icon"
+          :size="size.icon"
+          :stroke-color="props.iconColor ?? color.icon"
+        />
+      </slot>
+      <span>{{ props.content }}</span>
+    </template>
   </div>
 </template>
