@@ -59,6 +59,7 @@ export interface SchedulerContext {
   // Emit triggers
   emitEventClick: (event: SchedulerEvent, e: MouseEvent) => void
   emitCellClick: (date: Date, splitId?: string) => void
+  emitLockedClick: (date: Date) => void
   emitDragCreate: (payload: SchedulerCreatePayload) => void
 
   // A11y

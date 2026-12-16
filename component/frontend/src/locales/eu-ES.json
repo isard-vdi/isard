@@ -3129,6 +3129,12 @@
           "desktop": "Mahaigain honek ez du GPU profilik, eta ezin da erreserbatu.",
           "deployment": "Hedapen honek ez du GPU profilik, eta ezin da erreserbatu."
         },
+        "locked": {
+          "past": "Ordu hau igaro da dagoeneko.",
+          "full": "Plaza guztiak beteta daude ordu honetan.",
+          "no-plan": "Ez dago erabilgarritasunik ordu honetan.",
+          "advance": "Gutxienez {time} lehenago erreserbatu behar da."
+        },
         "modal": {
           "title": "Izenburu",
           "title-placeholder": "Sartu izenburu bat",

@@ -19,5 +19,14 @@ export function durationParts(minutes: number): { unit: DurationUnit; count: num
   return shown.length ? shown : [{ unit: 'minutes', count: 0 }]
 }
 
+/** A duration in words, such as "1 h 30 min"; `t` is the caller's, so that it follows its language. */
+export const formatDuration = (
+  minutes: number,
+  t: (key: string, named: Record<string, unknown>, plural: number) => string
+) =>
+  durationParts(minutes)
+    .map(({ unit, count }) => t(`components.bookings.item.status-bar.${unit}`, { count }, count))
+    .join(' ')
+
 export const isUnlimitedTime = (maxTime: number) => maxTime >= UNREACHABLE_MINUTES
 export const isUnlimitedItems = (maxItems: number) => maxItems >= UNREACHABLE_ITEMS

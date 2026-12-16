@@ -51,6 +51,8 @@ const emit = defineEmits<{
   'update:anchor': [anchor: Date]
   eventClick: [payload: { event: SchedulerEvent; originalEvent: MouseEvent }]
   cellClick: [payload: { date: Date; splitId?: string }]
+  /** A click on a time where nothing can start, in the day and week views. */
+  lockedClick: [payload: { date: Date }]
   dragCreate: [payload: SchedulerCreatePayload]
   eventChange: [payload: SchedulerEventChange]
 }>()
@@ -199,6 +201,9 @@ function emitEventClick(event: SchedulerEvent, e: MouseEvent) {
 function emitCellClick(date: Date, splitId?: string) {
   emit('cellClick', { date, splitId })
 }
+function emitLockedClick(date: Date) {
+  emit('lockedClick', { date })
+}
 function emitDragCreate(payload: SchedulerCreatePayload) {
   emit('dragCreate', payload)
 }
@@ -243,6 +248,7 @@ provideSchedulerContext({
   now,
   emitEventClick,
   emitCellClick,
+  emitLockedClick,
   emitDragCreate,
   cellId,
   ariaLabel

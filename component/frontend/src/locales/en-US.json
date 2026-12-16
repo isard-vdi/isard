@@ -3114,6 +3114,12 @@
           "desktop": "This desktop has no GPU profile, so it can't be booked.",
           "deployment": "This deployment has no GPU profile, so it can't be booked."
         },
+        "locked": {
+          "past": "This time has already passed.",
+          "full": "All the places are taken at this time.",
+          "no-plan": "There is no availability at this time.",
+          "advance": "Book at least {time} in advance."
+        },
         "modal": {
           "title": "Title",
           "title-placeholder": "Enter a title",

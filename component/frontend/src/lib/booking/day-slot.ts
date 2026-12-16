@@ -33,6 +33,22 @@ export function isClosedTime(date: Date, events: BookingSchedulerEvent[]): boole
   )
 }
 
+export type LockedReason = 'past' | 'booked' | 'full' | 'no-plan' | 'advance'
+
+/** Why no booking can start at a time that `timeSlot` refuses. */
+export function lockedReason(
+  date: Date,
+  now: Date,
+  earliest: Date,
+  events: BookingSchedulerEvent[]
+): LockedReason {
+  if (date < now) return 'past'
+  const here = events.filter((event) => toDate(event.start) <= date && toDate(event.end) > date)
+  if (here.some((event) => event.layer === 'bookings')) return 'booked'
+  if (bookableWindowAt(date, here)) return date < earliest ? 'advance' : 'no-plan'
+  return here.some((event) => event.full) ? 'full' : 'no-plan'
+}
+
 /**
  * Range to propose for a booking that starts exactly at `start`: `minutes` long, or up to the end
  * of the window or the next booking; undefined when none can start there.

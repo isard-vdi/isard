@@ -2281,6 +2281,12 @@
           "desktop": "Este escritorio no tiene ningún perfil de GPU, así que no se puede reservar.",
           "deployment": "Este despliegue no tiene ningún perfil de GPU, así que no se puede reservar."
         },
+        "locked": {
+          "past": "Esta hora ya ha pasado.",
+          "full": "Todas las plazas están ocupadas a esta hora.",
+          "no-plan": "No hay disponibilidad a esta hora.",
+          "advance": "Hay que reservar con al menos {time} de antelación."
+        },
         "modal": {
           "title": "Título",
           "title-placeholder": "Introduce un título",

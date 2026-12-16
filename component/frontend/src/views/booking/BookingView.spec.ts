@@ -690,17 +690,18 @@ describe('BookingView', () => {
     ['Day', 'scheduler-day-column', 0]
   ])('pointing at a time in the %s view', (name, slot, index) => {
     const saturday = (hour: number) => new Date(2026, 5, 20, hour).toISOString()
-    const open = async () => {
+    const open = async (extra: unknown[] = []) => {
       serve({
         desktopBookings: [
           { ...sunday, start: saturday(10), end: saturday(14) },
-          { ...booking, start: saturday(14), end: saturday(15) }
+          { ...booking, start: saturday(14), end: saturday(15) },
+          ...extra
         ]
       })
       const wrapper = await mountView()
       if (name === 'Day') {
         await switchView(wrapper, 'Day')
-        for (let day = 15; day < 20; day++) {
+        for (let day = new Date().getDate(); day < 20; day++) {
           await wrapper.find('[data-slot="scheduler-next-button"]').trigger('click')
         }
         await flushPromises()
@@ -792,6 +793,30 @@ describe('BookingView', () => {
 
       expect(wrapper.findComponent(Scheduler).emitted('cellClick')).toBeUndefined()
       expect(field('End time').value).toBe('13:00')
+    })
+
+    it.each([
+      ['in the past', 11, 'This time has already passed.'],
+      ['without the notice required', 12.25, 'Book at least 30 min in advance.'],
+      ['when fully booked', 15.5, 'All the places are taken at this time.'],
+      ['without a plan', 17, 'There is no availability at this time.']
+    ])('says why on a click %s', async (_, hour, message) => {
+      const { lane, at } = await open([
+        { ...sunday, start: saturday(15), end: saturday(16), event_type: 'unavailable' }
+      ])
+      vi.setSystemTime(new Date(2026, 5, 20, 12))
+
+      const target = lane.find(
+        `[data-slot="${slot === 'scheduler-day-column' ? 'scheduler-day-cell' : 'scheduler-week-cell'}"]`
+      )
+      await target.trigger('pointerdown', at(hour))
+      await target.trigger('pointerup', at(hour))
+      await target.trigger('click')
+      await flushPromises()
+
+      expect(dialog()).toBeNull()
+      expect(toast.warning).toHaveBeenCalledOnce()
+      expect(toast.warning).toHaveBeenCalledWith(message, { id: 'booking-locked' })
     })
 
     it('starts nothing outside the availability, even with its layer hidden', async () => {

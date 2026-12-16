@@ -38,6 +38,7 @@ const anchor = defineModel<Date>('anchor', { required: true })
 
 const emit = defineEmits<{
   cellClick: [payload: { date: Date }]
+  lockedClick: [payload: { date: Date }]
   dragCreate: [payload: SchedulerCreatePayload]
   eventClick: [payload: { event: SchedulerEvent; originalEvent: MouseEvent }]
   eventChange: [payload: SchedulerEventChange]
@@ -73,6 +74,7 @@ const stickyTop = computed(() => ({
     :label="t('components.calendar.label')"
     :style="stickyTop"
     @cell-click="(payload) => emit('cellClick', payload)"
+    @locked-click="(payload) => emit('lockedClick', payload)"
     @drag-create="(payload) => emit('dragCreate', payload)"
     @event-click="(payload) => emit('eventClick', payload)"
     @event-change="(payload) => emit('eventChange', payload)"

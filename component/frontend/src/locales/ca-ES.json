@@ -3047,6 +3047,12 @@
           "desktop": "Aquest escriptori no té cap perfil de GPU i, per tant, no es pot reservar.",
           "deployment": "Aquest desplegament no té cap perfil de GPU i, per tant, no es pot reservar."
         },
+        "locked": {
+          "past": "Aquesta hora ja ha passat.",
+          "full": "Totes les places estan ocupades a aquesta hora.",
+          "no-plan": "No hi ha disponibilitat a aquesta hora.",
+          "advance": "Cal reservar amb almenys {time} d'antelació."
+        },
         "modal": {
           "title": "Títol",
           "title-placeholder": "Introduïu un títol",

@@ -48,7 +48,7 @@ import {
 import { describeApiError } from '@/lib/api-errors'
 import { BOOKING_EDIT_ICON, type BookingItemType } from '@/lib/booking/constants'
 import { formatAsDate, formatAsTime } from '@/lib/booking/date-utils'
-import { daySlot, isClosedTime, timeSlot } from '@/lib/booking/day-slot'
+import { daySlot, isClosedTime, lockedReason, timeSlot } from '@/lib/booking/day-slot'
 import { bookingItemColor } from '@/lib/booking/item-color'
 import { bookingLoadError } from '@/lib/booking/load-error'
 import {
@@ -58,6 +58,7 @@ import {
   type BookingRuleError
 } from '@/lib/booking/rules'
 import { toLocalDate, type BookingConfirmStep, type BookingEventDraft } from '@/lib/booking/schema'
+import { formatDuration } from '@/lib/booking/limits'
 import { domainKindStyle } from '@/lib/domainKind'
 import { copyToClipboard } from '@/lib/utils'
 import { useItemBookings } from '@/composables/useBookingCalendar'
@@ -307,6 +308,19 @@ const onCellClick = ({ date }: { date: Date }) => {
   // Computed again: the page may have been open long enough for the slot to pass.
   const slot = view.value === 'month' ? slotOf(date) : slotAt(date)
   if (slot) openCreate(slot.start, slot.end)
+  else if (view.value !== 'month') onLockedClick({ date })
+}
+
+const onLockedClick = ({ date }: { date: Date }) => {
+  if (!isSuccess.value) return
+  const reason = lockedReason(date, new Date(), earliestStart(), events.value)
+  const time = formatDuration(Math.max(LEAD_MINUTES, priority.value.forbidTime), t)
+  toast.warning(
+    reason === 'booked'
+      ? t('components.bookings.item.modal.create.overlap')
+      : t(`components.bookings.item.locked.${reason}`, { time }),
+    { id: 'booking-locked' }
+  )
 }
 
 const onDragCreate = ({ start, end }: SchedulerCreatePayload) => {
@@ -683,6 +697,7 @@ const submitBooking = (value: BookingEventDraft) => {
           :day-mark="dayMark"
           :time-rules="timeRules"
           @cell-click="onCellClick"
+          @locked-click="onLockedClick"
           @drag-create="onDragCreate"
           @event-click="onEventClick"
           @event-change="onEventChange"

@@ -79,6 +79,7 @@ function onCellClick(splitId: string, hourIndex: number) {
     clickHandledByPointer = false
     return
   }
+  if (lockedPress) return
   if (dragStart.value) return
   if (ctx.readonly.value) return
   if (ctx.disabledSplitIds.value.has(splitId)) return
@@ -101,13 +102,26 @@ function trackGuide(e: PointerEvent, splitId: string) {
   )
 }
 
+// The time pressed, when nothing can start there: the click that follows tells so.
+let lockedPress: Date | null = null
+
+function onLaneClick() {
+  if (lockedPress) ctx.emitLockedClick(lockedPress)
+  lockedPress = null
+}
+
 function onPointerDown(e: PointerEvent, splitId: string) {
+  lockedPress = null
   clickHandledByPointer = false
   if (ctx.readonly.value) return
   if (e.button > 0) return
-  if ((e.target as HTMLElement).closest?.('[data-slot="scheduler-event"]')) return
   if (ctx.disabledSplitIds.value.has(splitId)) return
-  if (props.isTimeDisabled?.(pointerToDateTime(splitId, e.clientY, 1))) return
+  const time = pointerToDateTime(splitId, e.clientY, 1)
+  if (props.isTimeDisabled?.(time)) {
+    lockedPress = time
+    return
+  }
+  if ((e.target as HTMLElement).closest?.('[data-slot="scheduler-event"]')) return
   const date = pointerToDateTime(splitId, e.clientY)
   clearGuide()
   dragStart.value = {
@@ -241,6 +255,7 @@ function onKeydown(e: KeyboardEvent) {
         @pointerdown="(e) => onPointerDown(e, lane.id)"
         @pointermove="(e) => onPointerMove(e, lane.id)"
         @pointerup="(e) => onPointerUp(e, lane.id)"
+        @click="onLaneClick"
         @pointercancel="onPointerCancel"
         @pointerleave="clearGuide"
       >

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { BookingSchedulerEvent } from './adapter'
-import { daySlot, isClosedTime, timeSlot } from './day-slot'
+import { daySlot, isClosedTime, lockedReason, timeSlot } from './day-slot'
 
 const day = new Date(2026, 5, 17)
 const at = (hour: number, minute = 0, date = 17) => new Date(2026, 5, date, hour, minute)
@@ -99,5 +99,19 @@ describe('isClosedTime', () => {
     const events = [event(at(10), at(12)), full(at(15), at(16)), booking(at(12), at(13))]
     const closed = [9, 10, 12, 13, 15].filter((hour) => isClosedTime(at(hour), events))
     expect(closed).toEqual([9, 13, 15])
+  })
+})
+
+describe('lockedReason', () => {
+  const events = [event(at(8), at(14)), full(at(15), at(16)), booking(at(14), at(15))]
+
+  it.each([
+    ['past', at(8)],
+    ['advance', at(10, 15)],
+    ['booked', at(14, 30)],
+    ['full', at(15)],
+    ['no-plan', at(17)]
+  ])('tells a time is %s', (reason, date) => {
+    expect(lockedReason(date, at(10), at(10, 45), events)).toBe(reason)
   })
 })

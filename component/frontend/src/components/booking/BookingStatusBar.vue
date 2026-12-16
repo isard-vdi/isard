@@ -6,7 +6,7 @@ import { Icon } from '@/components/icon'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { DesktopStatusEnum } from '@/gen/oas/apiv4/'
 import type { BookingPriority } from '@/lib/booking/adapter'
-import { durationParts, isUnlimitedItems, isUnlimitedTime } from '@/lib/booking/limits'
+import { formatDuration, isUnlimitedItems, isUnlimitedTime } from '@/lib/booking/limits'
 import { desktopBookingNotificationText } from '@/lib/desktops'
 
 export interface NextBooking {
@@ -43,17 +43,12 @@ const nextBookingText = computed(() => {
   )
 })
 
-const formatDuration = (minutes: number) =>
-  durationParts(minutes)
-    .map(({ unit, count }) => t(`components.bookings.item.status-bar.${unit}`, { count }, count))
-    .join(' ')
-
 // Only the limits that are set. A maximum of 0 is one: it forbids booking.
 const limits = computed(() => {
   const { forbidTime, maxTime, maxItems } = priority
   const shown: { key: string; icon: string; short: string; full: string }[] = []
   if (forbidTime > 0) {
-    const time = formatDuration(forbidTime)
+    const time = formatDuration(forbidTime, t)
     shown.push({
       key: 'forbid-time',
       icon: 'clock-fast-forward',
@@ -62,7 +57,7 @@ const limits = computed(() => {
     })
   }
   if (!isUnlimitedTime(maxTime)) {
-    const time = formatDuration(maxTime)
+    const time = formatDuration(maxTime, t)
     shown.push({
       key: 'max-time',
       icon: 'hourglass-01',
