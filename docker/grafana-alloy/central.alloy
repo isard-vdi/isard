@@ -63,9 +63,7 @@ central_block "every_five_minutes" {
 		"{__name__=~\"node_edac_(correctable|uncorrectable)_errors_total\"}",
 		"{__name__=~\"node_md_(state|disks|disks_required)\"}",
 		"{__name__=~\"node_timex_(offset_seconds|sync_status)\"}",
-
-		// BMC sensors, event log size and power draw
-		"{__name__=~\"ipmi_(up|sensor_state|fan_speed_rpm|temperature_celsius|sel_logs_count|power_watts)\"}",
+		"{__name__=~\"ipmi_(up|sensor_state|fan_speed_(rpm|state)|temperature_(celsius|state)|voltage_state|power_(watts|state)|sel_logs_count)\"}",
 		"{__name__=~\"nvidia_smi_(utilization_gpu_ratio|memory_used_bytes|temperature_gpu)\"}",
 		"{__name__=~\"probe_success|probe_ssl_earliest_cert_expiry\",job=~\"certificates|certificates_verify\"}",
 		"ALERTS{alertstate=\"firing\"}",
