@@ -71,6 +71,21 @@ export function timeSlot(
   return { start, end: new Date(end) }
 }
 
+/** The parts of a range that no booking of the item takes. */
+function freeParts(range: TimeRange, bookings: TimeRange[]): TimeRange[] {
+  return bookings.reduce<TimeRange[]>(
+    (parts, booking) =>
+      parts.flatMap((part) => {
+        if (booking.start >= part.end || booking.end <= part.start) return [part]
+        return [
+          { start: part.start, end: booking.start },
+          { start: booking.end, end: part.end }
+        ].filter(({ start, end }) => start < end)
+      }),
+    [range]
+  )
+}
+
 /**
  * Range to propose for a booking that starts on `day`, not before `earliest`; undefined when none
  * can. `minutes` is the length to propose: a shorter slot is used only when no window of the day
@@ -88,13 +103,20 @@ export function daySlot(
   const preferred = new Date(dayStart)
   preferred.setHours(PREFERRED_HOUR)
 
+  const toRange = (event: BookingSchedulerEvent): TimeRange => ({
+    start: toDate(event.start),
+    end: toDate(event.end)
+  })
+  // A window with room for more bookings also covers the item's own, which cannot overlap.
+  const bookings = events.filter((event) => event.layer === 'bookings').map(toRange)
   const windows = events
     .filter((event) => event.layer === 'availability' && !event.full)
-    .map((event) => ({
-      overridable: !!event.overridable,
-      start: toDate(event.start),
-      end: toDate(event.end)
-    }))
+    .flatMap((event) =>
+      freeParts(toRange(event), bookings).map((part) => ({
+        ...part,
+        overridable: !!event.overridable
+      }))
+    )
     .sort((a, b) => a.start.getTime() - b.start.getTime())
 
   for (const overridable of [false, true]) {

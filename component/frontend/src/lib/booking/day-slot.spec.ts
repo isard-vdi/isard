@@ -61,7 +61,31 @@ describe('daySlot', () => {
   })
 
   it.each([
+    ['after a booking at 09:00', [booking(at(9), at(10))], at(10), at(11)],
+    [
+      'after the last of several bookings',
+      [booking(at(11), at(12)), booking(at(8, 30), at(10, 30))],
+      at(12),
+      at(13)
+    ],
+    ['before a booking that takes the rest', [booking(at(9), at(20))], at(8), at(9)],
+    [
+      'in what is left when the length does not fit',
+      [booking(at(8), at(19, 30))],
+      at(19, 30),
+      at(20)
+    ]
+  ])('proposes a time %s inside the same window', (_, bookings, start, end) => {
+    expect(check([event(at(8), at(20)), ...bookings])).toEqual({ start, end })
+  })
+
+  it.each([
     ['full', [full(at(8), at(20))], longAgo],
+    [
+      'whose window the item has booked whole',
+      [event(at(8), at(20)), booking(at(8), at(20))],
+      longAgo
+    ],
     ['taken by a booking of the item', [booking(at(8), at(20))], longAgo],
     ['without a plan', [event(at(8, 0, 16), at(0)), event(at(0, 0, 18), at(8, 0, 18))], longAgo],
     ['before the earliest time allowed', [event(at(8), at(20, 0, 19))], at(0, 0, 18)],
