@@ -276,6 +276,9 @@
         "immediately": "Los elementos de la papelera se eliminarán permanentemente de manera inmediata."
       },
       "empty-recycle-bin": "Vaciar papelera",
+      "bulk-name": "Eliminación múltiple",
+      "bulk-name-more": "{names} y {count} más",
+      "bulk-tooltip-title": "{count} escritorios",
       "columns": {
         "name": "Nombre",
         "size": "Tamaño",
@@ -1269,7 +1272,9 @@
         "description": "Esta acción no se puede deshacer.",
         "cancel": "Cancelar",
         "confirm": "Eliminar",
-        "unknown-item": "este elemento"
+        "unknown-item": "este elemento",
+        "title-desktops": "Eliminar permanentemente {count} escritorios",
+        "desktops-list": "Se eliminarán estos escritorios:"
       },
       "restore-modal": {
         "title": "Restaurar {name}",
@@ -1277,6 +1282,8 @@
         "cancel": "Cancelar",
         "confirm": "Restaurar",
         "unknown-item": "este elemento",
+        "title-desktops": "Restaurar {count} escritorios",
+        "desktops-list": "Se restaurarán estos escritorios:",
         "errors": {
           "generic": "Se produjo un error al restaurar el elemento. Inténtalo de nuevo.",
           "unable_to_restore_user": "No se puede restaurar. El usuario \"{user}\" ha sido eliminado.",

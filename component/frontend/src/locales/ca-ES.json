@@ -276,6 +276,9 @@
         "immediately": "Els elements s'eliminaran de la paperera permanentment de manera immediata."
       },
       "empty-recycle-bin": "Buida la paperera",
+      "bulk-name": "Esborrat múltiple",
+      "bulk-name-more": "{names} i {count} més",
+      "bulk-tooltip-title": "{count} escriptoris",
       "columns": {
         "name": "Nom",
         "size": "Mida",
@@ -1269,7 +1272,9 @@
         "description": "Aquesta acció no es pot desfer.",
         "cancel": "Cancel·la",
         "confirm": "Elimina",
-        "unknown-item": "aquest element"
+        "unknown-item": "aquest element",
+        "title-desktops": "Elimina permanentment {count} escriptoris",
+        "desktops-list": "S'eliminaran aquests escriptoris:"
       },
       "restore-modal": {
         "title": "Restaura {name}",
@@ -1277,6 +1282,8 @@
         "cancel": "Cancel·la",
         "confirm": "Restaura",
         "unknown-item": "aquest element",
+        "title-desktops": "Restaura {count} escriptoris",
+        "desktops-list": "Es restauraran aquests escriptoris:",
         "errors": {
           "generic": "S'ha produït un error en restaurar l'element. Torna-ho a provar.",
           "unable_to_restore_user": "No es pot restaurar. L'usuari \"{user}\" ha estat eliminat.",

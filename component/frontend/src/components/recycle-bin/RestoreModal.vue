@@ -12,6 +12,7 @@ interface Props {
   open?: boolean
   recycleBinId: string
   itemName?: string | null
+  desktopNames?: string[]
   onSuccess?: () => void
 }
 
@@ -50,6 +51,18 @@ const entryNameLabel = computed(
   () => props.itemName || t('components.recycle-bin.restore-modal.unknown-item')
 )
 
+const listedDesktops = computed(() =>
+  (props.desktopNames?.length ?? 0) > 1 ? (props.desktopNames ?? []) : []
+)
+
+const modalTitle = computed(() =>
+  listedDesktops.value.length
+    ? t('components.recycle-bin.restore-modal.title-desktops', {
+        count: listedDesktops.value.length
+      })
+    : t('components.recycle-bin.restore-modal.title', { name: entryNameLabel.value })
+)
+
 const confirmRestore = () => {
   if (!props.recycleBinId) return
   restoreError.value = ''
@@ -75,12 +88,21 @@ watch(
     :open="props.open"
     level="warning"
     size="md"
-    :title="t('components.recycle-bin.restore-modal.title', { name: entryNameLabel })"
+    :title="modalTitle"
     :description="t('components.recycle-bin.restore-modal.description')"
     :loading="restoreIsPending"
     @close="handleClose"
   >
     <template #description>
+      <template v-if="listedDesktops.length">
+        <p class="mt-3">{{ t('components.recycle-bin.restore-modal.desktops-list') }}</p>
+        <ul
+          class="mt-2 max-h-48 overflow-y-auto list-disc pl-5 text-left"
+          data-testid="desktops-list"
+        >
+          <li v-for="(name, index) in listedDesktops" :key="`${index}-${name}`">{{ name }}</li>
+        </ul>
+      </template>
       <div v-if="restoreError" class="mt-3 rounded-md border border-error-200 bg-error-50 p-3">
         <p class="text-sm font-medium text-error-700">{{ restoreError }}</p>
       </div>

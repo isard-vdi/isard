@@ -80,6 +80,30 @@ def test_get_recycle_bin_entries(monkeypatch, test_client):
     assert response.json()["entries"] == []
 
 
+def test_get_recycle_bin_entries_bulk_lists_desktop_names(monkeypatch, test_client):
+    """A bulk entry has no ``item_name``; the list carries the names of its
+    desktops so the UI can tell one bulk entry from another."""
+    jwt = MockJWT()
+    bulk = _recycle_bin_entry(
+        id="rb-bulk",
+        item_type="bulk",
+        item_name=None,
+        desktop_names=["ubuntu-01", "win11-lab"],
+    )
+    regular = _recycle_bin_entry(id="rb-desktop")
+    monkeypatch.setattr(
+        "api.services.recycle_bin.RecycleBinService.get_user_recycle_bin_entries",
+        staticmethod(lambda user_id: [bulk, regular]),
+    )
+
+    response = test_client(url="/items/recycle-bin", jwt=jwt)
+
+    assert response.status_code == 200
+    by_id = {entry["id"]: entry for entry in response.json()["entries"]}
+    assert by_id["rb-bulk"]["desktop_names"] == ["ubuntu-01", "win11-lab"]
+    assert by_id["rb-desktop"]["desktop_names"] == []
+
+
 def test_empty_recycle_bin(monkeypatch, test_client):
     jwt = MockJWT()
 
@@ -179,6 +203,52 @@ def test_get_admin_recycle_bin_entries_admin_sees_all(monkeypatch, test_client):
 
 
 # ─── Config + rules + bulk ops (T1/recycle_bin shim replacements) ──────
+
+
+def test_get_recycle_bin_bulk_entry_without_item_name(monkeypatch, test_client):
+    """A bulk entry (admin "Global actions > Delete") is stored without
+    ``item_name``; the detail route must return it instead of failing
+    response validation with a 500."""
+    jwt = MockJWT()
+    details = {
+        "accessed": 1700000000.0,
+        "agent_id": "user-agent",
+        "agent_name": "Agent User",
+        "agent_type": "user",
+        "categories": [],
+        "deployments": [],
+        "desktops": [{"id": "desktop-1"}],
+        "groups": [],
+        "id": "rb-1",
+        "item_name": None,
+        "item_type": "bulk",
+        "logs": [],
+        "owner_category_id": "cat-owner",
+        "owner_category_name": "Owner Category",
+        "owner_group_id": "grp-owner",
+        "owner_group_name": "Owner Group",
+        "owner_id": "user-owner",
+        "owner_name": "Owner User",
+        "owner_role": "admin",
+        "size": 0,
+        "status": "recycled",
+        "storages": [],
+        "targets": [],
+        "tasks": [],
+        "templates": [],
+        "users": [],
+    }
+    monkeypatch.setattr(
+        "api.services.recycle_bin.RecycleBinService.get_recycle_bin_entry_details",
+        staticmethod(lambda recycle_bin_id, all_data=False: details),
+    )
+
+    response = test_client(url="/item/recycle-bin/rb-1", jwt=jwt)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["item_type"] == "bulk"
+    assert body["item_name"] is None
 
 
 def test_restore_recycle_bin(monkeypatch, test_client):

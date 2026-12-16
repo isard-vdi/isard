@@ -75,7 +75,8 @@ class RecycleBinResponse(BaseModel):
     desktops: list[dict]  # Simplified to handle complex desktop structure
     groups: list[dict]
     id: str
-    item_name: str
+    # Bulk entries (admin "Global actions > Delete") are stored without a name.
+    item_name: Optional[str] = None
     item_type: str
     logs: list[dict]  # Changed from 'last' to 'logs' to match mock data
     owner_category_id: str
@@ -121,6 +122,7 @@ class RecycleBinEntry(BaseModel):
     agent_type: str
     categories: int
     deployments: int
+    desktop_names: list[str] = []
     desktops: int
     groups: int
     id: str
