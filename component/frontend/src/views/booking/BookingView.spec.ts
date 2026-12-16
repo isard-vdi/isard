@@ -697,6 +697,31 @@ describe('BookingView', () => {
     expect(end.getTime() - start.getTime()).toBe(60 * 60_000)
   })
 
+  it.each(['d1', 'd2', 'd5'])(
+    'shows the bookings toggle of %s in the colour of its cards, only while it is on',
+    async (id) => {
+      const wrapper = await mountView('desktop', id)
+      const toggle = () =>
+        present(
+          wrapper.findAll('button[aria-pressed]').find((b) => b.text() === 'Bookings'),
+          'bookings toggle'
+        )
+      const background = present(
+        wrapper
+          .find('[data-slot="scheduler-event"]:not([data-background])')
+          .classes()
+          .find((name) => /^bg-booking-\d-bg$/.test(name)),
+        'colour of the card'
+      )
+      expect(toggle().attributes('aria-pressed')).toBe('true')
+      expect(toggle().classes()).toContain(background)
+
+      await toggle().trigger('click')
+      expect(toggle().attributes('aria-pressed')).toBe('false')
+      expect(toggle().classes()).not.toContain(background)
+    }
+  )
+
   describe('clicking a day of the month', () => {
     // The month of June 2026 starts on a Monday, so its first cell is the 1st.
     const clickDay = async (wrapper: Wrapper, date: number) => {

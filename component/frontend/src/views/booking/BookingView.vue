@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/vue-query'
 
 import BookingEventModal from '@/components/booking/BookingEventModal.vue'
 import BookingItemGpus from '@/components/booking/BookingItemGpus.vue'
+import BookingLayerToggle from '@/components/booking/BookingLayerToggle.vue'
 import BookingScheduler from '@/components/booking/BookingScheduler.vue'
 import BookingStatusBar, { type NextBooking } from '@/components/booking/BookingStatusBar.vue'
 import DesktopImage from '@/components/desktops-data-table/parts/DesktopImage.vue'
@@ -47,6 +48,7 @@ import { describeApiError } from '@/lib/api-errors'
 import { BOOKING_EDIT_ICON, type BookingItemType } from '@/lib/booking/constants'
 import { formatAsDate, formatAsTime } from '@/lib/booking/date-utils'
 import { daySlot } from '@/lib/booking/day-slot'
+import { bookingItemColor } from '@/lib/booking/item-color'
 import { bookingLoadError } from '@/lib/booking/load-error'
 import {
   fitToNotice,
@@ -678,30 +680,22 @@ const submitBooking = (value: BookingEventDraft) => {
         >
           <template #toolbar>
             <div class="flex flex-wrap items-center gap-2">
-              <Button
-                hierarchy="secondary-gray"
-                size="sm"
-                :aria-pressed="layers.availability"
+              <BookingLayerToggle
+                :pressed="layers.availability"
+                icon="clock-check"
+                card-class="border-l-success-600 bg-success-50 text-success-900 hover:bg-success-100"
                 @click="toggleLayer('availability')"
               >
-                <span
-                  class="mr-2 inline-block size-2 rounded-full"
-                  :class="layers.availability ? 'bg-success-500' : 'bg-gray-warm-300'"
-                />
                 {{ t('components.bookings.item.split-labels.availability') }}
-              </Button>
-              <Button
-                hierarchy="secondary-gray"
-                size="sm"
-                :aria-pressed="layers.bookings"
+              </BookingLayerToggle>
+              <BookingLayerToggle
+                :pressed="layers.bookings"
+                icon="calendar-check-01"
+                :card-class="bookingItemColor(itemId).card"
                 @click="toggleLayer('bookings')"
               >
-                <span
-                  class="mr-2 inline-block size-2 rounded-full"
-                  :class="layers.bookings ? 'bg-brand-600' : 'bg-gray-warm-300'"
-                />
                 {{ t('components.bookings.item.split-labels.bookings') }}
-              </Button>
+              </BookingLayerToggle>
             </div>
           </template>
           <template #actions>
