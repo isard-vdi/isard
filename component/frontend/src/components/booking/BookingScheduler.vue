@@ -20,6 +20,7 @@ import {
   type SchedulerTimeRules,
   type SchedulerView
 } from '@/components/scheduler'
+import { Separator } from '@/components/ui/separator'
 
 interface Props {
   events: SchedulerEvent[]
@@ -87,8 +88,8 @@ const TIME_VIEW_CLASS = `overflow-visible ${SCROLL_CLASS} calendar-fit:[--schedu
     @event-click="(payload) => emit('eventClick', payload)"
     @event-change="(payload) => emit('eventChange', payload)"
   >
-    <div ref="toolbar" class="sticky top-16 z-20 bg-base-white py-2">
-      <div class="@container rounded-lg border border-gray-warm-200 bg-gray-warm-100 px-3 py-2">
+    <div ref="toolbar" class="sticky top-16 z-20 bg-base-white">
+      <div class="@container py-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <SchedulerPrevButton
@@ -117,6 +118,7 @@ const TIME_VIEW_CLASS = `overflow-visible ${SCROLL_CLASS} calendar-fit:[--schedu
           </div>
         </div>
       </div>
+      <Separator />
     </div>
     <SchedulerWeekView v-bind="timeRules" :class="TIME_VIEW_CLASS" />
     <SchedulerDayView v-bind="timeRules" :class="TIME_VIEW_CLASS" />

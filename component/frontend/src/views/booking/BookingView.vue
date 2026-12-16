@@ -114,6 +114,7 @@ const errorCode = (error: unknown) =>
 const noGpuProfile = computed(() =>
   [eventsError.value, priorityFailure.value].some((error) => errorCode(error) === 'no_reservables')
 )
+const itemReady = computed(() => !noGpuProfile.value && !priorityPending.value)
 const loadError = computed(() => !noGpuProfile.value && (isError.value || priorityError.value))
 const loadErrorMessage = computed(() =>
   bookingLoadError([priorityFailure.value, eventsError.value], i18n)
@@ -608,29 +609,18 @@ const submitBooking = (value: BookingEventDraft) => {
   <!-- Down to 1rem from the bottom of the viewport: all of it less that, the page header (4rem) and
        the layout's top padding (2rem), over most of its bottom one (6rem). -->
   <PageContainer class="calendar-fit:-mb-20 calendar-fit:max-h-[calc(100svh-7rem)]">
-    <Button icon="arrow-left" hierarchy="link-color" class="-my-4 w-min" @click="goBack">
-      {{ t('layouts.single-page.go-back') }}
-    </Button>
-    <EmptyState
-      v-if="noGpuProfile"
-      data-slot="booking-no-gpu-profile"
-      :title="t('components.bookings.item.no-gpu-profile.title')"
-      :description="t(`components.bookings.item.no-gpu-profile.${itemType}`)"
-    />
-    <div
-      v-else-if="priorityPending"
-      data-slot="booking-loading"
-      class="flex flex-col gap-4 rounded-lg border border-gray-warm-300 bg-base-white px-8 py-4"
-    >
-      <Skeleton class="h-6 w-2/3" />
-      <Skeleton class="h-96 w-full" />
-    </div>
-    <div
-      v-else
-      class="flex flex-col gap-4 rounded-lg border border-gray-warm-300 bg-base-white px-8 py-4 calendar-fit:min-h-0 calendar-fit:flex-1 calendar-fit:pb-8"
-    >
-      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div v-if="itemName" class="flex min-w-0 items-center gap-3">
+    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div class="flex min-w-0 items-center gap-3">
+        <Button
+          icon="arrow-left"
+          hierarchy="link-color"
+          class="-my-4 w-min shrink-0 px-0"
+          @click="goBack"
+        >
+          {{ t('layouts.single-page.go-back') }}
+        </Button>
+        <template v-if="itemReady && itemName">
+          <Separator orientation="vertical" color="gray-warm-300" class="h-8 shrink-0" />
           <Skeleton v-if="itemPending" class="size-8 shrink-0 rounded-md" />
           <DesktopImage
             v-else-if="desktop"
@@ -702,14 +692,33 @@ const submitBooking = (value: BookingEventDraft) => {
               </template>
             </div>
           </div>
-        </div>
-        <BookingStatusBar
-          v-if="!loadError"
-          class="ml-auto"
-          :priority="priority"
-          :next-booking="nextBooking"
-        />
+        </template>
       </div>
+      <BookingStatusBar
+        v-if="itemReady && !loadError"
+        class="sm:ml-auto"
+        :priority="priority"
+        :next-booking="nextBooking"
+      />
+    </div>
+    <EmptyState
+      v-if="noGpuProfile"
+      data-slot="booking-no-gpu-profile"
+      :title="t('components.bookings.item.no-gpu-profile.title')"
+      :description="t(`components.bookings.item.no-gpu-profile.${itemType}`)"
+    />
+    <div
+      v-else-if="priorityPending"
+      data-slot="booking-loading"
+      class="flex flex-col gap-4 rounded-lg border border-gray-warm-300 bg-base-white px-8 py-4"
+    >
+      <Skeleton class="h-6 w-2/3" />
+      <Skeleton class="h-96 w-full" />
+    </div>
+    <div
+      v-else
+      class="flex flex-col gap-4 rounded-lg border border-gray-warm-300 bg-base-white px-8 py-4 calendar-fit:min-h-0 calendar-fit:flex-1 calendar-fit:pb-8"
+    >
       <div
         v-if="loadError"
         data-slot="booking-load-error"

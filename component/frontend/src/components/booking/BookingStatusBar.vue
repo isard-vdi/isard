@@ -82,7 +82,7 @@ const limits = computed(() => {
 </script>
 
 <template>
-  <div id="statusbar" class="flex items-center flex-wrap gap-4 py-2">
+  <div id="statusbar" class="flex flex-col items-start gap-1 sm:items-end">
     <span
       v-if="nextBookingText"
       data-slot="booking-status-next"
