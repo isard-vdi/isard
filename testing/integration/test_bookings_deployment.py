@@ -3,6 +3,7 @@
 """Deployment bookings against the live stack."""
 from __future__ import annotations
 
+import time
 from datetime import timedelta
 
 import pytest
@@ -13,6 +14,7 @@ from .helpers import bookings as bk
 pytestmark = pytest.mark.real
 
 VGPU = "NVIDIA-T4-2Q"
+CACHE_SETTLE = 6
 
 
 @pytest.fixture(scope="module")
@@ -76,3 +78,82 @@ def test_now_booking_on_a_deployment_leaves_no_row(admin, deployment):
         .run(conn)
     )
     assert orphans == 0
+
+
+def _user_view(client, dep_id, user_id):
+    return client.get(f"/api/v4/item/deployment/{dep_id}/desktops/user/{user_id}")[
+        "info"
+    ]
+
+
+def test_user_view_offers_the_booking_only_to_who_can_make_it(
+    admin, member_ids, deployment
+):
+    dep_id, conn = deployment
+    r.table("domains").get_all(dep_id, index="tag").update({"tag_visible": True}).run(
+        conn
+    )
+    member = bk.login("user_e2e_15")
+    start = bk.now(120)
+
+    for client, can_book, status in ((member, False, 403), (admin, True, 201)):
+        info = _user_view(client, dep_id, member_ids[0])
+        assert info["needs_booking"] is True
+        assert info["can_book"] is can_book
+        resp = bk.book(
+            client, dep_id, "deployment", start, start + timedelta(minutes=30)
+        )
+        assert resp.status_code == status, resp.text[:300]
+
+
+def test_user_view_ignores_the_booking_of_a_single_desktop(
+    admin, member_ids, deployment
+):
+    dep_id, conn = deployment
+    start = bk.now(120)
+    bookings = []
+    for desktop in r.table("domains").get_all(dep_id, index="tag").run(conn):
+        resp = bk.book(
+            admin, desktop["id"], "desktop", start, start + timedelta(minutes=30)
+        )
+        assert resp.status_code == 201, resp.text[:300]
+        bookings.append(resp.json()["id"])
+    try:
+        time.sleep(CACHE_SETTLE)
+        info = _user_view(admin, dep_id, member_ids[0])
+        assert info["needs_booking"] is True
+        assert info["next_booking_start"] is None
+    finally:
+        for booking_id in bookings:
+            admin.raw("DELETE", f"/api/v4/item/booking/event/{booking_id}")
+
+
+def test_user_view_of_a_mixed_deployment_needs_booking(
+    admin, member_ids, test_namespace
+):
+    conn = bk.db_connect()
+    template_id = bk.allowed_template(admin)
+    dep_id = admin.post(
+        "/api/v4/item/deployment",
+        json_body={
+            "name": f"{test_namespace}mixed",
+            "description": "",
+            "allowed": {"users": member_ids, "groups": False},
+            "create_owner_desktop": False,
+            "desktops": [
+                {"template_id": template_id, "name": f"{test_namespace}plain"[:40]},
+                {
+                    "template_id": template_id,
+                    "name": f"{test_namespace}gpu"[:40],
+                    "reservables": {"vgpus": [VGPU]},
+                },
+            ],
+        },
+        expected=(200, 201),
+    )["id"]
+    try:
+        bk.wait_deployment_stopped(conn, dep_id)
+        time.sleep(CACHE_SETTLE)
+        assert _user_view(admin, dep_id, member_ids[0])["needs_booking"] is True
+    finally:
+        bk.delete_deployment(admin, conn, dep_id)

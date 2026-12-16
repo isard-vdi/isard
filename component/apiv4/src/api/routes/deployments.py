@@ -24,6 +24,7 @@ import traceback
 
 from api import advanced_router, manager_router, token_router
 from api.dependencies.alloweds import (
+    can_book_deployment,
     deployment_user_sees_only_visible,
     is_allowed_deployment_id_and_user_id,
     is_allowed_template_ids_body,
@@ -926,20 +927,21 @@ async def get_deployment_user_desktops(
     user_id: str,
     request: Request,
     only_visible: bool = Depends(deployment_user_sees_only_visible),
+    can_book: bool = Depends(can_book_deployment),
 ):
     """
     Get all desktops in a deployment for a specific user.
     """
     try:
+        user_deployment = await asyncio.to_thread(
+            DeploymentService.get_deployment_user_desktops,
+            deployment_id,
+            user_id,
+            only_visible,
+        )
+        user_deployment["info"]["can_book"] = can_book
         return JSONResponse(
-            content=UserDeploymentResponse(
-                **await asyncio.to_thread(
-                    DeploymentService.get_deployment_user_desktops,
-                    deployment_id,
-                    user_id,
-                    only_visible,
-                )
-            ).model_dump(mode="json"),
+            content=UserDeploymentResponse(**user_deployment).model_dump(mode="json"),
             status_code=200,
         )
     except Error:

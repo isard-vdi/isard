@@ -254,8 +254,7 @@ class DeploymentUsers(RethinkSharedConnection):
 
     @classmethod
     def check_no_scheduled_booking(cls, deployment_id: str) -> None:
-        # Read the deployment's own bookings: its first desktop, which
-        # ``_parse_booking`` reads, may have no vGPUs or be gone
+        # ``_parse_booking`` misses the booking when the GPU desktops are gone
         if BookingsProcessed.get_cached_deployment_bookings(deployment_id):
             raise Error(
                 "precondition_required",

@@ -527,7 +527,7 @@ const openDeploymentInfoModal = () => {
             />
           </Tooltip>
 
-          <Tooltip v-if="desktops?.info.needs_booking">
+          <Tooltip v-if="desktops?.info.needs_booking && desktops.info.can_book">
             <TooltipTrigger as-child>
               <Button
                 hierarchy="secondary-gray"
