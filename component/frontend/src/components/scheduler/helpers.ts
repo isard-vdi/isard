@@ -59,6 +59,9 @@ export function isSameDay(a: Date, b: Date): boolean {
   )
 }
 
+/** Look of today's label in every view. */
+export const TODAY_CLASS = 'rounded-sm bg-brand-700 px-2 font-semibold text-base-white'
+
 export function eachDayOfInterval(start: Date, end: Date): Date[] {
   const out: Date[] = []
   const cursor = startOfDay(start)

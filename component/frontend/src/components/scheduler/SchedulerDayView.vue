@@ -10,6 +10,7 @@ import {
   segmentsForDay,
   segmentStyle,
   snapMinutes,
+  TODAY_CLASS,
   type PlacedSegment
 } from './helpers'
 import SchedulerTimeAxis from './SchedulerTimeAxis.vue'
@@ -23,6 +24,7 @@ const ctx = injectSchedulerContext()
 useScrollToHour(useTemplateRef<HTMLElement>('root'))
 
 const day = computed(() => ctx.anchor.value)
+const isToday = computed(() => isSameDay(day.value, ctx.now.value))
 
 const lanes = computed<SchedulerSplit[]>(() =>
   ctx.splits.value.length > 0 ? ctx.splits.value : [{ id: '__default', label: '' }]
@@ -156,7 +158,13 @@ function onKeydown(e: KeyboardEvent) {
     >
       <div></div>
       <div class="px-2 py-1 text-sm font-semibold text-gray-warm-700">
-        {{ ctx.formatDayLabel(day) }}
+        <!-- The margin makes up for the padding, so the text stays put from one day to the next. -->
+        <span
+          data-slot="scheduler-day-label"
+          :aria-current="isToday ? 'date' : undefined"
+          :class="cn('inline-block', isToday && [TODAY_CLASS, '-ml-2'])"
+          >{{ ctx.formatDayLabel(day) }}</span
+        >
       </div>
     </div>
     <div

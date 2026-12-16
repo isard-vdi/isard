@@ -619,6 +619,18 @@ describe('SchedulerMonthView days', () => {
     expect(actionsWith(true)).toHaveLength(0)
   })
 
+  it('highlights the number of today only', () => {
+    const today = new Date()
+    const w = mount(Scheduler, {
+      props: { events: [], defaultView: 'month', defaultAnchor: today },
+      slots: { default: () => h(SchedulerMonthView) }
+    })
+    const current = w.findAll('[aria-current="date"]')
+    expect(current.map((number) => number.text())).toEqual([String(today.getDate())])
+    expect(current[0].classes()).toContain('bg-brand-700')
+    expect(w.findAll('[data-slot="scheduler-month-day-number"].bg-brand-700')).toHaveLength(1)
+  })
+
   it('marks a day with its class and label', () => {
     const dayMark = (day: Date) =>
       day.getDate() === 15 && day.getMonth() === 5
@@ -1012,6 +1024,35 @@ describe('Day headers', () => {
     const headers = w.findAll('[role="columnheader"]').map((header) => header.text())
     expect(headers[0]).toBe('dl.')
     expect(headers.filter((label) => /\d/.test(label))).toEqual([])
+  })
+
+  it('week view highlights the header of today only', () => {
+    const today = new Date()
+    const w = mount(Scheduler, {
+      props: { events: [], defaultView: 'week', defaultAnchor: today },
+      slots: { default: () => h(SchedulerWeekView) }
+    })
+    const current = w.findAll('[data-slot="scheduler-week-day-header"] [aria-current="date"]')
+    expect(current).toHaveLength(1)
+    expect(current[0].text()).toContain(String(today.getDate()))
+    expect(current[0].classes()).toContain('bg-brand-700')
+  })
+
+  it('day view highlights its header on today only', async () => {
+    const today = new Date()
+    const w = mount(Scheduler, {
+      props: { events: [], defaultView: 'day', anchor: today },
+      slots: { default: () => h(SchedulerDayView) }
+    })
+    const label = () => w.find('[data-slot="scheduler-day-label"]')
+    expect(label().attributes('aria-current')).toBe('date')
+    expect(label().classes()).toContain('bg-brand-700')
+
+    await w.setProps({
+      anchor: new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
+    })
+    expect(label().attributes('aria-current')).toBeUndefined()
+    expect(label().classes()).not.toContain('bg-brand-700')
   })
 
   it('week view keeps the day of the month next to the weekday', () => {

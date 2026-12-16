@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import { Icon } from '@/components/icon'
 import { cn } from '@/lib/utils'
 import { injectSchedulerContext } from './context'
-import { addDays, overlapsDay } from './helpers'
+import { addDays, isSameDay, overlapsDay, TODAY_CLASS } from './helpers'
 import SchedulerEvent from './SchedulerEvent.vue'
 import type { SchedulerDayMark, SchedulerEvent as TEvent } from './types'
 
@@ -42,6 +42,10 @@ function eventsForDay(day: Date): TEvent[] {
 
 function isCurrentMonth(d: Date): boolean {
   return d.getMonth() === ctx.anchor.value.getMonth()
+}
+
+function isToday(day: Date): boolean {
+  return isSameDay(day, ctx.now.value)
 }
 
 function isClickable(day: Date): boolean {
@@ -111,7 +115,13 @@ function onCellClick(day: Date) {
               type="button"
               data-slot="scheduler-month-day-number"
               :disabled="!clickable"
-              class="self-end rounded-sm px-1 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
+              :aria-current="isToday(day) ? 'date' : undefined"
+              :class="
+                cn(
+                  'self-end rounded-sm px-1 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700',
+                  isToday(day) && TODAY_CLASS
+                )
+              "
             >
               {{ day.getDate() }}<span v-if="mark?.label" class="sr-only">, {{ mark.label }}</span>
             </button>

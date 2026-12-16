@@ -11,6 +11,7 @@ import {
   segmentsForDay,
   segmentStyle,
   snapMinutes,
+  TODAY_CLASS,
   type PlacedSegment
 } from './helpers'
 import SchedulerTimeAxis from './SchedulerTimeAxis.vue'
@@ -42,10 +43,11 @@ const hourFrom = computed(() => ctx.hourRange.value[0])
 const hourTo = computed(() => ctx.hourRange.value[1])
 const totalMinutes = computed(() => (hourTo.value - hourFrom.value) * 60)
 
+const isToday = (day: Date) => isSameDay(day, ctx.now.value)
+
 function nowTop(day: Date): string | null {
-  const now = ctx.now.value
-  if (!isSameDay(now, day)) return null
-  const minutes = minutesFromDayTop(now, day, hourFrom.value)
+  if (!isToday(day)) return null
+  const minutes = minutesFromDayTop(ctx.now.value, day, hourFrom.value)
   if (minutes < 0 || minutes > totalMinutes.value) return null
   return `${(minutes / totalMinutes.value) * 100}%`
 }
@@ -163,7 +165,11 @@ function onKeydown(e: KeyboardEvent) {
         data-slot="scheduler-week-day-header"
         class="px-2 py-1 text-sm font-semibold text-center text-gray-warm-700"
       >
-        {{ ctx.formatDayLabel(day) }}
+        <span
+          :aria-current="isToday(day) ? 'date' : undefined"
+          :class="cn('inline-block', isToday(day) && TODAY_CLASS)"
+          >{{ ctx.formatDayLabel(day) }}</span
+        >
       </div>
     </div>
     <div
