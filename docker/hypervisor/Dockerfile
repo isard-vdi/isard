@@ -173,7 +173,7 @@ RUN apk add --no-cache \
     libxkbcommon libxml2-utils libxrender libxshmfence libxslt libxv libxxf86vm \
     lz4-libs lzo mesa mesa-egl mesa-gbm mesa-gl netcf-libs openssh "openssh-server>=10.3_p1-r2" openssl \
     openvswitch@community=~4.0 opus orc ovmf pango pciutils pixman polkit qemu \
-    qemu-img qemu-modules qemu-system-x86_64 rsync shadow snappy speedtest-cli \
+    qemu-img qemu-modules qemu-system-x86_64 rsync shadow snappy \
     spice-server swtpm tshark usbredir virglrenderer virtiofsd \
     wayland-libs-client wayland-libs-egl wayland-libs-server wireguard-tools
 

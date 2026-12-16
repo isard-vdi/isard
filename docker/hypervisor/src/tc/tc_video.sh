@@ -11,6 +11,21 @@ if [ "$DISABLE_TRAFFIC_PRIORITIZATION" = "true" ]; then
     exit 0
 fi
 
+# Shape only with limits set explicitly in the cfg, never with a start-up guess.
+is_positive_int() {
+    case "$1" in
+        '' | *[!0-9]*) return 1 ;;
+    esac
+    [ "$1" -gt 0 ]
+}
+if ! is_positive_int "$NETWORK_MAX_DOWNLOAD_BANDWIDTH" || ! is_positive_int "$NETWORK_MAX_UPLOAD_BANDWIDTH"; then
+    echo "No bandwidth limits configured (NETWORK_MAX_DOWNLOAD_BANDWIDTH, NETWORK_MAX_UPLOAD_BANDWIDTH): traffic control not applied."
+    exit 0
+fi
+DOWNLOAD_BANDWIDTH=$((NETWORK_MAX_DOWNLOAD_BANDWIDTH * 1000 * 95 / 100))
+UPLOAD_BANDWIDTH=$((NETWORK_MAX_UPLOAD_BANDWIDTH * 1000 * 95 / 100))
+echo "Using custom bandwidth limits: Download: $DOWNLOAD_BANDWIDTH kbps, Upload: $UPLOAD_BANDWIDTH kbps"
+
 # Detect if CAKE is available
 tc qdisc add dev eth0 root cake bandwidth 100kbit diffserv4 flows wash ingress rtt 20ms 2>/dev/null
 if [ $? -eq 0 ]; then
@@ -55,44 +70,6 @@ else
 
     iptables -t mangle -A OUTPUT -m mark --mark 0 -j MARK --set-mark 4  # Default (Best Effort)
     iptables -t mangle -A PREROUTING -m mark --mark 0 -j MARK --set-mark 4
-fi
-
-# Determine bandwidth limits
-if [ -n "$NETWORK_MAX_DOWNLOAD_BANDWIDTH" ] && [ -n "$NETWORK_MAX_UPLOAD_BANDWIDTH" ]; then
-    DOWNLOAD_BANDWIDTH=$(($NETWORK_MAX_DOWNLOAD_BANDWIDTH * 1000 * 95 / 100))
-    UPLOAD_BANDWIDTH=$(($NETWORK_MAX_UPLOAD_BANDWIDTH * 1000 * 95 / 100))
-    echo "Using custom bandwidth limits: Download: $DOWNLOAD_BANDWIDTH kbps, Upload: $UPLOAD_BANDWIDTH kbps"
-else
-    echo "Checking Internet connection bandwidth (timeout: 25s)..."
-    RESULT=$(timeout 25 speedtest-cli --simple --secure --timeout 5 2>/dev/null)
-    SPEEDTEST_EXIT_CODE=$?
-
-    if [ $SPEEDTEST_EXIT_CODE -eq 124 ]; then
-        echo "Speedtest timed out after 25 seconds."
-        RESULT=""
-    elif [ $SPEEDTEST_EXIT_CODE -eq 0 ]; then
-        echo "$RESULT"
-    else
-        echo "Speedtest failed with exit code: $SPEEDTEST_EXIT_CODE"
-        RESULT=""
-    fi
-
-    if [ -n "$RESULT" ]; then
-        DOWNLOAD_BANDWIDTH=$(echo "$RESULT" | awk '/Download/{print int($2*1000*0.95)}')
-        UPLOAD_BANDWIDTH=$(echo "$RESULT" | awk '/Upload/{print int($2*1000*0.95)}')
-
-        # Check if bandwidth values are valid (greater than 0)
-        if [ "$DOWNLOAD_BANDWIDTH" -le 0 ] || [ "$UPLOAD_BANDWIDTH" -le 0 ]; then
-            echo "WARNING: Invalid bandwidth values detected (Download: $DOWNLOAD_BANDWIDTH kbps, Upload: $UPLOAD_BANDWIDTH kbps)"
-            echo "Traffic control will not be applied."
-            exit 0
-        else
-            echo "Speed applied: Download: $DOWNLOAD_BANDWIDTH kbps, Upload: $UPLOAD_BANDWIDTH kbps"
-        fi
-    else
-        echo "WARNING: Speedtest failed or timed out. Traffic control will not be applied."
-        exit 0
-    fi
 fi
 
 ip link set dev ifb0 up 2>/dev/null || ip link add ifb0 type ifb && ip link set dev ifb0 up

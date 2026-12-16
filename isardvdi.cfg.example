@@ -1,4 +1,4 @@
-# Isard main config v3.0.23
+# Isard main config v3.0.24
 
 # ------ Docker Compose ------------------------------------------------------
 
@@ -524,8 +524,8 @@ HAPROXY_LOGGING=.
 # Hypervisor Traffic Prioritization Configuration
 ## This section controls the traffic prioritization for different types of traffic:
 ## - Engine, Desktop videos, Guest browsing, Other traffics
-## If these variables are not set, the script will automatically attempt to determine
-## your bandwidth using a speed test (via speedtest-cli).
+## Nothing is shaped unless both NETWORK_MAX_* values below are set: without them
+## the hypervisor applies no traffic control at all (no speed test, no limit).
 ## Note:
 ## - Make sure the values you set don't exceed your real available connection limits.
 ## - Traffic prioritization will not work effectively if the configured bandwidth limits
