@@ -8,6 +8,10 @@ import { toast } from '@/components/ui/toast'
 import { i18n } from '@/lib/i18n'
 import { formatAsDate, formatAsTime } from '@/lib/booking/date-utils'
 
+const router = vi.hoisted(() => ({
+  options: { history: { state: { back: null } } },
+  push: vi.fn()
+}))
 const PENDING = vi.hoisted(() => Symbol('pending'))
 const route = vi.hoisted(() => ({ params: { type: 'desktop', id: 'd1' } }))
 const api = vi.hoisted(() => ({
@@ -30,7 +34,8 @@ vi.mock('@/components/ui/toast', () => ({
 
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
-  useRoute: () => route
+  useRoute: () => route,
+  useRouter: () => router
 }))
 
 vi.mock('@/gen/oas/apiv4/client.gen', () => ({
@@ -340,6 +345,16 @@ describe('BookingView', () => {
     const desktop = await mountView('desktop', 'x1')
     expect(desktop.find('h2').text()).toBe('GPU desktop')
     expect(desktop.find('h2').findComponent(RouterLinkStub).exists()).toBe(false)
+  })
+
+  it.each([
+    ['desktop', 'desktops'],
+    ['deployment', 'deployments']
+  ] as const)('goes back from a %s opened by its URL to the %s', async (type, name) => {
+    const wrapper = await mountView(type, 'x1')
+    const button = wrapper.findAll('button').find((b) => b.text() === 'Go back')
+    await button?.trigger('click')
+    expect(router.push).toHaveBeenLastCalledWith({ name })
   })
 
   describe('the GPUs of the item', () => {

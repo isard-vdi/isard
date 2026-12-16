@@ -65,6 +65,7 @@ import { copyToClipboard } from '@/lib/utils'
 import { useItemBookings } from '@/composables/useBookingCalendar'
 import { useBookingMutations } from '@/composables/useBookingMutations'
 import { useBookingPriority } from '@/composables/useBookingPriority'
+import { useGoBack } from '@/composables/useGoBack'
 import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
@@ -76,6 +77,12 @@ const itemType = computed<BookingItemType>(() =>
   route.params.type === 'deployment' ? 'deployment' : 'desktop'
 )
 const itemId = computed(() => String(route.params.id ?? ''))
+
+// The pages with a link to the bookings of an item.
+const goBack = useGoBack(
+  ['desktops', 'deployments', 'deployment', 'view-deployment', 'bookings-summary'],
+  () => ({ name: itemType.value === 'deployment' ? 'deployments' : 'desktops' })
+)
 
 const view = ref<SchedulerView>('week')
 const anchor = ref(new Date())
@@ -599,6 +606,9 @@ const submitBooking = (value: BookingEventDraft) => {
 
 <template>
   <PageContainer>
+    <Button icon="arrow-left" hierarchy="link-color" class="-my-4 w-min" @click="goBack">
+      {{ t('layouts.single-page.go-back') }}
+    </Button>
     <EmptyState
       v-if="noGpuProfile"
       data-slot="booking-no-gpu-profile"
