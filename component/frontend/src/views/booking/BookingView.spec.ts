@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { nextTick, reactive } from 'vue'
 
@@ -151,7 +151,10 @@ async function mountView(type: 'desktop' | 'deployment' = 'desktop', id = 'd1') 
   route.params = reactive({ type, id })
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const wrapper = mount(BookingView, {
-    global: { plugins: [i18n, [VueQueryPlugin, { queryClient }]] },
+    global: {
+      plugins: [i18n, [VueQueryPlugin, { queryClient }]],
+      stubs: { RouterLink: RouterLinkStub }
+    },
     attachTo: document.body
   })
   await flushPromises()
@@ -326,6 +329,17 @@ describe('BookingView', () => {
 
     expect(writeText).toHaveBeenCalledWith(id)
     vi.unstubAllGlobals()
+  })
+
+  it("links a deployment's name to its page, but not a desktop's", async () => {
+    const deployment = await mountView('deployment', 'x1')
+    const link = deployment.find('h2').findComponent(RouterLinkStub)
+    expect(link.text()).toBe('GPU lab')
+    expect(link.props('to')).toEqual({ name: 'deployment', params: { deploymentId: 'x1' } })
+
+    const desktop = await mountView('desktop', 'x1')
+    expect(desktop.find('h2').text()).toBe('GPU desktop')
+    expect(desktop.find('h2').findComponent(RouterLinkStub).exists()).toBe(false)
   })
 
   describe('the GPUs of the item', () => {

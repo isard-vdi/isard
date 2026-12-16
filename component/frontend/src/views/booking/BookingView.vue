@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import { useNow } from '@vueuse/core'
 
@@ -131,6 +131,12 @@ const desktop = computed(() =>
 const deployment = computed(() =>
   itemType.value === 'deployment'
     ? deployments.data.value?.deployments?.find((candidate) => candidate.id === itemId.value)
+    : undefined
+)
+// No check of its own: whoever gets to see a deployment's bookings may open its page too.
+const deploymentRoute = computed(() =>
+  itemType.value === 'deployment'
+    ? { name: 'deployment', params: { deploymentId: itemId.value } }
     : undefined
 )
 const itemPending = computed(() =>
@@ -657,7 +663,14 @@ const submitBooking = (value: BookingEventDraft) => {
           </ContextMenu>
           <div class="min-w-0">
             <h2 class="text-lg leading-6 font-semibold wrap-anywhere text-brand-700">
-              {{ itemName }}
+              <RouterLink
+                v-if="deploymentRoute"
+                :to="deploymentRoute"
+                data-slot="booking-item-link"
+                class="rounded-sm underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+                >{{ itemName }}</RouterLink
+              >
+              <template v-else>{{ itemName }}</template>
             </h2>
             <div class="flex flex-wrap items-center gap-x-1.5 text-xs text-gray-warm-600">
               <div class="flex items-center gap-1">
