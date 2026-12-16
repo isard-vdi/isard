@@ -300,6 +300,7 @@ describe('SchedulerHeading', () => {
   })
 })
 
+import { Icon } from '@/components/icon'
 import SchedulerViewSwitcher from './SchedulerViewSwitcher.vue'
 
 describe('SchedulerViewSwitcher', () => {
@@ -310,6 +311,10 @@ describe('SchedulerViewSwitcher', () => {
     })
     const items = w.findAll('[data-slot="scheduler-view-switcher"] button')
     expect(items).toHaveLength(2)
+    expect(w.findAllComponents(Icon).map((icon) => icon.props('name'))).toEqual([
+      'calendar-date',
+      'columns-03'
+    ])
   })
 
   it('clicking a view changes ctx.view and emits update:view', async () => {
