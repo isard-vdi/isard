@@ -697,6 +697,113 @@ describe('BookingView', () => {
     expect(end.getTime() - start.getTime()).toBe(60 * 60_000)
   })
 
+  describe('clicking a day of the month', () => {
+    // The month of June 2026 starts on a Monday, so its first cell is the 1st.
+    const clickDay = async (wrapper: Wrapper, date: number) => {
+      await switchView(wrapper, 'Month')
+      const cells = wrapper.findAll('[data-slot="scheduler-month-day"]')
+      await present(cells[date - 1], 'day').trigger('click')
+      await flushPromises()
+    }
+    const draftRange = () =>
+      ['Start', 'End'].map(
+        (edge) => `${field(`${edge} date`).value} ${field(`${edge} time`).value}`
+      )
+
+    const iso = (date: number, hour: number) => new Date(2026, 5, date, hour).toISOString()
+    const windowOf = (event_type: string, date: number, from: number, to: number) => ({
+      start: iso(date, from),
+      end: iso(date, to),
+      event_type,
+      units: 1
+    })
+    const marks = (wrapper: Wrapper) =>
+      wrapper
+        .findAll('[data-slot="scheduler-month-day-number"]')
+        .map((number) => number.text().split(', ')[1])
+
+    it.each([
+      ['at 09:00 when the plan allows it', 0, 24, '09:00', '10:00'],
+      ['with the plan when it begins later', 16, 20, '16:00', '17:00']
+    ])('opens the booking modal on that day %s', async (_, from, to, start, end) => {
+      serve({ desktopBookings: [windowOf('available', 18, from, to)] })
+      const wrapper = await mountView()
+      await clickDay(wrapper, 18)
+
+      expect(draftRange()).toEqual([`2026-06-18 ${start}`, `2026-06-18 ${end}`])
+    })
+
+    it('respects the advance time today', async () => {
+      vi.setSystemTime(new Date(2026, 5, 15, 12, 0))
+      serve({ desktopBookings: [windowOf('available', 15, 8, 20)] })
+      const wrapper = await mountView()
+      await clickDay(wrapper, 15)
+
+      expect(draftRange()).toEqual(['2026-06-15 12:45', '2026-06-15 13:45'])
+    })
+
+    it('marks only the days that can be booked, without cards for the windows', async () => {
+      serve({
+        desktopBookings: [
+          windowOf('available', 17, 9, 12),
+          windowOf('overridable', 18, 9, 12),
+          windowOf('unavailable', 19, 9, 12)
+        ]
+      })
+      const wrapper = await mountView()
+      await switchView(wrapper, 'Month')
+
+      expect(marks(wrapper).slice(13, 20)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        'Available',
+        'Available',
+        undefined,
+        undefined
+      ])
+      expect(wrapper.findAll('[data-slot="scheduler-month-day"].bg-success-50')).toHaveLength(2)
+      expect(eventTexts(wrapper)).toEqual([])
+    })
+
+    it('does nothing on a past, full or unplanned day', async () => {
+      serve({
+        desktopBookings: [windowOf('available', 14, 9, 12), windowOf('unavailable', 19, 9, 12)]
+      })
+      const wrapper = await mountView()
+      for (const date of [14, 19, 20]) {
+        await clickDay(wrapper, date)
+        expect(dialog(), String(date)).toBeNull()
+      }
+    })
+
+    it('hides the marks with the availability layer, but not which days can be booked', async () => {
+      serve({ desktopBookings: [windowOf('available', 18, 9, 12)] })
+      const wrapper = await mountView()
+      await switchView(wrapper, 'Month')
+      await switchView(wrapper, 'Availability')
+      expect(wrapper.find('[data-slot="scheduler-month-day"].bg-success-50').exists()).toBe(false)
+      expect(marks(wrapper).filter(Boolean)).toEqual([])
+      const icons = wrapper.findAll('[data-slot="scheduler-month-day-action"]')
+      expect(icons.map((icon) => icon.classes().includes('bg-gray-warm-600'))).toEqual([true])
+
+      await clickDay(wrapper, 20)
+      expect(dialog()).toBeNull()
+      await clickDay(wrapper, 18)
+      expect(dialog()).not.toBeNull()
+    })
+
+    it('opens only the booking when the click is on its card', async () => {
+      const wrapper = await mountView()
+      await switchView(wrapper, 'Month')
+      await wrapper.find('[data-slot="scheduler-event"]').trigger('click')
+      await flushPromises()
+
+      expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+      expect(field('Title').value).toBe(booking.title)
+    })
+  })
+
   it('creates the booking, closes the modal and reloads the calendar', async () => {
     const wrapper = await mountView()
     const { start, end } = await dragLane(wrapper)

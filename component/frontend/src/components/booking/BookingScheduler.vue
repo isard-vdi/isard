@@ -14,6 +14,7 @@ import {
   SchedulerViewSwitcher,
   SchedulerWeekView,
   type SchedulerCreatePayload,
+  type SchedulerDayMark,
   type SchedulerEvent,
   type SchedulerEventChange,
   type SchedulerView
@@ -22,8 +23,12 @@ import {
 interface Props {
   events: SchedulerEvent[]
   readonly?: boolean
+  /** Days of the month view that cannot be clicked. */
+  isDayDisabled?: (day: Date) => boolean
+  /** How the month view marks a day. */
+  dayMark?: (day: Date) => SchedulerDayMark | undefined
 }
-const { events, readonly = false } = defineProps<Props>()
+const { events, readonly = false, isDayDisabled, dayMark } = defineProps<Props>()
 
 const view = defineModel<SchedulerView>('view', { required: true })
 const anchor = defineModel<Date>('anchor', { required: true })
@@ -102,6 +107,10 @@ const stickyTop = computed(() => ({
     </div>
     <SchedulerWeekView class="overflow-visible" />
     <SchedulerDayView class="overflow-visible" />
-    <SchedulerMonthView :more-label="moreLabel" />
+    <SchedulerMonthView
+      :more-label="moreLabel"
+      :is-day-disabled="isDayDisabled"
+      :day-mark="dayMark"
+    />
   </Scheduler>
 </template>

@@ -550,6 +550,87 @@ describe('SchedulerMonthView', () => {
     await w.findAll('[data-slot="scheduler-month-day"]')[15].trigger('click')
     expect(w.emitted('cellClick')).toBeTruthy()
   })
+
+  it.each([
+    ['readonly', true, false],
+    ['disabled', false, true]
+  ])('a %s day looks and acts as not clickable', async (_, readonly, disabled) => {
+    const w = mount(Scheduler, {
+      props: {
+        events: [],
+        readonly,
+        defaultView: 'month',
+        defaultAnchor: new Date(2026, 5, 15)
+      },
+      slots: { default: () => h(SchedulerMonthView, { isDayDisabled: () => disabled }) }
+    })
+    const day = w.findAll('[data-slot="scheduler-month-day"]')[15]
+    expect(day.classes()).not.toContain('cursor-pointer')
+    expect(day.find('button').attributes('disabled')).toBeDefined()
+    await day.trigger('click')
+    expect(w.emitted('cellClick')).toBeFalsy()
+  })
+})
+
+describe('SchedulerMonthView days', () => {
+  it('shows the events of its last week, beyond the month', () => {
+    const w = mount(Scheduler, {
+      props: {
+        events: [
+          {
+            id: 'late',
+            title: 'Late',
+            start: new Date(2026, 6, 10, 9),
+            end: new Date(2026, 6, 10, 10)
+          }
+        ],
+        defaultView: 'month',
+        defaultAnchor: new Date(2026, 5, 15)
+      },
+      slots: { default: () => h(SchedulerMonthView) }
+    })
+    expect(w.findAll('[data-slot="scheduler-event"]')).toHaveLength(1)
+  })
+
+  it('shows the icon of a day only while it is clickable, next to the number if it has events', () => {
+    const actionsWith = (readonly: boolean) =>
+      mount(Scheduler, {
+        props: {
+          events: [
+            {
+              id: 'taken',
+              title: 'Taken',
+              start: new Date(2026, 5, 15, 9),
+              end: new Date(2026, 5, 15, 10)
+            }
+          ],
+          readonly,
+          defaultView: 'month',
+          defaultAnchor: new Date(2026, 5, 15)
+        },
+        slots: {
+          default: () =>
+            h(SchedulerMonthView, { dayMark: () => ({ class: '', label: 'Free', icon: 'plus' }) })
+        }
+      }).findAll('[data-slot="scheduler-month-day-action"]')
+    const icons = actionsWith(false)
+    expect(icons).toHaveLength(42)
+    expect(icons.filter((icon) => icon.classes().includes('left-1'))).toHaveLength(1)
+    expect(actionsWith(true)).toHaveLength(0)
+  })
+
+  it('marks a day with its class and label', () => {
+    const dayMark = (day: Date) =>
+      day.getDate() === 15 && day.getMonth() === 5
+        ? { class: 'bg-error-50', label: 'Full' }
+        : undefined
+    const w = mount(Scheduler, {
+      props: { events: [], defaultView: 'month', defaultAnchor: new Date(2026, 5, 15) },
+      slots: { default: () => h(SchedulerMonthView, { dayMark }) }
+    })
+    expect(w.findAll('[data-slot="scheduler-month-day"].bg-error-50')).toHaveLength(1)
+    expect(w.findAll('[data-slot="scheduler-month-day-number"]')[14].text()).toBe('15, Full')
+  })
 })
 
 import SchedulerDragGhost from './SchedulerDragGhost.vue'

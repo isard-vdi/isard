@@ -18,7 +18,8 @@ outranks), "Fully booked" (a plan window with no free unit for the viewer) and "
 6. Two GPUs with the capacity of one used up show a fully booked window.
 7. Deployment with bookings shows them, and a user is denied access.
 8. A desktop that does not exist shows the load error and its retry button, as an admin.
-9. The availability and bookings layers toggle, and the month view lists only bookings.
+9. The availability and bookings layers toggle, and the month view lists the bookings and marks
+   the days that can be booked.
    9a. A user who cannot see the desktop is sent to the access denied page.
 10. A booking of lower priority shows as overridable to the user who outranks it.
 11. A booking of higher priority leaves the window unavailable, not overridable.

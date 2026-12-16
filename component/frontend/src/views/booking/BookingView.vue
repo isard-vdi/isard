@@ -15,8 +15,10 @@ import { Icon } from '@/components/icon'
 import { EmptyState, PageContainer } from '@/components/page'
 import {
   computeRange,
+  eachDayOfInterval,
   toDate,
   type SchedulerCreatePayload,
+  type SchedulerDayMark,
   type SchedulerEvent,
   type SchedulerEventChange,
   type SchedulerView
@@ -42,12 +44,9 @@ import {
   type BookingSchedulerEvent
 } from '@/lib/booking/adapter'
 import { describeApiError } from '@/lib/api-errors'
-import {
-  BOOKING_EDIT_ICON,
-  type BookingItemType,
-  type BookingReturnType
-} from '@/lib/booking/constants'
+import { BOOKING_EDIT_ICON, type BookingItemType } from '@/lib/booking/constants'
 import { formatAsDate, formatAsTime } from '@/lib/booking/date-utils'
+import { daySlot } from '@/lib/booking/day-slot'
 import { bookingLoadError } from '@/lib/booking/load-error'
 import {
   fitToNotice,
@@ -80,7 +79,6 @@ const range = computed(() => ({
   start: visibleRange.value.start.toISOString(),
   end: visibleRange.value.end.toISOString()
 }))
-const returnType = computed<BookingReturnType>(() => (view.value === 'month' ? 'event' : 'all'))
 
 const {
   events,
@@ -88,7 +86,7 @@ const {
   isError,
   error: eventsError,
   refetch
-} = useItemBookings(itemType, itemId, range, returnType)
+} = useItemBookings(itemType, itemId, range)
 const {
   priority,
   itemName,
@@ -161,13 +159,10 @@ const toggleLayer = (layer: BookingLayer) => {
   layers[layer] = !layers[layer]
 }
 
-const showsAvailability = computed(() => returnType.value === 'all' && isSuccess.value)
-const overridable = computed(() =>
-  showsAvailability.value ? overridableWindows(events.value) : []
-)
+const overridable = computed(() => (isSuccess.value ? overridableWindows(events.value) : []))
 
 const unavailable = computed<BookingSchedulerEvent[]>(() =>
-  showsAvailability.value ? unavailableEvents(visibleRange.value, events.value) : []
+  isSuccess.value ? unavailableEvents(visibleRange.value, events.value) : []
 )
 
 const LEAD_MINUTES = 5
@@ -260,6 +255,48 @@ function openCreate(start: Date, end: Date, adjustedNotice = '') {
 const onAddBooking = () => {
   const start = earliestStart()
   openCreate(start, defaultEnd(start))
+}
+
+const slotOf = (day: Date) => {
+  const minutes = (defaultEnd(day).getTime() - day.getTime()) / 60_000
+  return daySlot(day, earliestStart(), minutes, events.value)
+}
+
+// Times of the month view's days that can be booked; empty until the availability has loaded.
+const bookableDays = computed(() => {
+  if (view.value !== 'month' || !isSuccess.value) return new Set<number>()
+  const { start, end } = visibleRange.value
+  const days = eachDayOfInterval(start, new Date(end.getTime() - 1))
+  return new Set(days.filter(slotOf).map((day) => day.getTime()))
+})
+const isDayDisabled = (day: Date) => !bookableDays.value.has(day.getTime())
+// The white ring keeps days in a row apart: the grid lines are as light as the green.
+const BOOKABLE_DAY_SHAPE = 'rounded-lg inset-ring-2 inset-ring-base-white'
+
+const dayMark = (day: Date): SchedulerDayMark | undefined => {
+  if (isDayDisabled(day)) return undefined
+  // Hiding the availability does not stop the day from being booked: only the green goes.
+  if (!layers.availability) {
+    return {
+      class: `${BOOKABLE_DAY_SHAPE} hover:bg-gray-warm-100`,
+      icon: 'plus',
+      iconClass: 'bg-gray-warm-600'
+    }
+  }
+  return {
+    class: `${BOOKABLE_DAY_SHAPE} bg-success-50 hover:bg-success-100`,
+    label: t('components.bookings.item.event-titles.available'),
+    icon: 'plus',
+    iconClass: 'bg-success-700'
+  }
+}
+
+// Only the month: a click in the day and week views creates nothing, a drag does.
+const onCellClick = ({ date }: { date: Date }) => {
+  if (view.value !== 'month') return
+  // Computed again: the page may have been open long enough for the slot to pass.
+  const slot = slotOf(date)
+  if (slot) openCreate(slot.start, slot.end)
 }
 
 const onDragCreate = ({ start, end }: SchedulerCreatePayload) => {
@@ -632,6 +669,9 @@ const submitBooking = (value: BookingEventDraft) => {
           v-model:view="view"
           v-model:anchor="anchor"
           :events="visibleEvents"
+          :is-day-disabled="isDayDisabled"
+          :day-mark="dayMark"
+          @cell-click="onCellClick"
           @drag-create="onDragCreate"
           @event-click="onEventClick"
           @event-change="onEventChange"

@@ -1,0 +1,57 @@
+import { toDate } from '@/components/scheduler/helpers'
+import type { BookingSchedulerEvent } from './adapter'
+import { MINIMUM_BOOKING_MINUTES } from './schema'
+
+export interface TimeRange {
+  start: Date
+  end: Date
+}
+
+// A plan may run all day long: propose working hours before the small ones.
+const PREFERRED_HOUR = 9
+
+const later = (a: Date, b: Date) => (a > b ? a : b)
+
+/**
+ * Range to propose for a booking that starts on `day`, not before `earliest`; undefined when none
+ * can. `minutes` is the length to propose: a shorter slot is used only when no window of the day
+ * fits it. Free windows go before those held by bookings of lower priority.
+ */
+export function daySlot(
+  day: Date,
+  earliest: Date,
+  minutes: number,
+  events: BookingSchedulerEvent[]
+): TimeRange | undefined {
+  const dayStart = new Date(day.getFullYear(), day.getMonth(), day.getDate())
+  const dayEnd = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)
+  const from = later(dayStart, earliest)
+  const preferred = new Date(dayStart)
+  preferred.setHours(PREFERRED_HOUR)
+
+  const windows = events
+    .filter((event) => event.layer === 'availability' && !event.full)
+    .map((event) => ({
+      overridable: !!event.overridable,
+      start: toDate(event.start),
+      end: toDate(event.end)
+    }))
+    .sort((a, b) => a.start.getTime() - b.start.getTime())
+
+  for (const overridable of [false, true]) {
+    const firstSlot = (since: Date, length: number): TimeRange | undefined =>
+      windows
+        .filter((window) => window.overridable === overridable)
+        .map((window) => ({ start: later(window.start, since), end: window.end }))
+        .find(
+          ({ start, end }) => start < dayEnd && end.getTime() - start.getTime() >= length * 60_000
+        )
+    const whole = firstSlot(later(preferred, from), minutes) ?? firstSlot(from, minutes)
+    if (whole) {
+      return { start: whole.start, end: new Date(whole.start.getTime() + minutes * 60_000) }
+    }
+    const short = firstSlot(from, MINIMUM_BOOKING_MINUTES)
+    if (short) return short
+  }
+  return undefined
+}

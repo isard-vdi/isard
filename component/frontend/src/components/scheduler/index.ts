@@ -1,5 +1,5 @@
 export * from './types'
-export { computeRange, toDate } from './helpers'
+export { computeRange, eachDayOfInterval, toDate } from './helpers'
 export { injectSchedulerContext, provideSchedulerContext } from './context'
 export type { SchedulerContext } from './context'
 export { default as Scheduler } from './Scheduler.vue'

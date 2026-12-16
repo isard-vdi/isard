@@ -63,3 +63,13 @@ export interface SchedulerDragRange {
   end: Date
   splitId?: string
 }
+
+/** Look of a day's cell in the month view; only screen readers get the label. */
+export interface SchedulerDayMark {
+  class: string
+  label?: string
+  /** Icon of what a click does, shown in a circle when hovering the day. */
+  icon?: string
+  /** Classes of that circle, such as its background. */
+  iconClass?: string
+}

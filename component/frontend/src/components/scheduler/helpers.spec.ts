@@ -140,14 +140,14 @@ describe('computeRange', () => {
     expect(r.end.getHours()).toBe(0)
     expect(r.end.getMinutes()).toBe(0)
   })
-  it("month view: start of week containing day 1 → exclusive Monday after last day's week", () => {
+  it('month view: the six weeks of the grid from the one containing day 1, end exclusive', () => {
     const r = computeRange('month', anchor)
     // June 2026: 1 = Mon. So week containing day 1 starts at June 1 (Mon).
     expect(r.start.getMonth()).toBe(5)
     expect(r.start.getDate()).toBe(1)
-    // June 30 = Tue. Week containing it starts Mon June 29. End = addDays(June 29, 7) = July 6.
+    // Six weeks later, though June itself only needs five.
     expect(r.end.getMonth()).toBe(6) // July
-    expect(r.end.getDate()).toBe(6)
+    expect(r.end.getDate()).toBe(13)
     expect(r.end.getHours()).toBe(0)
   })
 })

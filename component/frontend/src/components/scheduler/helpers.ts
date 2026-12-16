@@ -195,10 +195,7 @@ export function computeRange(
     const start = startOfWeek(anchor, weekStartsOn)
     return { start, end: addDays(start, 7) }
   }
-  // month: from start-of-week containing day 1 to start-of-week after last day's week
-  const monthStart = startOfMonth(anchor)
-  const monthEnd = endOfMonth(anchor)
-  const start = startOfWeek(monthStart, weekStartsOn)
-  const end = addDays(startOfWeek(monthEnd, weekStartsOn), 7)
-  return { start, end }
+  // month: the six weeks its grid always shows, from the one containing day 1
+  const start = startOfWeek(startOfMonth(anchor), weekStartsOn)
+  return { start, end: addDays(start, 42) }
 }
