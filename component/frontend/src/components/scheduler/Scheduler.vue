@@ -97,7 +97,8 @@ const events = computed(() => {
 
 const hasEvents = computed(() => events.value.length > 0)
 
-const now = useNow({ interval: 60_000 })
+// Its time is on screen: a longer interval would leave it a minute behind the clock.
+const now = useNow({ interval: 10_000 })
 
 const splits = computed(() => props.splits.filter((s) => !s.hidden))
 const hourRange = computed(() => props.hourRange)

@@ -1296,6 +1296,7 @@ describe('Current-time line', () => {
     const line = days[2].find('[data-slot="scheduler-now-indicator"]')
     expect(line.exists()).toBe(true)
     expect((line.element as HTMLElement).style.top).toBe('50%')
+    expect(line.text()).toBe('12:00 PM')
     expect(w.findAll('[data-slot="scheduler-now-indicator"]')).toHaveLength(1)
   })
 
@@ -1304,6 +1305,7 @@ describe('Current-time line', () => {
     const line = w.find('[data-slot="scheduler-now-indicator"]')
     expect(line.exists()).toBe(true)
     expect((line.element as HTMLElement).style.top).toBe('25%')
+    expect(line.text()).toBe('06:00 AM')
   })
 
   it('draws the line in red with a white halo, so that it shows over the grey, the light and the dark events', () => {

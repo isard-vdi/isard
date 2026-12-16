@@ -7,7 +7,6 @@ import {
   addDays,
   isSameDay,
   layoutSegments,
-  minutesFromDayTop,
   segmentsForDay,
   segmentStyle,
   snapMinutes,
@@ -17,6 +16,7 @@ import {
 import SchedulerTimeAxis from './SchedulerTimeAxis.vue'
 import SchedulerSplitHeader from './SchedulerSplitHeader.vue'
 import SchedulerEvent from './SchedulerEvent.vue'
+import SchedulerNowIndicator from './SchedulerNowIndicator.vue'
 import type { SchedulerSplit } from './types'
 import { useScrollToHour } from './useScrollToHour'
 
@@ -44,13 +44,6 @@ const hourTo = computed(() => ctx.hourRange.value[1])
 const totalMinutes = computed(() => (hourTo.value - hourFrom.value) * 60)
 
 const isToday = (day: Date) => isSameDay(day, ctx.now.value)
-
-function nowTop(day: Date): string | null {
-  if (!isToday(day)) return null
-  const minutes = minutesFromDayTop(ctx.now.value, day, hourFrom.value)
-  if (minutes < 0 || minutes > totalMinutes.value) return null
-  return `${(minutes / totalMinutes.value) * 100}%`
-}
 
 const laneRefs = ref<Map<string, HTMLElement>>(new Map())
 
@@ -195,17 +188,7 @@ function onKeydown(e: KeyboardEvent) {
         data-slot="scheduler-week-day"
         class="relative border-l border-gray-warm-200 first:border-l-0"
       >
-        <div
-          v-if="nowTop(day) !== null"
-          data-slot="scheduler-now-indicator"
-          aria-hidden="true"
-          class="pointer-events-none absolute inset-x-0 z-[5] h-0.5 bg-error-600 shadow-[0_0_0_1.5px_var(--base-white,white)]"
-          :style="{ top: nowTop(day) }"
-        >
-          <span
-            class="absolute -left-1.5 -top-[5px] size-3 rounded-full bg-error-600 ring-2 ring-base-white"
-          />
-        </div>
+        <SchedulerNowIndicator :day="day" />
         <div
           class="grid relative"
           :style="{ gridTemplateColumns: `repeat(${lanes.length}, minmax(0, 1fr))` }"
