@@ -6,6 +6,17 @@ export type SchedulerEventVariant = 'default' | 'success' | 'warning' | 'destruc
 
 export type SchedulerEdge = 'start' | 'end'
 
+/** Look of an event's part before a time, such as the one that can no longer be used. */
+export interface SchedulerFade {
+  until: Date
+  /** Classes of that part, drawn under the text. */
+  class: string
+  /** Classes behind the title and the hours, to keep them readable. */
+  textClass?: string
+  /** Classes of a card that falls before the time from end to end. */
+  wholeClass?: string
+}
+
 export interface SchedulerEvent {
   id: string
   start: Date | string
@@ -22,6 +33,8 @@ export interface SchedulerEvent {
   resizable?: SchedulerEdge[]
   /** Icon shown on hover and keyboard focus, to hint at what a click does. */
   hoverIcon?: string
+  /** Only in the views with a time axis. */
+  fade?: SchedulerFade
   class?: HTMLAttributes['class']
 }
 

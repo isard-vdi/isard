@@ -56,6 +56,16 @@ const ariaLabel = computed(
   () => `${props.event.title}, ${ctx.formatEventRange(startDate.value, endDate.value)}`
 )
 
+/** Percentage of the card that falls before the fade's time. */
+const faded = computed(() => {
+  const { event, segment } = props
+  if (!event.fade || !segment) return 0
+  const start = segment.start.getTime()
+  const length = segment.end.getTime() - start
+  const share = length > 0 ? (event.fade.until.getTime() - start) / length : 0
+  return Math.min(Math.max(share, 0), 1) * 100
+})
+
 const cardRef = ref<HTMLElement | null>(null)
 const titleRef = ref<HTMLElement | null>(null)
 // The title is cut by its ellipsis; a short card cuts the range below it by height.
@@ -126,7 +136,8 @@ function onActivate(e: MouseEvent | KeyboardEvent) {
             movable && 'cursor-grab',
             dragging && 'cursor-grabbing shadow-lg !z-30',
             event.background && 'pointer-events-none',
-            props.event.class
+            props.event.class,
+            faded === 100 && event.fade?.wholeClass
           )
         "
         @pointerdown="onPointerDown"
@@ -134,10 +145,30 @@ function onActivate(e: MouseEvent | KeyboardEvent) {
         @keydown.enter.prevent="onActivate"
         @keydown.space.prevent="onActivate"
       >
+        <!-- The card's z-index keeps it between the card's background and the text. -->
+        <div
+          v-if="faded > 0"
+          data-slot="scheduler-event-fade"
+          aria-hidden="true"
+          :class="cn('absolute inset-x-0 top-0 -z-10', event.fade?.class)"
+          :style="{ height: `${faded}%` }"
+        />
         <slot :event="event" :view="ctx.view.value">
-          <div ref="titleRef" class="truncate font-semibold">{{ event.title }}</div>
-          <div class="text-xs opacity-90">
-            {{ ctx.formatEventRange(startDate, endDate) }}
+          <!-- The negative margins make up for the padding, so the text stays put. -->
+          <div
+            data-slot="scheduler-event-text"
+            :class="
+              faded > 0 &&
+              cn(
+                '-mx-1 w-fit max-w-[calc(100%+0.5rem)] rounded-sm px-1 pb-0.5',
+                event.fade?.textClass
+              )
+            "
+          >
+            <div ref="titleRef" class="truncate font-semibold">{{ event.title }}</div>
+            <div class="text-xs opacity-90">
+              {{ ctx.formatEventRange(startDate, endDate) }}
+            </div>
           </div>
         </slot>
         <!-- It takes the card's own background, so it stays readable over the text of a short card. -->

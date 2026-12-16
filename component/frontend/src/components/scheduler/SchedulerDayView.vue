@@ -248,7 +248,7 @@ function onKeydown(e: KeyboardEvent) {
         :class="
           cn(
             'relative isolate border-l border-gray-warm-200 first:border-l-0',
-            guide?.lane === lane.id && !guide.locked && 'cursor-pointer',
+            guide?.lane === lane.id && (guide.locked ? 'cursor-not-allowed' : 'cursor-pointer'),
             dragStart && 'cursor-pointer'
           )
         "

@@ -4,7 +4,7 @@ import type {
   BookingEventResponse,
   UserBookingResponse
 } from '@/gen/oas/apiv4'
-import type { SchedulerEvent, SchedulerEventVariant } from '@/components/scheduler'
+import type { SchedulerEvent, SchedulerEventVariant, SchedulerFade } from '@/components/scheduler'
 import { toDate } from '@/components/scheduler/helpers'
 import { i18n } from '@/lib/i18n'
 import { parseApiDate } from './date-utils'
@@ -59,6 +59,32 @@ const windowVariants = cva('', {
     }
   }
 })
+
+// The text gets the pale tone of the stripes: the full one would make a short card look bookable.
+const WINDOW_FADE = {
+  available: {
+    class:
+      'bg-base-white/50 bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--success-300)_6px_7px)]',
+    textClass: 'bg-[color-mix(in_srgb,var(--success-50),var(--base-white))]',
+    wholeClass: 'border-success-300'
+  },
+  overridable: {
+    class:
+      'bg-base-white/50 bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--warning-300)_6px_7px)]',
+    textClass: 'bg-[color-mix(in_srgb,var(--warning-50),var(--base-white))]',
+    wholeClass: 'border-warning-300'
+  }
+}
+
+/** Stripes the part of a plan window before `from`, the first time that can be booked. */
+export function fadeWindow(event: BookingSchedulerEvent, from: Date): BookingSchedulerEvent {
+  if (event.layer !== 'availability' || event.full || toDate(event.start) >= from) return event
+  const fade: SchedulerFade = {
+    until: from,
+    ...WINDOW_FADE[event.overridable ? 'overridable' : 'available']
+  }
+  return { ...event, fade }
+}
 
 const AVAILABILITY_VARIANT: Record<string, SchedulerEventVariant> = {
   available: 'success',

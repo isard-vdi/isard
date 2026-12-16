@@ -163,7 +163,7 @@ type Wrapper = Awaited<ReturnType<typeof mountView>>
 
 const eventTexts = (wrapper: Wrapper, selector = '') =>
   wrapper.findAll(`[data-slot="scheduler-event"]${selector}`).map((event) =>
-    Array.from(event.element.children)
+    Array.from(event.find('[data-slot="scheduler-event-text"]').element.children)
       .map((part) => part.textContent?.trim())
       .filter(Boolean)
       .join(' ')
@@ -817,6 +817,39 @@ describe('BookingView', () => {
       expect(dialog()).toBeNull()
       expect(toast.warning).toHaveBeenCalledOnce()
       expect(toast.warning).toHaveBeenCalledWith(message, { id: 'booking-locked' })
+    })
+
+    it('stripes the window up to the first time that can be booked', async () => {
+      // 11:00 plus the 30 minutes' notice: the next quarter after 11:30.
+      vi.setSystemTime(new Date(2026, 5, 20, 11))
+      const { lane, at, guide } = await open([
+        { ...sunday, start: saturday(7), end: saturday(9) },
+        { ...sunday, start: saturday(16), end: saturday(18) },
+        { ...sunday, start: saturday(18), end: saturday(19), event_type: 'unavailable' }
+      ])
+      const fades = lane
+        .findAll('[data-slot="scheduler-event"][data-background]')
+        .filter((card) => card.text().includes('Available'))
+        .map((card) => {
+          const fade = card.find('[data-slot="scheduler-event-fade"]')
+          return [
+            fade.exists() && (fade.element as HTMLElement).style.height,
+            card.find('[data-slot="scheduler-event-text"]').classes().includes('w-fit'),
+            card.classes().includes('border-success-300')
+          ]
+        })
+      expect(fades).toEqual([
+        ['100%', true, true],
+        ['43.75%', true, false],
+        [false, false, false]
+      ])
+      expect(lane.findAll('[data-slot="scheduler-event-fade"]')).toHaveLength(2)
+
+      await lane.trigger('pointermove', at(11.5))
+      expect(guide().attributes('data-locked')).toBe('true')
+      expect(lane.classes()).toContain('cursor-not-allowed')
+      await lane.trigger('pointermove', at(11.75))
+      expect(guide().attributes('data-locked')).toBeUndefined()
     })
 
     it('starts nothing outside the availability, even with its layer hidden', async () => {

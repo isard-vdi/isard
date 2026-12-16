@@ -2,8 +2,8 @@
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { useNow } from '@vueuse/core'
 import { useQuery } from '@tanstack/vue-query'
+import { useNow } from '@vueuse/core'
 
 import BookingEventModal from '@/components/booking/BookingEventModal.vue'
 import BookingItemGpus from '@/components/booking/BookingItemGpus.vue'
@@ -40,6 +40,7 @@ import {
   getUserDesktopsOptions
 } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
 import {
+  fadeWindow,
   overridableWindows,
   unavailableEvents,
   type BookingLayer,
@@ -173,7 +174,10 @@ const LEAD_MINUTES = 5
 const SNAP_MINUTES = 15
 const DEFAULT_MINUTES = 60
 
-const now = useNow({ interval: 60_000 })
+const now = useNow({ interval: 10_000 })
+// Numbers, so that the events are drawn again only when one of them moves on.
+const currentMinute = computed(() => Math.floor(now.value.getTime() / 60_000) * 60_000)
+const bookableFrom = computed(() => earliestStart(now.value).getTime())
 const leadMinutes = () => Math.max(LEAD_MINUTES, priority.value.forbidTime)
 
 // Whoever sees a deployment's bookings owns or co-owns it, and may change or delete any of them.
@@ -195,12 +199,15 @@ const editable = (booking: BookingSchedulerEvent, at: Date) =>
 const pending = ref<{ bookingId: string; start: Date; end: Date } | null>(null)
 
 const visibleEvents = computed<BookingSchedulerEvent[]>(() =>
-  [...events.value, ...unavailable.value]
+  [
+    ...events.value.map((event) => fadeWindow(event, new Date(bookableFrom.value))),
+    ...unavailable.value
+  ]
     .filter((event) => layers[event.layer])
     .map((event): BookingSchedulerEvent => {
       if (event.layer !== 'bookings' || !canManage(event)) return event
       const managed = { ...event, hoverIcon: BOOKING_EDIT_ICON }
-      if (!editable(event, now.value)) return managed
+      if (!editable(event, new Date(currentMinute.value))) return managed
       const moved = pending.value?.bookingId === event.id ? pending.value : null
       return {
         ...managed,
@@ -226,9 +233,9 @@ const draft = ref<BookingEventDraft>({
 
 // The server refuses a start up to the rule's advance time from now (the limit itself included),
 // so the first quarter hour offered is strictly after it.
-const earliestStart = () => {
+const earliestStart = (now = new Date()) => {
   const lead = Math.max(LEAD_MINUTES, priority.value.forbidTime)
-  const date = new Date(Date.now() + lead * 60_000)
+  const date = new Date(now.getTime() + lead * 60_000)
   const snap = SNAP_MINUTES * 60_000
   const rounded = Math.ceil(date.getTime() / snap) * snap
   return new Date(
