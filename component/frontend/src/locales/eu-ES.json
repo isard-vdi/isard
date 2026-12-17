@@ -1506,15 +1506,12 @@
           "description": {
             "duplicated": "Txantiloi hau beste txantiloi baten bikoizketa da eta ezin da mahaigain bihurtu. Mesedez, jarri administratzaile batekin harremanetan.",
             "dependencies": "Txantiloi honek deribatuak ditu eta ezin da mahaigain bihurtu. Mesedez, jarri administratzaile batekin harremanetan.",
-            "pending": "@:components.templates.convert-to-desktop-modal.alert.description.dependencies",
+            "pending": "Txantiloi honek beste erabiltzaile batzuen deribatuak ditu eta ezin da mahaigain bihurtu. Mesedez, jarri administratzaile batekin harremanetan.",
             "error": "Errore bat gertatu da txantiloi honen mendekotasunak egiaztatzerakoan. Mesedez, saiatu berriro geroago edo jarri administratzaile batekin harremanetan arazoa jarraitzen badu."
           }
         },
         "cancel": "Utzi",
-        "confirm": "Mahaigain bihurtu",
-        "debug-options": {
-          "copy-id": "@:components.templates.delete-confirmation-modal.debug-options.copy-id"
-        }
+        "confirm": "Mahaigain bihurtu"
       },
       "quota-exceeded-modal": {
         "title": "Txantiloi-sortze kuota gaindituta",
@@ -3644,7 +3641,14 @@
         "generic": "Ezin izan da txantiloia mahaigain bihurtu. Saiatu berriro.",
         "internal_server": "Zerbitzariaren barne errore bat gertatu da. Saiatu berriro geroago.",
         "not_found": "Ez da txantiloia aurkitu.",
-        "precondition_required": "Txantiloi honek deribatuak ditu (harekin sortutako mahaigainak, txantiloiak edo hedapenak). Ezabatu itzazu mahaigain bihurtu aurretik.",
+        "precondition_required": "Txantiloi hau ezin da orain mahaigain bihurtu. Egiaztatu geldituta dagoela, bere diskoa prest dagoela eta deribaturik ez duela, eta saiatu berriro.",
+        "storage_invalid_status_for_move": "Txantiloi honen diskoa ez dago prest, beste eragiketa batekin lanpetuta egon daiteke. Itxaron prest egon arte eta saiatu berriro.",
+        "storage_not_ready": "Txantiloi honen diskoa ez dago prest oraindik. Itxaron prest egon arte eta saiatu berriro.",
+        "desktops_not_stopped": "Martxan dagoen mahaigain bat txantiloi honen diskoa erabiltzen ari da. Gelditu eta saiatu berriro.",
+        "template_failed": "Txantiloi hau huts egindako egoeran dago eta ezin da mahaigain bihurtu. Mesedez, jarri administratzaile batekin harremanetan.",
+        "storage_not_found": "Ez da txantiloi honen diskoa aurkitu. Mesedez, jarri administratzaile batekin harremanetan.",
+        "bad_request": "Txantiloi hau ezin da mahaigain bihurtu bere egungo egoeran.",
+        "validation_error": "Izen berria ez da baliozkoa. 4 eta 50 karaktere artean izan behar ditu.",
         "storage_has_recycled_children": "Txantiloi honekin sortutako elementu batzuk oraindik zakarrontzian daude. Ezabatu itzazu behin betiko bihurtu aurretik.",
         "storage_has_children": "Txantiloi honen diskoak mendeko diskoak ditu oraindik. Kendu itzazu mahaigain bihurtu aurretik.",
         "duplicate": "Txantiloi hau beste txantiloi baten bikoizketa da eta ezin da mahaigain bihurtu.",

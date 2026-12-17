@@ -34,26 +34,6 @@ vi.mock('@/gen/oas/apiv4/@tanstack/vue-query.gen', () => ({
   convertTemplateToDesktopMutation: () => ({})
 }))
 
-// describeApiError is how every apiv4 error renders; a sentinel keeps this about showing it.
-vi.mock('@/lib/api-errors', () => ({
-  describeApiError: () => 'CONVERT_API_ERROR',
-  describeApiErrors: () => ['CONVERT_API_ERROR'],
-  apiErrorCodes: () => [],
-  describeErrorCode: () => 'CONVERT_API_ERROR',
-  errorCodeKey: () => 'generic',
-  isNameConflictError: () => false,
-  newDesktopErrorKey: () => 'generic'
-}))
-
-vi.mock('vue-i18n', () => ({
-  useI18n: () => ({
-    t: (key: string, params?: Record<string, unknown>) =>
-      params ? `${key}:${Object.values(params).join(',')}` : key,
-    d: (value: unknown) => value,
-    te: () => true
-  })
-}))
-
 vi.mock('@/lib/utils', () => ({
   cn: (...classes: unknown[]) => classes.flat().filter(Boolean).join(' '),
   copyToClipboard: vi.fn()
@@ -73,7 +53,7 @@ vi.mock('@/components/modal', () => ({
     props: ['open', 'level', 'size', 'title'],
     emits: ['close'],
     template:
-      '<div data-test="modal" :data-open="open"><slot /><div data-test="footer"><slot name="footer" /></div></div>'
+      '<div data-test="modal" :data-open="open" :data-size="size"><slot /><div data-test="footer"><slot name="footer" /></div></div>'
   }
 }))
 
@@ -111,14 +91,19 @@ vi.mock('@/components/ui/context-menu', () => ({
   ContextMenuContent: { template: '<div><slot /></div>' },
   ContextMenuItem: { template: '<div><slot /></div>' }
 }))
+// Listeners fall through to the native input, so tests drive it with setValue.
 vi.mock('@/components/input-field', () => ({
-  InputField: { props: ['modelValue'], template: '<input />' }
+  InputField: { props: ['modelValue'], template: '<input data-test="name" :value="modelValue" />' }
 }))
 vi.mock('@/components/ui/field', () => ({
   Field: { template: '<div><slot /></div>' },
   FieldContent: { template: '<div><slot /></div>' },
   FieldDescription: { template: '<div><slot /></div>' },
-  FieldError: { template: '<div><slot /></div>' },
+  FieldError: {
+    props: ['errors'],
+    template:
+      '<div data-test="field-error">{{ (errors ?? []).map((e) => e?.message ?? e).join(\' \') }}</div>'
+  },
   FieldGroup: { template: '<div><slot /></div>' },
   FieldLabel: { template: '<label><slot /></label>' },
   FieldLegend: { template: '<div><slot /></div>' },
@@ -127,23 +112,30 @@ vi.mock('@/components/ui/field', () => ({
   FieldTitle: { template: '<div><slot /></div>' }
 }))
 
-vi.mock('@tanstack/vue-form', () => ({
-  useForm: () => ({
-    Field: {
-      template:
-        "<div><slot :field=\"{ name: 'name', state: { value: '', meta: { isTouched: false, isValid: true, errors: [] } }, handleBlur: () => {}, handleChange: () => {} }\" /></div>"
-    },
-    handleSubmit: vi.fn()
-  })
-}))
 vi.mock('@/composables/useFormSchema', () => ({ provideFormSchema: vi.fn() }))
 
+import { i18n } from '@/lib/i18n'
 import TemplateToDesktopModal from './TemplateToDesktopModal.vue'
 
-const mountModal = () =>
+const { t } = i18n.global
+
+const mountModal = (templateName = 'My template') =>
   mount(TemplateToDesktopModal, {
-    props: { open: true, templateId: 'tpl', templateName: 'My template' }
+    props: { open: true, templateId: 'tpl', templateName },
+    global: { plugins: [i18n] }
   })
+
+const convertible = () => ({
+  domains: [{ id: 'tpl', kind: 'template', name: 'My template', user: 'me' }],
+  deployments: [],
+  pending: false,
+  is_duplicated: false
+})
+
+const derivativesMessage = () =>
+  t('components.templates.convert-to-desktop-modal.alert.description.dependencies')
+const submitButton = (w: ReturnType<typeof mountModal>) =>
+  w.findAll('[data-test="footer"] button')[1]
 
 beforeEach(() => {
   treeData.value = undefined
@@ -154,6 +146,7 @@ beforeEach(() => {
   convertIsError.value = false
   convertError.value = null
   mutateMock.mockReset()
+  mutateAsyncMock.mockReset()
 })
 
 describe('TemplateToDesktopModal', () => {
@@ -174,18 +167,52 @@ describe('TemplateToDesktopModal', () => {
   })
 
   it('shows the API error when the conversion is refused', async () => {
-    treeData.value = {
-      domains: [{ id: 'tpl' }],
-      deployments: [],
-      pending: false,
-      is_duplicated: false
-    }
+    treeData.value = convertible()
     convertIsError.value = true
-    convertError.value = { description_code: 'template_has_derivatives' }
+    convertError.value = { error: 'not_found', description_code: 'not_found' }
 
     const wrapper = mountModal()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('CONVERT_API_ERROR')
+    expect(wrapper.text()).toContain(t('api.convert-template.errors.not_found'))
+  })
+
+  it('explains a disk that is not ready instead of blaming derivatives', async () => {
+    treeData.value = convertible()
+    convertIsError.value = true
+    convertError.value = {
+      error: 'precondition_required',
+      description_code: 'storage_invalid_status_for_move'
+    }
+
+    const wrapper = mountModal()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(
+      t('api.convert-template.errors.storage_invalid_status_for_move')
+    )
+    expect(wrapper.text()).not.toMatch(/has derivatives/i)
+  })
+
+  it('does not blame derivatives for an unknown precondition', async () => {
+    treeData.value = convertible()
+    convertIsError.value = true
+    convertError.value = { error: 'precondition_required', description_code: 'something_new' }
+
+    const wrapper = mountModal()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(t('api.convert-template.errors.precondition_required'))
+    expect(wrapper.text()).not.toMatch(/has derivatives/i)
+  })
+
+  it("tells derivatives of other users apart from the caller's own", () => {
+    treeData.value = { ...convertible(), domains: [{ id: 'tpl' }, {}], pending: true }
+
+    const wrapper = mountModal()
+
+    const pending = t('components.templates.convert-to-desktop-modal.alert.description.pending')
+    expect(pending).not.toBe(derivativesMessage())
+    expect(wrapper.text()).toContain(pending)
   })
 })

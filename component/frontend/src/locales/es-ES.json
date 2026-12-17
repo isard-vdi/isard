@@ -2589,15 +2589,12 @@
           "description": {
             "duplicated": "Esta plantilla es una copia de otra plantilla y no se puede convertir en un escritorio. Por favor, contacta con un administrador.",
             "dependencies": "Esta plantilla tiene derivados y no se puede convertir en un escritorio. Por favor, contacta con un administrador.",
-            "pending": "@:components.templates.convert-to-desktop-modal.alert.description.dependencies",
+            "pending": "Esta plantilla tiene derivados que pertenecen a otros usuarios y no se puede convertir en escritorio. Por favor, contacta con un administrador.",
             "error": "Hubo un error al comprobar las dependencias de esta plantilla. Por favor, inténtalo de nuevo más tarde o contacta con un administrador si el problema persiste."
           }
         },
         "cancel": "Cancelar",
-        "confirm": "Convertir en escritorio",
-        "debug-options": {
-          "copy-id": "@:components.templates.delete-confirmation-modal.debug-options.copy-id"
-        }
+        "confirm": "Convertir en escritorio"
       },
       "quota-exceeded-modal": {
         "title": "Cuota de creación de plantillas superada",
@@ -3583,7 +3580,14 @@
         "generic": "No se ha podido convertir la plantilla en escritorio. Inténtalo de nuevo.",
         "internal_server": "Se ha producido un error interno del servidor. Inténtalo de nuevo más tarde.",
         "not_found": "No se ha encontrado la plantilla.",
-        "precondition_required": "Esta plantilla tiene derivados (escritorios, plantillas o despliegues creados a partir de ella). Elimínalos antes de convertirla en escritorio.",
+        "precondition_required": "Ahora mismo esta plantilla no se puede convertir en escritorio. Comprueba que esté detenida, que su disco esté listo y que no tenga derivados, y vuelve a intentarlo.",
+        "storage_invalid_status_for_move": "El disco de esta plantilla no está listo, puede que esté ocupado con otra operación. Espera a que esté listo y vuelve a intentarlo.",
+        "storage_not_ready": "El disco de esta plantilla aún no está listo. Espera a que esté listo y vuelve a intentarlo.",
+        "desktops_not_stopped": "El disco de esta plantilla lo está usando un escritorio arrancado. Detenlo y vuelve a intentarlo.",
+        "template_failed": "Esta plantilla está en estado fallido y no se puede convertir en escritorio. Por favor, contacta con un administrador.",
+        "storage_not_found": "No se ha encontrado el disco de esta plantilla. Por favor, contacta con un administrador.",
+        "bad_request": "Esta plantilla no se puede convertir en escritorio en su estado actual.",
+        "validation_error": "El nuevo nombre no es válido. Debe tener entre 4 y 50 caracteres.",
         "storage_has_recycled_children": "Hay elementos creados a partir de esta plantilla que aún están en la papelera. Elimínalos definitivamente antes de convertirla.",
         "storage_has_children": "El disco de esta plantilla aún tiene discos dependientes. Elimínalos antes de convertirla en escritorio.",
         "duplicate": "Esta plantilla es un duplicado de otra plantilla y no se puede convertir en escritorio.",

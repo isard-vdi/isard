@@ -1554,15 +1554,12 @@
           "description": {
             "duplicated": "This template is a duplicate of another template and cannot be converted to a desktop. Please contact an administrator.",
             "dependencies": "This template has derivatives and cannot be converted to a desktop. Please contact an administrator.",
-            "pending": "@:components.templates.convert-to-desktop-modal.alert.description.dependencies",
+            "pending": "This template has derivatives that belong to other users, so it cannot be converted to a desktop. Please contact an administrator.",
             "error": "There was an error checking the dependencies of this template. Please try again later or contact an administrator if the problem persists."
           }
         },
         "cancel": "Cancel",
-        "confirm": "Convert to Desktop",
-        "debug-options": {
-          "copy-id": "@:components.templates.delete-confirmation-modal.debug-options.copy-id"
-        }
+        "confirm": "Convert to Desktop"
       },
       "quota-exceeded-modal": {
         "title": "Template creation quota exceeded",
@@ -3720,7 +3717,14 @@
         "generic": "The template could not be converted to a desktop. Please try again.",
         "internal_server": "An internal server error occurred. Please try again later.",
         "not_found": "The template was not found.",
-        "precondition_required": "This template has derivatives (desktops, templates or deployments created from it). Delete them before converting it to a desktop.",
+        "precondition_required": "This template cannot be converted to a desktop right now. Check that it is stopped, that its disk is ready and that it has no derivatives, then try again.",
+        "storage_invalid_status_for_move": "The disk of this template is not ready, it may be busy with another operation. Wait until it is ready and try again.",
+        "storage_not_ready": "The disk of this template is not ready yet. Wait until it is ready and try again.",
+        "desktops_not_stopped": "The disk of this template is in use by a running desktop. Stop it and try again.",
+        "template_failed": "This template is in a failed state and cannot be converted to a desktop. Please contact an administrator.",
+        "storage_not_found": "The disk of this template was not found. Please contact an administrator.",
+        "bad_request": "This template cannot be converted to a desktop in its current state.",
+        "validation_error": "The new name is not valid. It must be between 4 and 50 characters long.",
         "storage_has_recycled_children": "Some items created from this template are still in the recycle bin. Delete them permanently before converting it.",
         "storage_has_children": "The disk of this template still has dependent disks. Remove them before converting it to a desktop.",
         "duplicate": "This template is a duplicate of another template and cannot be converted to a desktop.",
