@@ -429,6 +429,8 @@ test.describe('Bookings summary', () => {
     })
     const next = page.getByRole('button', { name: 'Next' })
     await next.click()
+    // The next month's grid can still show the last days of this one, and the booking with them.
+    await next.click()
 
     await expect(page.locator('[data-slot="booking-summary-loading"]')).toHaveCount(0)
     await expect(page.locator('[data-slot="scheduler-heading"]')).toBeVisible()
