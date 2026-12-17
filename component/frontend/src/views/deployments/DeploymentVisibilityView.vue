@@ -593,7 +593,7 @@ const goBack = () =>
 
     <template v-else-if="filteredUsers.length > 0">
       <DataTable
-        class="overflow-hidden p-0 pb-4 [&>:last-child]:px-6"
+        class="overflow-clip p-0 pb-4 [&>:last-child]:px-6"
         :rows="filteredUsers"
         :headers="header"
         cell-class="h-16"
