@@ -1516,6 +1516,12 @@ const missingCardRows = computed(() => {
     @submit="onChangeAndStartSubmit"
   />
 
+  <AdvancedOptionsModal
+    :open="advancedOptionsDesktop !== null"
+    :desktop="advancedOptionsDesktop ?? undefined"
+    @close="advancedOptionsDesktop = null"
+  />
+
   <main v-if="route.params.desktopId" class="flex w-full flex-1 items-center justify-center">
     <EmptyState
       v-if="routeDesktop"
@@ -1919,11 +1925,5 @@ const missingCardRows = computed(() => {
         </div>
       </template>
     </div>
-
-    <AdvancedOptionsModal
-      :open="advancedOptionsDesktop !== null"
-      :desktop="advancedOptionsDesktop ?? undefined"
-      @close="advancedOptionsDesktop = null"
-    />
   </main>
 </template>
