@@ -107,8 +107,10 @@ export class BookingUtils {
       } else if (event.end === '') { // Single click
         return DateUtils.dateIsBefore(event.start, item.start) || DateUtils.dateIsAfter(event.start, item.end)
       } else { // Click and drag or modal return
-        const eventIsBefore = DateUtils.dateIsBefore(event.end, item.start)
-        const eventIsAfter = DateUtils.dateIsAfter(event.start, item.end)
+        // Inclusive: a booking that only touches another (end == start) does
+        // not overlap it, and the server accepts it too.
+        const eventIsBefore = DateUtils.dateIsSameOrBefore(event.end, item.start)
+        const eventIsAfter = DateUtils.dateIsSameOrAfter(event.start, item.end)
 
         return eventIsBefore || eventIsAfter
       }

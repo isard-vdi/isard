@@ -1564,6 +1564,13 @@
     }
   },
   "errors": {
+    "booking_exceeds_max_time": "La reserva supera el temps màxim permès",
+    "invalid_booking_date": "La data de la reserva no és vàlida",
+    "deployment_reservables_not_equal": "Tots els escriptoris del desplegament han de tenir els mateixos reservables",
+    "subitem_not_enabled_on_item": "Aquest perfil no està habilitat en el recurs seleccionat",
+    "insufficient_permissions": "No tens prou permisos per a aquesta acció",
+    "not_enough_rights_booking": "Es requereixen més permisos per accedir a aquesta reserva",
+    "not_enough_time_to_start": "No queda prou temps per iniciar abans que acabi la reserva",
     "storage_no_consumer_retry_later": "L'emmagatzematge no pot acceptar noves peticions temporalment. Torna-ho a provar d'aquí a uns moments.",
     "service_temporarily_unavailable": "El servei no està disponible temporalment. Torna-ho a provar d'aquí a uns minuts.",
     "desktop_new_user_quota_exceeded": "Has excedit la teva quota per a crear nous escriptoris. Cal que eliminis algun escriptori per a poder crear-ne de nous.",

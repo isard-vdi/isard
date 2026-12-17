@@ -521,6 +521,29 @@ backend.
 
 ---
 
+## Scenario 8 — *a refused booking reads as a sentence, not as its code*
+
+The backend answers a refused booking with a `description_code`. For
+`booking_exceeds_max_time`, `invalid_booking_date`,
+`subitem_not_enabled_on_item` and `not_enough_rights_booking`, the error
+toast shows the translated `errors.<code>` and never the bare code. The
+POST is answered by the test (a 428 with the code), so every code is
+checked without building the state that produces it.
+
+## Scenario 9 — *a booking that touches another at its end is accepted*
+
+Two bookings on the same desktop, the second starting exactly when the
+first ends. The frontend does not read them as overlapping: it sends the
+second POST, the backend accepts it, and both are painted.
+
+## Scenario 10 — *a manager with plannings has one bookings menu entry*
+
+With `show_bookings_button` and `show_gpu_plannings` on, a manager sees a
+single **Bookings** entry in the navbar: the dropdown holding the summary
+and the planning, not a plain entry beside it.
+
+---
+
 ## Cleanup (afterEach)
 
 Cleanup order is the inverse of creation, to avoid 4xx from

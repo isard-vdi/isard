@@ -445,6 +445,135 @@ test.describe('Vue 2 — Bookings (admin per-worker)', () => {
 // Role-specific scenarios (serial — per-worker user_e2e_NN)
 // =================================================================
 
+// =================================================================
+// Error codes, boundaries and the manager menu
+// =================================================================
+
+test.describe('Vue 2 — Bookings errors and boundaries (admin per-worker)', () => {
+  test.afterEach(async ({ apiv4Admin }, testInfo) => {
+    await cleanupTrackedResources(apiv4Admin, testInfo)
+  })
+
+  async function bookableDesktop(apiv4, testInfo, adminPerWorker, suffix) {
+    const templateId = await templateIdFor(apiv4, adminPerWorker.username)
+    return createDesktopAndTrack(apiv4, testInfo, {
+      template_id: templateId,
+      name: desktopName(testInfo, suffix),
+      description: 'e2e vue2 bookings spec',
+      persistent: true,
+      reservables: { vgpus: [VGPU_SHARED_USER] },
+    })
+  }
+
+  // ---------------------------------------------------------------
+  // S8: each booking error code the backend answers with reads as its
+  //     translated sentence, never as the bare code.
+  // ---------------------------------------------------------------
+  for (const code of [
+    'booking_exceeds_max_time',
+    'invalid_booking_date',
+    'subitem_not_enabled_on_item',
+    'not_enough_rights_booking',
+  ]) {
+    test(`S8 admin: a refused booking says ${code} in words`, async ({
+      authenticatedPage: page,
+      apiv4Admin: apiv4,
+      adminPerWorker,
+    }, testInfo) => {
+      const desktop = await bookableDesktop(apiv4, testInfo, adminPerWorker, 's8')
+      await page.route(`**${BOOKING_EVENT_URL}`, (route) =>
+        route.request().method() === 'POST'
+          ? route.fulfill({
+              status: 428,
+              contentType: 'application/json',
+              body: JSON.stringify({ error: 'precondition_required', description_code: code }),
+            })
+          : route.continue(),
+      )
+      await gotoBooking(page, desktop.id)
+      const win = workerBookingWindow(testInfo.workerIndex)
+      await showWeekOf(page, new Date(win.start).getTime(), ITEM_BOOKINGS_URL_RE)
+      await setCreateModal(page, new Date(win.start).getTime(), new Date(win.end).getTime())
+      await pressCreate(page, `e2e-vue2-s8-${testInfo.workerIndex}-${Date.now()}`)
+
+      const sentence = await appI18n(page, `errors.${code}`)
+      expect(sentence, `errors.${code} has no translation`).not.toBe(`errors.${code}`)
+      const toast = page.locator('.snotifyToast.snotify-error').first()
+      await expect(toast).toBeVisible({ timeout: 10000 })
+      await expect(toast).toContainText(sentence)
+      await expect(toast).not.toContainText(code)
+      await page.unrouteAll({ behavior: 'ignoreErrors' })
+    })
+  }
+
+  // ---------------------------------------------------------------
+  // S9: a booking that starts exactly when another ends only touches
+  //     it: the frontend sends it and the backend accepts it.
+  // ---------------------------------------------------------------
+  test('S9 admin: a booking touching another at its end is created', async ({
+    authenticatedPage: page,
+    apiv4Admin: apiv4,
+    adminPerWorker,
+  }, testInfo) => {
+    const desktop = await bookableDesktop(apiv4, testInfo, adminPerWorker, 's9')
+    await gotoBooking(page, desktop.id)
+    const first = workerBookingWindow(testInfo.workerIndex)
+    const start = new Date(first.start).getTime()
+    const end = new Date(first.end).getTime()
+    await showWeekOf(page, start, ITEM_BOOKINGS_URL_RE)
+
+    for (const [from, to, suffix] of [
+      [start, end, 'a'],
+      [end, end + (end - start), 'b'],
+    ]) {
+      await setCreateModal(page, from, to)
+      const title = `e2e-vue2-s9${suffix}-${testInfo.workerIndex}-${Date.now()}`
+      const post = watchBookingPost(page)
+      const postPromise = page.waitForResponse(
+        (r) => r.url().endsWith(BOOKING_EVENT_URL) && r.request().method() === 'POST',
+        { timeout: 15000 },
+      )
+      await pressCreate(page, title)
+      const resp = await postPromise
+      post.stop()
+      expect(post.count, `booking ${suffix} was sent once`).toBe(1)
+      expect(resp.status(), `booking ${suffix} must be accepted`).toBeLessThan(400)
+      const body = await resp.json().catch(() => ({}))
+      if (body?.id) track(testInfo, 'booking-id', body.id)
+      await expect(page.locator('#eventModal')).toBeHidden({ timeout: 5000 })
+      await expect(bookingEventByTitle(page, title)).toBeVisible({ timeout: 10000 })
+    }
+  })
+})
+
+// ---------------------------------------------------------------
+// S10: a manager who can see the plannings gets one bookings entry, a
+//      dropdown with the summary and the planning, not two entries.
+// ---------------------------------------------------------------
+test.describe('Vue 2 — Bookings menu (manager)', () => {
+  test('S10 manager with plannings: a single bookings entry in the navbar', async ({
+    managerE2EPage: page,
+  }) => {
+    await page.route('**/item/user/get-config', async (route) => {
+      const resp = await route.fetch()
+      const json = await resp.json().catch(() => ({}))
+      json.show_bookings_button = true
+      json.show_gpu_plannings = true
+      await route.fulfill({ response: resp, json })
+    })
+    await page.goto('/desktops')
+    const label = await appI18n(page, 'components.navbar.bookings.text')
+    const entries = page.locator('#navbar .nav-item, nav .nav-item').filter({ hasText: label })
+    await expect(entries.first()).toBeVisible({ timeout: 15000 })
+    await expect(entries).toHaveCount(1)
+    await entries.first().locator('a').first().click()
+    await expect(
+      page.getByText(await appI18n(page, 'components.navbar.bookings.planning')).first(),
+    ).toBeVisible()
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+  })
+})
+
 test.describe('Vue 2 — Bookings (user — serial)', () => {
   test.describe.configure({ mode: 'serial' })
 

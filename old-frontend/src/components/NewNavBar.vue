@@ -91,7 +91,7 @@
               {{ $t("components.navbar.deployments") }}
             </b-nav-item>
             <b-nav-item
-              v-if="getConfig.showBookingsButton && getUser.role_id !== 'admin'"
+              v-if="getConfig.showBookingsButton && getUser.role_id !== 'admin' && !(getUser.role_id === 'manager' && getConfig.showGpuPlannings)"
               active-class="active"
               @click="menuGoToBookingSummary()"
             >
