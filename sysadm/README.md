@@ -206,14 +206,32 @@ sudo nohup bash sysadm/migrate-prometheus-to-victoriametrics.sh \
 
 ### Published port
 
-On multi-node deployments the metrics backend is published on the infrastructure IP for
-remote-write clients. That port is **kept at `9090`** (the legacy Prometheus port) mapped to
-VictoriaMetrics' internal `8428`, so existing remote-write clients, firewall rules and monitor
-gateways keep working across the upgrade with no infrastructure change. VictoriaMetrics still
-listens on its native `8428` inside the container (the grafana datasource and alloy remote-write
-use `8428`); only the host publish is remapped. Neither is reachable through
+On multi-node deployments the metrics and logs backends are published on the infrastructure IP
+for the Alloy of the other nodes. Both ports are **kept at `9090`** (the legacy Prometheus port)
+and `3100` (Loki), so existing addresses and firewall rules keep working, but both now lead to
+the monitor gate (`isard-monitor-gate`, port `8427` inside), which routes by path and asks for a
+credential: `isard-writer` may only push, `isard-reader` may only query, `isard-backup` may only
+snapshot and flush, and nobody may delete. VictoriaMetrics, Loki and vmalert sit on the internal
+`isard-monitor` network, where nothing but the gate reaches them; from the monitor host itself
+their container IPs still answer, which is how this script imports. Neither is reachable through
 the HTTPS portal: `/victoriametrics`, `/prometheus` and `/loki` answer 404, and people read the
 data through Grafana.
+
+### The consulta user (for people)
+
+`isard-consulta` (name in `MONITOR_CONSULTA_USER`, password in `MONITOR_CONSULTA_PASSWORD`) lets Development
+read the metrics and logs of an installation without the Grafana credential. Reach the published ports `9090`
+(VictoriaMetrics) and `3100` (Loki) through an SSH tunnel to the monitor host, never from outside the
+infrastructure network.
+
+- **It can**: everything `isard-reader` can query, Loki live tail included, plus the VictoriaMetrics web UI
+  (`GET /vmui` and the static files under it).
+- **It cannot**: write or push, snapshot or flush, delete, or reach any other admin path (`/api/v1/admin/...`,
+  `/-/reload`, `/config`...): all answer 403. `isard-reader` does not get `/vmui`.
+- **Where the password comes from**: `build.sh` generates it (64 hex) on the node that runs apiv4 and writes it
+  to `isardvdi.cfg`; only the monitor gate container receives it. Read it from that cfg on the monitor node.
+- **Never give a person** the `MONITOR_READ_PASSWORD` (Grafana and isard-stats-go use it) or the
+  `MONITOR_WRITE_PASSWORD` (every node's Alloy uses it): hand over the consulta one only.
 
 > **Non-standard monitor layouts (e.g. a hand-built VictoriaMetrics using a `vmdata` volume
 > and publishing on a custom port as a remote-write gateway) do NOT match the standard

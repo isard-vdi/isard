@@ -1,3 +1,13 @@
+networks:
+  isard-monitor:
+    name: isard-monitor
+    driver: bridge
+    # Loki and VictoriaMetrics take no authentication: only the gate may stand on both networks
+    internal: true
+    ipam:
+      config:
+        - subnet: ${DOCKER_NET_MONITOR:-172.31.254}.0/24
+
 services:
   isard-grafana:
     container_name: isard-grafana
@@ -19,8 +29,10 @@ services:
     environment:
       DOMAIN:
       API_ISARDVDI_SECRET: "${API_ISARDVDI_SECRET}"
-      VICTORIAMETRICS_ADDRESS: "${VICTORIAMETRICS_ADDRESS:-${PROMETHEUS_ADDRESS:-http://isard-victoriametrics:8428}}"
-      LOKI_ADDRESS: "${LOKI_ADDRESS:-http://isard-loki:3100}"
+      VICTORIAMETRICS_ADDRESS: "${VICTORIAMETRICS_ADDRESS:-${PROMETHEUS_ADDRESS:-http://isard-monitor-gate:8427}}"
+      LOKI_ADDRESS: "${LOKI_ADDRESS:-http://isard-monitor-gate:8427}"
+      MONITOR_READ_USER: isard-reader
+      MONITOR_READ_PASSWORD: "${MONITOR_READ_PASSWORD:-}"
       PYROSCOPE_ADDRESS: "${PYROSCOPE_ADDRESS:-http://isard-pyroscope:4040}"
       GRAFANA_TELEGRAM_CHAT_ID: "${GRAFANA_TELEGRAM_CHAT_ID}"
       GRAFANA_TELEGRAM_TOKEN: "${GRAFANA_TELEGRAM_TOKEN}"
@@ -39,8 +51,7 @@ services:
         max-file: "5"
         tag: "{{.ImageName}}|{{.Name}}|{{.ImageFullID}}|{{.FullID}}"
     networks:
-      isard-network:
-        ipv4_address: ${DOCKER_NET:-172.31.255}.68
+      isard-monitor: {}
     restart: unless-stopped
     command: >-
       -storageDataPath=/victoria-metrics-data
@@ -60,8 +71,7 @@ services:
         max-file: "5"
         tag: "{{.ImageName}}|{{.Name}}|{{.ImageFullID}}|{{.FullID}}"
     networks:
-      isard-network:
-        ipv4_address: ${DOCKER_NET:-172.31.255}.69
+      isard-monitor: {}
     volumes:
       - ${BUILD_ROOT_PATH}/docker/vmalert/rules:/etc/vmalert/rules:ro
       - /etc/localtime:/etc/localtime:ro
@@ -92,8 +102,45 @@ services:
         max-file: "5"
         tag: "{{.ImageName}}|{{.Name}}|{{.ImageFullID}}|{{.FullID}}"
     networks:
-      isard-network:
-        ipv4_address: ${DOCKER_NET:-172.31.255}.67
+      isard-monitor: {}
     restart: unless-stopped
     stop_grace_period: 120s
     command: --config.file=/etc/loki/local-config.yaml --store.retention=${LOKI_RETENTION_TIME:-40d}
+
+  isard-monitor-gate:
+    container_name: isard-monitor-gate
+    image: haproxy:lts-alpine3.24@sha256:93a44f8c41de9ff3b7590316dc940d160544c537d04cc737dfbb6ae5769e13f4
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+        tag: "{{.ImageName}}|{{.Name}}|{{.ImageFullID}}|{{.FullID}}"
+    networks:
+      isard-network:
+        ipv4_address: ${DOCKER_NET:-172.31.255}.70
+      isard-monitor: {}
+    volumes:
+      - ${BUILD_ROOT_PATH}/docker/monitor-gate/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - /etc/localtime:/etc/localtime:ro
+    restart: unless-stopped
+    environment:
+      MONITOR_WRITE_USER: isard-writer
+      MONITOR_WRITE_PASSWORD: "${MONITOR_WRITE_PASSWORD:-}"
+      MONITOR_READ_USER: isard-reader
+      MONITOR_READ_PASSWORD: "${MONITOR_READ_PASSWORD:-}"
+      MONITOR_BACKUP_USER: isard-backup
+      MONITOR_BACKUP_PASSWORD: "${MONITOR_BACKUP_PASSWORD:-}"
+      MONITOR_CONSULTA_USER: "${MONITOR_CONSULTA_USER:-isard-consulta}"
+      MONITOR_CONSULTA_PASSWORD: "${MONITOR_CONSULTA_PASSWORD:-}"
+      GATE_VICTORIAMETRICS_ADDR: isard-victoriametrics:8428
+      GATE_LOKI_ADDR: isard-loki:3100
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8427/-/gate/health"]
+      start_period: 10s
+      interval: 10s
+
+  isard-grafana-alloy:
+    networks:
+      # Only to scrape the /metrics of Loki and vmalert, which no longer stand on isard-network
+      isard-monitor: {}

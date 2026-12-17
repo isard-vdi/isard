@@ -222,6 +222,14 @@ test-vmalert:
 ci-test-ovs-behaviour:
 	python3 -m pytest testing/ovs -q --tb=short --junitxml=testing/ovs/report.xml
 
+# The monitor gate, booted for real in front of stand-in backends, under the
+# HAProxy image docker-compose-parts/monitor.yml runs it with.
+.PHONY: test-monitor-gate
+test-monitor-gate:
+	@IMAGE=$$(sed -n '/^  isard-monitor-gate:/,/^ *image:/s/^ *image: *//p' docker-compose-parts/monitor.yml); \
+	[ -n "$$IMAGE" ] || { echo "cannot read the gate image from docker-compose-parts/monitor.yml"; exit 1; }; \
+	docker run --rm --entrypoint sh -v "$$(pwd)/docker/monitor-gate:/gate:ro" "$$IMAGE" /gate/tests/run.sh
+
 # Recovery-trap suite for docker/storage/utils/sparsify. Pure bash, so pytest
 # never sees it, and it needs real qcow2 images and a live lock holder: qemu-img
 # and qemu-io must exist.

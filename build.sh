@@ -278,9 +278,9 @@ flavour_parts(){
 	esac
 }
 
-SECRET_NAMES="API_ISARDVDI_SECRET API_HYPERVISORS_SECRET REDIS_PASSWORD RETHINKDB_ADMIN_PASSWORD RETHINKDB_APIV4_PASSWORD RETHINKDB_ENGINE_PASSWORD RETHINKDB_WEBAPP_PASSWORD RETHINKDB_SCHEDULER_PASSWORD RETHINKDB_SOCKETIO_PASSWORD RETHINKDB_CHANGEFEED_PASSWORD RETHINKDB_CHANGE_HANDLER_PASSWORD RETHINKDB_VPN_PASSWORD RETHINKDB_AUTHENTICATION_PASSWORD RETHINKDB_BASTION_PASSWORD RETHINKDB_ORCHESTRATOR_PASSWORD RETHINKDB_STORAGE_PASSWORD RETHINKDB_BACKUP_PASSWORD RETHINKDB_STATS_PASSWORD RETHINKDB_CONSULTA_PASSWORD"
+SECRET_NAMES="API_ISARDVDI_SECRET API_HYPERVISORS_SECRET REDIS_PASSWORD RETHINKDB_ADMIN_PASSWORD RETHINKDB_APIV4_PASSWORD RETHINKDB_ENGINE_PASSWORD RETHINKDB_WEBAPP_PASSWORD RETHINKDB_SCHEDULER_PASSWORD RETHINKDB_SOCKETIO_PASSWORD RETHINKDB_CHANGEFEED_PASSWORD RETHINKDB_CHANGE_HANDLER_PASSWORD RETHINKDB_VPN_PASSWORD RETHINKDB_AUTHENTICATION_PASSWORD RETHINKDB_BASTION_PASSWORD RETHINKDB_ORCHESTRATOR_PASSWORD RETHINKDB_STORAGE_PASSWORD RETHINKDB_BACKUP_PASSWORD RETHINKDB_STATS_PASSWORD RETHINKDB_CONSULTA_PASSWORD MONITOR_WRITE_PASSWORD MONITOR_READ_PASSWORD MONITOR_BACKUP_PASSWORD MONITOR_CONSULTA_PASSWORD"
 # Spliced unquoted into URLs and configuration files, and kept from the services that take the whole cfg
-PLAIN_SECRET_NAMES="RETHINKDB_ADMIN_PASSWORD RETHINKDB_APIV4_PASSWORD RETHINKDB_ENGINE_PASSWORD RETHINKDB_WEBAPP_PASSWORD RETHINKDB_SCHEDULER_PASSWORD RETHINKDB_SOCKETIO_PASSWORD RETHINKDB_CHANGEFEED_PASSWORD RETHINKDB_CHANGE_HANDLER_PASSWORD RETHINKDB_VPN_PASSWORD RETHINKDB_AUTHENTICATION_PASSWORD RETHINKDB_BASTION_PASSWORD RETHINKDB_ORCHESTRATOR_PASSWORD RETHINKDB_STORAGE_PASSWORD RETHINKDB_BACKUP_PASSWORD RETHINKDB_STATS_PASSWORD RETHINKDB_CONSULTA_PASSWORD"
+PLAIN_SECRET_NAMES="RETHINKDB_ADMIN_PASSWORD RETHINKDB_APIV4_PASSWORD RETHINKDB_ENGINE_PASSWORD RETHINKDB_WEBAPP_PASSWORD RETHINKDB_SCHEDULER_PASSWORD RETHINKDB_SOCKETIO_PASSWORD RETHINKDB_CHANGEFEED_PASSWORD RETHINKDB_CHANGE_HANDLER_PASSWORD RETHINKDB_VPN_PASSWORD RETHINKDB_AUTHENTICATION_PASSWORD RETHINKDB_BASTION_PASSWORD RETHINKDB_ORCHESTRATOR_PASSWORD RETHINKDB_STORAGE_PASSWORD RETHINKDB_BACKUP_PASSWORD RETHINKDB_STATS_PASSWORD RETHINKDB_CONSULTA_PASSWORD MONITOR_WRITE_PASSWORD MONITOR_READ_PASSWORD MONITOR_BACKUP_PASSWORD MONITOR_CONSULTA_PASSWORD"
 
 default_secret(){
 	# Anchored: the example also names the secrets in comments
@@ -335,7 +335,7 @@ secret_unused_by_part(){
 		API_ISARDVDI_SECRET:storage | REDIS_PASSWORD:storage)
 			[ "${REDIS_WORKERS:-1}" = "0" ]
 			;;
-		API_ISARDVDI_SECRET:stats)
+		API_ISARDVDI_SECRET:stats | MONITOR_READ_PASSWORD:stats)
 			case "${STATS_FLAVOUR:-$FLAVOUR}" in
 				all-in-one | web | web+*) return 1 ;;
 			esac
@@ -346,6 +346,9 @@ secret_unused_by_part(){
 			;;
 		RETHINKDB_BACKUP_PASSWORD:backupninja)
 			[ "${BACKUP_DB_ENABLED:-false}" != "true" ]
+			;;
+		MONITOR_BACKUP_PASSWORD:backupninja)
+			[ "${BACKUP_STATS_ENABLED:-false}" != "true" ]
 			;;
 		*)
 			return 1
@@ -387,6 +390,19 @@ check_secret_charset(){
 		case "$value" in
 			*[!A-Za-z0-9._~-]*)
 				echo "ERROR: $secret_name may only hold letters, digits and . _ ~ - (it goes unquoted into URLs and configuration files)." >&2
+				exit 1
+				;;
+		esac
+	done
+}
+
+check_monitor_addresses(){
+	for address in "${VICTORIAMETRICS_ADDRESS:-${PROMETHEUS_ADDRESS:-}}" "${LOKI_ADDRESS:-}"
+	do
+		case "$address" in
+			*isard-victoriametrics* | *isard-loki*)
+				echo "ERROR: VICTORIAMETRICS_ADDRESS, PROMETHEUS_ADDRESS or LOKI_ADDRESS names a container only the monitor gate reaches now." >&2
+				echo "       Remove the line to use http://isard-monitor-gate:8427, or point it at http://<monitor host>:9090 or :3100." >&2
 				exit 1
 				;;
 		esac
@@ -579,8 +595,7 @@ flavour(){
 		# Check for monitor service (contains loki and victoriametrics)
 		if echo "$parts" | grep -q "\(^\|\s\)monitor\(\s\|$\)"; then
 			parts="$parts monitor.infrastructure-ports"
-			echo "      - Loki port 3100 exposed on $INFRASTRUCTURE_HOST_IP"
-			echo "      - VictoriaMetrics port 9090 exposed on $INFRASTRUCTURE_HOST_IP"
+			echo "      - Monitor gate (Loki and VictoriaMetrics) on ports 3100 and 9090 of $INFRASTRUCTURE_HOST_IP"
 		fi
 		# Pyroscope (only present on monitor/all-in-one when PYROSCOPE_EBPF=true)
 		# needs its ingest port reachable so remote flavours can ship eBPF profiles.
@@ -806,6 +821,7 @@ create_docker_compose_file(){
 	fi
 
 	check_secret_charset
+	check_monitor_addresses
 	# Images carry no secrets, so building them needs none
 	[ "$USAGE" = "build" ] || require_secrets "$config_file" $parts
 
@@ -1063,7 +1079,7 @@ notify_prometheus_migration_pending() {
 		case "$PROMETHEUS_ADDRESS" in
 		*isard-prometheus*)
 			echo "WARNING: PROMETHEUS_ADDRESS references the removed isard-prometheus and VICTORIAMETRICS_ADDRESS is not set." >&2
-			echo "         Unset the PROMETHEUS_ADDRESS variable or set VICTORIAMETRICS_ADDRESS=http://isard-victoriametrics:8428 in isardvdi.cfg." >&2
+			echo "         Unset the PROMETHEUS_ADDRESS variable in isardvdi.cfg." >&2
 			;;
 		esac
 	fi

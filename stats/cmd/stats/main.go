@@ -86,6 +86,14 @@ func hasWeb(flavour string) bool {
 	}
 }
 
+func newLokiClient(auth cfg.IsardvdiAuthentication) *lokiCli.DefaultClient {
+	return &lokiCli.DefaultClient{
+		Address:  auth.LokiAddress,
+		Username: auth.LokiUsername,
+		Password: auth.LokiPassword,
+	}
+}
+
 func startCollectors(ctx context.Context, cfg cfg.Cfg, log *zerolog.Logger) ([]collector.Collector, *collector.LibvirtPool, *collector.SSHPool) {
 	domain := hasHypervisor(cfg.Flavour) && cfg.Collectors.Domain.Enable
 	hypervisor := hasHypervisor(cfg.Flavour) && cfg.Collectors.Hypervisor.Enable
@@ -193,8 +201,7 @@ func startCollectors(ctx context.Context, cfg cfg.Cfg, log *zerolog.Logger) ([]c
 	}
 
 	if isardvdiAuthentication {
-		cli := &lokiCli.DefaultClient{Address: cfg.Collectors.IsardVDIAuthentication.LokiAddress}
-		a := collector.NewIsardVDIAuthentication(log, cli)
+		a := collector.NewIsardVDIAuthentication(log, newLokiClient(cfg.Collectors.IsardVDIAuthentication))
 		collectors = append(collectors, a)
 	}
 
