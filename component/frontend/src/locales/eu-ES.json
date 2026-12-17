@@ -1535,7 +1535,8 @@
           "user": "Erabiltzailea"
         },
         "copy-id": "Kopiatu IDa",
-        "redacted": "eta zureak ez diren {count} elementu gehiago | eta zureak ez diren {count} elementu gehiago"
+        "redacted": "eta zureak ez diren {count} elementu gehiago | eta zureak ez diren {count} elementu gehiago",
+        "not-yours": "Txantiloi honek beste erabiltzaile baten {count} deribatu du. | Txantiloi honek beste erabiltzaile batzuen {count} deribatu ditu."
       }
     },
     "domain": {

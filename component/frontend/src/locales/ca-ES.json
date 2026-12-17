@@ -2418,7 +2418,8 @@
           "user": "Usuari"
         },
         "copy-id": "Copia l'ID",
-        "redacted": "i {count} element més que no és teu | i {count} elements més que no són teus"
+        "redacted": "i {count} element més que no és teu | i {count} elements més que no són teus",
+        "not-yours": "Aquesta plantilla té {count} derivat que pertany a un altre usuari. | Aquesta plantilla té {count} derivats que pertanyen a altres usuaris."
       }
     },
     "domain": {

@@ -144,7 +144,7 @@ const {
   <Modal
     :open="props.open"
     level="danger"
-    :size="treeDependencies.length ? '5xl' : 'lg'"
+    :size="treeDependencies.some((row) => !!row.id) ? '5xl' : 'lg'"
     :title="t('components.templates.delete-confirmation-modal.title', { name: props.templateName })"
     @close="emit('close')"
   >

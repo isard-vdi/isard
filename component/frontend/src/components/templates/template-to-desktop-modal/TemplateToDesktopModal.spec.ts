@@ -216,6 +216,26 @@ describe('TemplateToDesktopModal', () => {
     expect(wrapper.text()).toContain(pending)
   })
 
+  it("keeps the dialog narrow when no derivative is the caller's", () => {
+    treeData.value = { ...convertible(), domains: [{ id: 'tpl' }, {}, {}], pending: true }
+
+    const wrapper = mountModal()
+
+    expect(wrapper.find('[data-test="modal"]').attributes('data-size')).toBe('lg')
+    expect(wrapper.find('[data-test="dt"]').exists()).toBe(false)
+  })
+
+  it("widens the dialog for a table of the caller's derivatives", () => {
+    treeData.value = {
+      ...convertible(),
+      domains: [{ id: 'tpl' }, { id: 'd1', kind: 'desktop', name: 'Mine', user: 'me' }]
+    }
+
+    const wrapper = mountModal()
+
+    expect(wrapper.find('[data-test="modal"]').attributes('data-size')).toBe('5xl')
+  })
+
   describe('new name', () => {
     it.each([
       ['shorter than 4 characters', 'abc', 'min-length'],

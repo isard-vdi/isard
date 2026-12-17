@@ -65,6 +65,8 @@ const filteredDomains = computed(() => {
   })
 })
 
+const hasOwnedDerivatives = computed(() => filteredDomains.value.some((domain) => !!domain.id))
+
 const {
   mutateAsync: convertTemplateAsync,
   isPending: convertTemplateIsPending,
@@ -162,7 +164,7 @@ function isInvalid(field) {
   <Modal
     :open="props.open"
     level="danger"
-    :size="filteredDomains.length > 0 ? '5xl' : 'lg'"
+    :size="hasOwnedDerivatives ? '5xl' : 'lg'"
     :title="t('components.templates.convert-to-desktop-modal.title', { name: props.templateName })"
     @close="emit('close')"
   >

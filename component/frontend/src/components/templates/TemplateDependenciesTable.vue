@@ -52,7 +52,16 @@ const headers = computed(() => [
 
 <template>
   <div>
+    <p
+      v-if="ownedItems.length === 0"
+      class="mt-4 flex items-center gap-3 rounded-lg border border-gray-warm-300 bg-gray-warm-50 p-4 text-sm font-medium text-gray-warm-900"
+    >
+      <Icon name="users-01" class="shrink-0" />
+      {{ t(`${base}.not-yours`, { count: redactedCount }, redactedCount) }}
+    </p>
+
     <DataTable
+      v-else
       :headers="headers"
       :rows="ownedItems"
       :page-size="Math.max(ownedItems.length, 1)"
@@ -93,7 +102,10 @@ const headers = computed(() => [
       </template>
     </DataTable>
 
-    <p v-if="redactedCount > 0" class="mt-3 text-sm font-medium text-gray-warm-700">
+    <p
+      v-if="ownedItems.length > 0 && redactedCount > 0"
+      class="mt-3 text-sm font-medium text-gray-warm-700"
+    >
       {{ t(`${base}.redacted`, { count: redactedCount }, redactedCount) }}
     </p>
   </div>

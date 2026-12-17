@@ -130,7 +130,8 @@
           "user": "Utilisateur"
         },
         "copy-id": "Copier l'ID",
-        "redacted": "et {count} autre élément qui n'est pas à vous | et {count} autres éléments qui ne sont pas à vous"
+        "redacted": "et {count} autre élément qui n'est pas à vous | et {count} autres éléments qui ne sont pas à vous",
+        "not-yours": "Ce modèle a {count} dérivé qui appartient à un autre utilisateur. | Ce modèle a {count} dérivés qui appartiennent à d'autres utilisateurs."
       },
       "convert-to-desktop-modal": {
         "alert": {

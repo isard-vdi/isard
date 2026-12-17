@@ -55,3 +55,14 @@ describe('TemplateDependenciesTable', () => {
     expect(wrapper.text()).toContain('3')
   })
 })
+
+describe('TemplateDependenciesTable with only items of other users', () => {
+  it('renders no table, only a message counting them', () => {
+    const wrapper = mount(TemplateDependenciesTable, { props: { items: [{}, {}, {}] }, global })
+
+    expect(wrapper.find('[data-test="dt"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain(
+      i18n.global.t('components.templates.dependencies-table.not-yours', { count: 3 }, 3)
+    )
+  })
+})

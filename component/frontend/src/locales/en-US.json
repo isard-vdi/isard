@@ -1583,7 +1583,8 @@
           "user": "User"
         },
         "copy-id": "Copy ID",
-        "redacted": "and {count} more item that is not yours | and {count} more items that are not yours"
+        "redacted": "and {count} more item that is not yours | and {count} more items that are not yours",
+        "not-yours": "This template has {count} derivative that belongs to another user. | This template has {count} derivatives that belong to other users."
       }
     },
     "domain": {
