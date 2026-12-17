@@ -71,7 +71,37 @@ def _sync_haproxy_maps():
     Bastion.sync_category_branding_domains()
 
 
+def _wait_for_db_at_boot():
+    """Block until every RethinkDB table is writable and the config row exists."""
+
+    from rethinkdb import r
+    from rethinkdb.errors import ReqlDriverError, ReqlRuntimeError
+
+    timeout_s = float(os.environ.get("APIV4_BOOT_DB_WAIT_S", "120"))
+    delay_s = 2.0
+    deadline = time.monotonic() + timeout_s
+    rethink = Maintenance._rethink
+    while True:
+        try:
+            with rethink._rdb_context():
+                conn = rethink._rdb_connection
+                r.db(conn.db).wait(wait_for="ready_for_writes", timeout=5).run(conn)
+                if r.table("config").get(1).run(conn) is not None:
+                    return
+            error = "config row not populated yet"
+        except (ReqlDriverError, ReqlRuntimeError) as e:
+            error = e
+            if time.monotonic() >= deadline:
+                raise
+        else:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"RethinkDB not ready at boot: {error}")
+        log.warning("RethinkDB not ready at boot, retrying in %ss: %s", delay_s, error)
+        time.sleep(delay_s)
+
+
 def _initialize_state_at_boot():
+    _wait_for_db_at_boot()
     Maintenance.initialization()
     Cards.seed_stock_cards()
     Cards.cleanup_missing()
