@@ -20,18 +20,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { InputField } from '@/components/input-field'
 import TemplateDependenciesTable from '../TemplateDependenciesTable.vue'
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-  FieldLegend,
-  FieldSeparator,
-  FieldSet,
-  FieldTitle
-} from '@/components/ui/field'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { useForm } from '@tanstack/vue-form'
 import { provideFormSchema } from '@/composables/useFormSchema'
 import * as z from 'zod'
@@ -55,8 +44,7 @@ const emit = defineEmits<{
 const {
   data: templateTree,
   isPending: templateTreeIsPending,
-  isError: templateTreeIsError,
-  error: templateTreeError
+  isError: templateTreeIsError
 } = useQuery(
   getTemplateTreeOptions({
     path: { template_id: props.templateId }
@@ -78,7 +66,6 @@ const filteredDomains = computed(() => {
 })
 
 const {
-  mutate: convertTemplate,
   mutateAsync: convertTemplateAsync,
   isPending: convertTemplateIsPending,
   isError: convertTemplateIsError,
@@ -121,8 +108,20 @@ const convertBlockedReason = computed(() => {
   return null
 })
 
+const nameLabel = t('components.templates.convert-to-desktop-modal.form.name.label')
+
+// Same bounds as the API's TemplateToDesktopRequest.name.
 const formSchema = z.object({
-  name: z.string().min(1, t('components.form.validation.required'))
+  name: z
+    .string()
+    .trim()
+    .min(1, t('components.form.validation.required', { field: nameLabel }))
+    .pipe(
+      z
+        .string()
+        .min(4, t('components.form.validation.min-length', { field: nameLabel, min: 4 }))
+        .max(50, t('components.form.validation.max-length', { field: nameLabel, max: 50 }))
+    )
 })
 
 provideFormSchema(formSchema)
@@ -131,17 +130,28 @@ const form = useForm({
     name: props.templateName
   },
   validators: {
-    onBlur: formSchema
+    onChange: formSchema,
+    onSubmit: formSchema
   },
   onSubmit: async ({ value }) => {
+    const parsed = formSchema.safeParse(value)
+    if (!parsed.success) return
     await convertTemplateAsync({
       path: { template_id: props.templateId },
       body: {
-        name: value.name
+        name: parsed.data.name
       }
     })
   }
 })
+
+const formValues = form.useStore((state) => state.values)
+const nameIsValid = computed(() => formSchema.safeParse(formValues.value).success)
+
+function submit() {
+  if (convertBlocked.value || !nameIsValid.value) return
+  form.handleSubmit()
+}
 
 function isInvalid(field) {
   return field.state.meta.isTouched && !field.state.meta.isValid
@@ -190,7 +200,7 @@ function isInvalid(field) {
       </template>
 
       <div v-else class="w-full flex flex-col items-center justify-center">
-        <form class="flex flex-col gap-5 max-w-256 w-full" @submit.prevent="form.handleSubmit">
+        <form class="flex flex-col gap-5 max-w-256 w-full" @submit.prevent="submit">
           <form.Field v-slot="{ field }" name="name">
             <Field :data-invalid="isInvalid(field)">
               <FieldLabel :for="field.name">{{
@@ -225,8 +235,8 @@ function isInvalid(field) {
         v-if="!templateTreeIsPending"
         type="submit"
         hierarchy="primary"
-        :disabled="convertBlocked"
-        @click="form.handleSubmit"
+        :disabled="convertBlocked || !nameIsValid"
+        @click="submit"
       >
         <Icon
           v-if="convertTemplateIsPending"

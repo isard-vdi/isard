@@ -215,4 +215,63 @@ describe('TemplateToDesktopModal', () => {
     expect(pending).not.toBe(derivativesMessage())
     expect(wrapper.text()).toContain(pending)
   })
+
+  describe('new name', () => {
+    it.each([
+      ['shorter than 4 characters', 'abc', 'min-length'],
+      ['longer than 50 characters', 'x'.repeat(51), 'max-length'],
+      ['blank', '   ', 'required']
+    ])('refuses a name %s', async (_case, name, rule) => {
+      treeData.value = convertible()
+      const wrapper = mountModal()
+
+      await wrapper.find('[data-test="name"]').setValue(name)
+      await flushPromises()
+
+      const error = wrapper.find('[data-test="field-error"]')
+      expect(error.exists()).toBe(true)
+      expect(error.text()).toContain(
+        t(`components.form.validation.${rule}`, {
+          field: t('components.templates.convert-to-desktop-modal.form.name.label'),
+          min: 4,
+          max: 50
+        })
+      )
+      expect(submitButton(wrapper).attributes('disabled')).toBeDefined()
+
+      await submitButton(wrapper).trigger('click')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(mutateAsyncMock).not.toHaveBeenCalled()
+    })
+
+    it('keeps an invalid seeded name from being submitted', async () => {
+      treeData.value = convertible()
+      const wrapper = mountModal('abc')
+
+      expect(submitButton(wrapper).attributes('disabled')).toBeDefined()
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+
+      expect(mutateAsyncMock).not.toHaveBeenCalled()
+    })
+
+    it('sends the trimmed name', async () => {
+      treeData.value = convertible()
+      const wrapper = mountModal()
+
+      await wrapper.find('[data-test="name"]').setValue('  New desktop  ')
+      await flushPromises()
+      expect(wrapper.find('[data-test="field-error"]').exists()).toBe(false)
+
+      await submitButton(wrapper).trigger('click')
+      await flushPromises()
+
+      expect(mutateAsyncMock).toHaveBeenCalledTimes(1)
+      expect(mutateAsyncMock).toHaveBeenCalledWith({
+        path: { template_id: 'tpl' },
+        body: { name: 'New desktop' }
+      })
+    })
+  })
 })
