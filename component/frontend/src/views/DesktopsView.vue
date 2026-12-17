@@ -464,7 +464,16 @@ const deleteModalDesktopData = ref<{
   name: string
   persistent: boolean
 } | null>(null)
-const deleteModalRecicleBinChecked = ref(recycleBinDefaultDelete.value)
+// null = the user has not touched the checkbox, so the administration default applies,
+// also when it arrives after the modal has been opened. If it cannot be loaded, fall back to
+// the recycle bin
+const deleteModalRecycleBinChoice = ref<boolean | null>(null)
+const deleteModalRecicleBinChecked = computed({
+  get: () => deleteModalRecycleBinChoice.value ?? recycleBinDefaultDelete.value ?? true,
+  set: (value: boolean) => {
+    deleteModalRecycleBinChoice.value = value
+  }
+})
 
 const deleteDesktopErrorMessage = ref<string | null>(null)
 
@@ -489,7 +498,7 @@ const {
 )
 
 const closeDeleteModal = () => {
-  deleteModalRecicleBinChecked.value = recycleBinDefaultDelete.value
+  deleteModalRecycleBinChoice.value = null
   deleteModalDesktopData.value = null
   deleteDesktopErrorMessage.value = null
 }
@@ -1213,7 +1222,11 @@ const missingCardRows = computed(() => {
       <Button
         v-if="deleteModalDesktopData"
         hierarchy="destructive"
-        :disabled="deleteDesktopIsPending"
+        :disabled="
+          deleteDesktopIsPending ||
+          recycleBinDefaultDeleteIsPending ||
+          recycleBinCutoffTimeIsPending
+        "
         @click="
           deleteDesktopMutate({
             path: { desktop_id: deleteModalDesktopData.id },
