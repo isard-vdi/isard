@@ -822,7 +822,10 @@ describe('Keyboard navigation', () => {
     await lane.trigger('pointermove', { clientY: 120, pointerId: 1 })
     await w.find('[data-slot="scheduler-day-view"]').trigger('keydown', { key: 'Escape' })
     await lane.trigger('pointerup', { clientY: 120, pointerId: 1 })
+    // The browser then clicks the cell pressed.
+    await w.findAll('[data-slot="scheduler-day-cell"]')[3].trigger('click')
     expect(w.emitted('dragCreate')).toBeFalsy()
+    expect(w.emitted('cellClick')).toBeFalsy()
     w.unmount()
   })
 

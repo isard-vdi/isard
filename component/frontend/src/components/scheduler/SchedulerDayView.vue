@@ -192,6 +192,8 @@ function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape' && (dragStart.value || ctx.dragRange.value)) {
     dragStart.value = null
     ctx.dragRange.value = null
+    // The cell pressed still gets the click when the mouse is released.
+    clickHandledByPointer = true
     e.preventDefault()
   }
 }
