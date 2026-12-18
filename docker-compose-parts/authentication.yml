@@ -1,6 +1,7 @@
 services:
   isard-authentication:
     container_name: isard-authentication
+    restart: unless-stopped
     image: ${DOCKER_IMAGE_PREFIX}authentication:${DOCKER_IMAGE_TAG:-latest}
     logging:
       driver: "json-file"
