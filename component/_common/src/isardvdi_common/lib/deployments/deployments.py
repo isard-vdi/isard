@@ -1792,6 +1792,14 @@ class DeploymentsProcessed(RethinkSharedConnection):
                     "The following hardware cannot be used due to permissions: "
                     + str(limited_hardware),
                 )
+            if (desktop_data.get("guest_properties") or {}).get("viewers") or (
+                desktop_data.get("hardware") or {}
+            ).get("interfaces") is not None:
+                recipe = deployment_create_dict_object[desktop_data["tag_desktop_id"]]
+                DesktopViewers.check_rdp_viewers_network(
+                    recipe["guest_properties"].get("viewers"),
+                    recipe["hardware"].get("interfaces") or [],
+                )
             # Must run after limit_hardware: the quota is checked in GB.
             cls._convert_and_propagate_edited_memory(
                 deployment_create_dict_object[desktop_data["tag_desktop_id"]][
@@ -1844,10 +1852,9 @@ class DeploymentsProcessed(RethinkSharedConnection):
             ).run(cls._rdb_connection)
         Caches.invalidate_cache("deployments", deployment_id)
 
-        # Rebuild from the pre-edit create_dicts so the interface-change check
-        # below compares against the stored interfaces, not the edited ones.
-        deployment_create_dict_object = {
-            desktop["tag_desktop_id"]: desktop for desktop in create_dicts
+        stored_interfaces = {
+            desktop["tag_desktop_id"]: desktop["hardware"].get("interfaces")
+            for desktop in create_dicts
         }
         for desktop_data in desktops_data:
             # Each deployment desktop owns its derived disk; the deployment
@@ -1855,16 +1862,11 @@ class DeploymentsProcessed(RethinkSharedConnection):
             # it overwrite the domain's disk or deleting the deployment would
             # delete the template's storage.
             desktop_data.get("hardware", {}).pop("disks", None)
-            # If the networks have changed new macs should be generated for each domain
-            interfaces_changed = (
-                desktop_data.get("hardware", {}).get("interfaces")
-                and deployment_create_dict_object[desktop_data["tag_desktop_id"]][
-                    "hardware"
-                ]["interfaces"]
-                != desktop_data["hardware"]["interfaces"]
-            )
-            if not interfaces_changed and "interfaces" in desktop_data.get(
-                "hardware", {}
+            # Unchanged networks would give a desktop back one restricted for its user
+            interfaces = desktop_data.get("hardware", {}).get("interfaces")
+            if (
+                interfaces
+                and interfaces == stored_interfaces[desktop_data["tag_desktop_id"]]
             ):
                 desktop_data["hardware"].pop("interfaces")
 

@@ -42,7 +42,7 @@ from isardvdi_common.helpers.caches import Caches
 from isardvdi_common.helpers.error_factory import Error
 from isardvdi_common.helpers.helpers import Helpers
 from isardvdi_common.helpers.quotas import Quotas
-from isardvdi_common.helpers.viewers import RDP_VIEWERS, strip_unavailable_viewers
+from isardvdi_common.helpers.viewers import has_rdp_viewer, strip_unavailable_viewers
 from isardvdi_common.lib.bookings.bookings import BookingsProcessed
 from rethinkdb import r
 
@@ -183,6 +183,17 @@ class DesktopViewers(RethinkSharedConnection):
         return data
 
     @staticmethod
+    def check_rdp_viewers_network(viewers, interfaces):
+        """Raise if an RDP viewer is selected without the wireguard network."""
+        if has_rdp_viewer(viewers) and "wireguard" not in interfaces:
+            raise Error(
+                "bad_request",
+                "RDP viewers need the wireguard network. Please add wireguard network to this desktop or remove RDP viewers.",
+                traceback.format_exc(),
+                description_code="rdp_requires_wireguard",
+            )
+
+    @staticmethod
     def check_new_desktop_viewers(new_data, template):
         """
 
@@ -214,13 +225,7 @@ class DesktopViewers(RethinkSharedConnection):
             .get("hardware", {})
             .get("interfaces", [])
         ]
-        if any(viewers.get(v) for v in RDP_VIEWERS) and "wireguard" not in interfaces:
-            raise Error(
-                "bad_request",
-                "RDP viewers need the wireguard network. Please add wireguard network to this desktop or remove RDP viewers.",
-                traceback.format_exc(),
-                description_code="rdp_requires_wireguard",
-            )
+        DesktopViewers.check_rdp_viewers_network(viewers, interfaces)
 
         # Check 'Only GPU' video mode and RDP viewers compatibility
         hardware = new_data.get("hardware") or template.get("create_dict", {}).get(
