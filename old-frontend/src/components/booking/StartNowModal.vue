@@ -98,6 +98,7 @@
           squared
           variant="primary"
           class="float-right"
+          :disabled="submitting"
           @click="startDesktop"
         >
           {{ $t(`components.start-now-modal.button`) }}
@@ -107,7 +108,7 @@
   </b-modal>
 </template>
 <script>
-import { computed } from '@vue/composition-api'
+import { computed, ref, watch } from '@vue/composition-api'
 import useVuelidate from '@vuelidate/core'
 import { required, requiredIf } from '@vuelidate/validators'
 import { DateUtils } from '@/utils/dateUtils'
@@ -119,6 +120,14 @@ export default {
 
     const item = computed(() => $store.getters.getBookingItem)
     const modal = computed(() => $store.getters.getStartNowModal)
+
+    // Guard the submit against a double click; cleared each time the modal opens.
+    const submitting = ref(false)
+    watch(() => modal.value.show, (show) => {
+      if (show) {
+        submitting.value = false
+      }
+    })
 
     const profiles = computed({
       get: () => $store.getters.getStartNowModal.selected.profiles || [],
@@ -275,10 +284,14 @@ export default {
     const newDesktopTemplateId = computed(() => modal.value.data.newDesktopTemplateId)
 
     const startDesktop = () => {
+      if (submitting.value) {
+        return
+      }
       v$.value.$touch()
       if (v$.value.$invalid) {
         return
       }
+      submitting.value = true
       if (newDesktopTemplateId.value) {
         $store.dispatch('createDesktop', {
           template: newDesktopTemplateId.value,
@@ -297,6 +310,8 @@ export default {
         }
         $store.dispatch('editDesktopReservables', data).then(() => {
           createEventNow()
+        }).catch(() => {
+          submitting.value = false
         })
       } else {
         createEventNow()
@@ -304,7 +319,7 @@ export default {
     }
 
     const createEventNow = () => {
-      $store.dispatch('createEventNow', {
+      return $store.dispatch('createEventNow', {
         elementId: item.value.id,
         elementType: 'desktop',
         start: DateUtils.localTimeToUtc(DateUtils.dateToMoment(new Date())),
@@ -312,6 +327,8 @@ export default {
       }).then(() => {
         $store.dispatch('changeDesktopStatus', { action: modal.value.selected.action, desktopId: item.value.id })
         closeModal()
+      }).catch(() => {
+        submitting.value = false
       })
     }
 
@@ -324,6 +341,7 @@ export default {
       startDesktop,
       closeModal,
       modal,
+      submitting,
       profiles,
       endDate,
       v$,

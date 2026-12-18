@@ -107,5 +107,58 @@
             "NVIDIA-A10-2Q"
         ],
         "reservable_type": "gpus"
+    },
+    {
+        "architecture": "NVIDIA Turing",
+        "brand": "NVIDIA",
+        "description": "T4 mock for E2E start-now tests with an always-available plan",
+        "id": "e2e-gpu-bookings-startnow",
+        "memory": "16GB GDDR5",
+        "model": "T4",
+        "name": "GPU T4 Start Now bookings",
+        "physical_device": null,
+        "profiles_enabled": [
+            "NVIDIA-T4-STARTNOW"
+        ]
+    },
+    {
+        "architecture": "NVIDIA Turing",
+        "brand": "NVIDIA",
+        "category": "e2e-bookings-plannings",
+        "description": "T4 mock for E2E planning tests, delegated to the e2e-bookings-plannings category",
+        "id": "e2e-gpu-bookings-delegated",
+        "memory": "16GB GDDR5",
+        "model": "T4",
+        "name": "GPU T4 Delegated bookings",
+        "physical_device": null,
+        "profiles_enabled": [
+            "NVIDIA-T4-2Q"
+        ]
+    },
+    {
+        "architecture": "NVIDIA Turing",
+        "brand": "NVIDIA",
+        "description": "T4 mock for cant-start and cascade e2e tests (real 4Q profile, no plan)",
+        "id": "e2e-gpu-bookings-noplan",
+        "memory": "16GB GDDR5",
+        "model": "T4",
+        "name": "GPU T4 No Plan bookings",
+        "physical_device": null,
+        "profiles_enabled": [
+            "NVIDIA-T4-4Q"
+        ]
+    },
+    {
+        "architecture": "NVIDIA Turing",
+        "brand": "NVIDIA",
+        "description": "T4 mock for E2E start-now short-forbid tests: available plan, forbid_time below the start lead time",
+        "id": "e2e-gpu-bookings-shortforbid",
+        "memory": "16GB GDDR5",
+        "model": "T4",
+        "name": "GPU T4 Short Forbid bookings",
+        "physical_device": null,
+        "profiles_enabled": [
+            "NVIDIA-T4-SHORTFORBID"
+        ]
     }
 ]

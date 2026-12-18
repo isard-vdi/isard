@@ -86,5 +86,43 @@
         "forbid_time": 1,
         "max_time": 999999,
         "max_items": 999999
+    },
+    {
+        "id": "e2e-bookings-startnow",
+        "rule_id": "e2e-bookings-startnow",
+        "name": "E2E bookings Start Now",
+        "description": "E2E start-now priority rule: forbid_time 60 (at least 30) lets user and advanced roles start now; categories, groups and users false so role matching is reached",
+        "allowed": {
+            "roles": [
+                "user",
+                "advanced"
+            ],
+            "categories": false,
+            "groups": false,
+            "users": false
+        },
+        "priority": 500,
+        "forbid_time": 60,
+        "max_time": 240,
+        "max_items": 5
+    },
+    {
+        "id": "e2e-bookings-shortforbid",
+        "rule_id": "e2e-bookings-shortforbid",
+        "name": "E2E bookings Short Forbid",
+        "description": "E2E start-now short-forbid rule: forbid_time 15 (below the 30-min start lead time) so a non-admin start-now surfaces not_enough_advanced_time; categories, groups and users false so role matching is reached",
+        "allowed": {
+            "roles": [
+                "user",
+                "advanced"
+            ],
+            "categories": false,
+            "groups": false,
+            "users": false
+        },
+        "priority": 500,
+        "forbid_time": 15,
+        "max_time": 240,
+        "max_items": 5
     }
 ]
