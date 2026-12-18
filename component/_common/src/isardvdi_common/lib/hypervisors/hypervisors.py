@@ -164,6 +164,23 @@ def gpu_card_metadata_resync(existing_card, gpu):
     return out
 
 
+def _disable_card_profile(api_ri, api_rp, card_id, reservable_id):
+    """Run ``delete_subitem`` then ``enable_subitems(False)`` for one profile on
+    one card; returns False when the disable itself failed."""
+    try:
+        api_rp.delete_subitem("gpus", card_id, reservable_id)
+    except Exception as e:
+        log.warning(
+            f"GPU profile cleanup: delete_subitem {reservable_id} on {card_id}: {e}"
+        )
+    try:
+        api_ri.enable_subitems("gpus", card_id, reservable_id, False)
+    except Exception as e:
+        log.warning(f"GPU profile cleanup: disable {reservable_id} on {card_id}: {e}")
+        return False
+    return True
+
+
 class HypervisorsProcessed(RethinkSharedConnection):
     """_From api/libv2/api_hypervisors.py ApiHypervisors_"""
 
@@ -839,19 +856,20 @@ class HypervisorsProcessed(RethinkSharedConnection):
           1. uuid match against any existing card → reuse persisted model;
              backfill the card's pci slot if it moved.
           2. PCI-anchored card row exists with a persisted model → trust
-             it (legacy rows that pre-date uuid tracking). A new uuid in the
-             same slot only forces a model reset + re-curation when the PCI
-             **device-id changed** (genuinely different hardware); an identical
-             card (same device-id, e.g. an RMA replacement) keeps the curated
-             pool.
+             it (legacy rows that pre-date uuid tracking). A changed PCI
+             **device-id** (genuinely different hardware, with or without a
+             uuid) resets the card: model, name, memory and description are
+             rewritten and its enabled profiles are disabled. A row left
+             inconsistent by an earlier swap is repaired the same way. An
+             identical card (same device-id, e.g. an RMA replacement) keeps the
+             curated pool.
           3. Otherwise derive fresh from discovery and persist.
 
         The PCI ``device-id`` (+subsystem) is persisted on the card row and is
         what anchors the canonical model token, so two physically identical
         cards resolve to one token / one reservable pool. The fresh derivation
-        uses ``_canonical_gpu_model`` (device-id alias > name/profile). This
-        rewrites only ``model`` / ``pci_device_id`` / ``pci_subsystem_id`` /
-        ``gpu_uuid`` — never the row ``id``, ``physical_device`` or ``category``.
+        uses ``_canonical_gpu_model`` (device-id alias > name/profile). It
+        never rewrites the row ``id``, ``physical_device`` or ``category``.
 
         Modifies each GPU dict in-place, setting ``_resolved_model``.
         """
@@ -940,31 +958,72 @@ class HypervisorsProcessed(RethinkSharedConnection):
                 # device-id differs. For legacy rows with no persisted
                 # device-id, fall back to a model-change check as the swap
                 # signal so an identical card is not needlessly re-curated.
-                if persisted_device_id and new_device_id:
+                device_id_known = bool(persisted_device_id and new_device_id)
+                if device_id_known:
                     hardware_changed = persisted_device_id != new_device_id
                 else:
                     hardware_changed = fresh != existing_card["model"]
 
-                if uuid_changed and hardware_changed:
-                    # 2b) Card swap to DIFFERENT hardware: reset model so the
-                    # catalog tracks it. Operator must re-curate gpu_profiles /
-                    # reservables_vgpus / profiles_enabled — not auto-migrated,
-                    # because the previous card's bookings should not silently
-                    # bind to a different model.
+                # Passthrough discovery reports no uuid, so a device-id change
+                # must be enough on its own.
+                if hardware_changed and (uuid_changed or device_id_known):
                     log.warning(
                         f"GPU card {card_id!r}: physical card swapped to "
                         f"different hardware (uuid {persisted_uuid!r} -> "
                         f"{new_uuid!r}, device {persisted_device_id!r} -> "
                         f"{new_device_id!r}); resetting model "
-                        f"{existing_card['model']!r} -> {fresh!r}. Operator must "
-                        f"re-curate gpu_profiles, reservables_vgpus, and "
-                        f"profiles_enabled."
+                        f"{existing_card['model']!r} -> {fresh!r} and disabling "
+                        f"its enabled profiles."
                     )
-                    gpu["_resolved_model"] = fresh
-                    with cls._rdb_context():
-                        r.table("gpus").get(card_id).update(
-                            {"model": fresh, "gpu_uuid": new_uuid, **pci_id_fields}
-                        ).run(cls._rdb_connection)
+                    update_fields = dict(pci_id_fields)
+                    if new_uuid:
+                        update_fields["gpu_uuid"] = new_uuid
+                    cls._reset_gpu_card(
+                        card_id,
+                        pci_name,
+                        gpu,
+                        fresh,
+                        existing_card.get("profiles_enabled") or [],
+                        update_fields,
+                    )
+                    continue
+
+                # A row left half-updated by an earlier swap: model of another
+                # device-id, or profiles of another model still enabled.
+                stored_model = existing_card["model"]
+                sibling_device_ids = (
+                    cls._model_device_ids(stored_model, card_id)
+                    if new_device_id
+                    else set()
+                )
+                target_model = (
+                    fresh
+                    if sibling_device_ids and new_device_id not in sibling_device_ids
+                    else stored_model
+                )
+                prefix = f"NVIDIA-{target_model}-"
+                foreign_profiles = [
+                    p
+                    for p in existing_card.get("profiles_enabled") or []
+                    if isinstance(p, str) and not p.startswith(prefix)
+                ]
+                if target_model != stored_model or foreign_profiles:
+                    log.warning(
+                        f"GPU card {card_id!r}: row inconsistent with device "
+                        f"{new_device_id!r}; model {stored_model!r} -> "
+                        f"{target_model!r}, disabling {foreign_profiles!r}."
+                    )
+                    update_fields = dict(pci_id_fields)
+                    if new_uuid and new_uuid != persisted_uuid:
+                        update_fields["gpu_uuid"] = new_uuid
+                    cls._reset_gpu_card(
+                        card_id,
+                        pci_name,
+                        gpu,
+                        target_model,
+                        foreign_profiles,
+                        update_fields,
+                    )
                     continue
 
                 # Same card, or an identical replacement (same device-id, new
@@ -1483,20 +1542,7 @@ class HypervisorsProcessed(RethinkSharedConnection):
         card, drop the dead catalog entry. Must run under ``_gpu_reconcile_lock``
         so ``delete_subitem``'s last-card read and ``enable_subitem``'s
         row-deletion read stay mutually consistent."""
-        try:
-            api_rp.delete_subitem("gpus", card_id, reservable_id)
-        except Exception as e:
-            log.warning(
-                f"reconcile_unrealizable_gpu_profiles: delete_subitem "
-                f"{reservable_id} on {card_id}: {e}"
-            )
-        try:
-            api_ri.enable_subitems("gpus", card_id, reservable_id, False)
-        except Exception as e:
-            log.warning(
-                f"reconcile_unrealizable_gpu_profiles: disable "
-                f"{reservable_id} on {card_id}: {e}"
-            )
+        if not _disable_card_profile(api_ri, api_rp, card_id, reservable_id):
             return
         with cls._rdb_context():
             survives = (
@@ -1513,6 +1559,57 @@ class HypervisorsProcessed(RethinkSharedConnection):
             f"Pruned unrealizable vGPU profile '{reservable_id}' from card "
             f"'{card_id}' on a verified reading"
         )
+
+    @classmethod
+    def _model_device_ids(cls, model, exclude_card_id):
+        """PCI device ids recorded on the other cards of ``model``."""
+        with cls._rdb_context():
+            rows = list(
+                r.table("gpus")
+                .filter({"model": model})
+                .pluck("id", "pci_device_id")
+                .run(cls._rdb_connection)
+            )
+        return {
+            row["pci_device_id"]
+            for row in rows
+            if row.get("id") != exclude_card_id and row.get("pci_device_id")
+        }
+
+    @classmethod
+    def _reset_gpu_card(cls, card_id, pci_name, gpu, model, stale_profiles, fields):
+        """Rebind a card row to ``model`` and the detected device, disabling
+        ``stale_profiles``."""
+        if stale_profiles:
+            cls._disable_card_profiles(card_id, stale_profiles)
+        gpu["_resolved_model"] = model
+        fields = {
+            **fields,
+            "model": model,
+            "name": f"NVIDIA {model} ({pci_name})",
+            "description": f"Auto-discovered from {gpu['name']}",
+        }
+        if "memory_total_mb" in gpu:
+            fields["memory"] = f"{gpu['memory_total_mb'] // 1024} GB"
+        with cls._rdb_context():
+            r.table("gpus").get(card_id).update(fields).run(cls._rdb_connection)
+
+    @classmethod
+    def _disable_card_profiles(cls, card_id, profile_ids):
+        """Disable every given profile on one card through the same supported
+        sequence as :meth:`_prune_card_reservable`, without touching the model
+        catalog."""
+        from isardvdi_common.lib.bookings.reservables import Reservables
+        from isardvdi_common.lib.bookings.reservables_planner import (
+            ReservablesPlannerProccess,
+        )
+
+        api_ri = Reservables()
+        for reservable_id in profile_ids:
+            with _gpu_reconcile_lock:
+                _disable_card_profile(
+                    api_ri, ReservablesPlannerProccess, card_id, reservable_id
+                )
 
     @classmethod
     def _remove_catalog_profile_entry(cls, model, profile_id):

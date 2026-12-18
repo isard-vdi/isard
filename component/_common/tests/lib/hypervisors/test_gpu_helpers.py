@@ -305,6 +305,179 @@ class TestResolveGpuModels:
         assert stub_rdb["tables"]["gpus"].rows[card_id]["model"] == "A100"
         assert stub_rdb["tables"]["gpus"].rows[card_id]["gpu_uuid"] == "GPU-new"
 
+    def test_passthrough_model_swap_without_uuid_rewrites_card(
+        self, stub_rdb, monkeypatch
+    ):
+        card_id = "auto-isard-hypervisor-pci_0000_41_00_0"
+        stub_rdb["tables"]["gpus"].rows[card_id] = {
+            "id": card_id,
+            "name": "RTX4000_41",
+            "model": "RTXPRO4000Blackwell",
+            "memory": "24 GB",
+            "description": "Auto-discovered from NVIDIA RTX PRO 4000 Blackwell",
+            "pci_device_id": "10de:2c34",
+            "profiles_enabled": ["NVIDIA-RTXPRO4000Blackwell-passthrough~n0b41"],
+        }
+        calls = []
+        api_ri = MagicMock()
+        api_ri.enable_subitems.side_effect = lambda *a: calls.append(("enable", a))
+        api_rp = MagicMock()
+        api_rp.delete_subitem.side_effect = lambda *a: calls.append(("delete", a))
+        monkeypatch.setattr(
+            "isardvdi_common.lib.bookings.reservables.Reservables", lambda: api_ri
+        )
+        monkeypatch.setattr(
+            "isardvdi_common.lib.bookings.reservables_planner."
+            "ReservablesPlannerProccess",
+            api_rp,
+        )
+        gpu = _gpu(pci="00000000:41:00.0", name="Tesla T4", uuid=None, memory_mb=16384)
+        gpu["pci_device_id"] = "10de:1eb8"
+        processed = stub_rdb["Processed"]
+        expected = processed._canonical_gpu_model("Tesla T4", [], "10de:1eb8")
+        processed.resolve_gpu_models("isard-hypervisor", [gpu])
+
+        row = stub_rdb["tables"]["gpus"].rows[card_id]
+        assert expected != "RTXPRO4000Blackwell"
+        assert gpu["_resolved_model"] == expected
+        assert row["model"] == expected
+        assert row["name"] == f"NVIDIA {expected} (pci_0000_41_00_0)"
+        assert row["memory"] == "16 GB"
+        assert row["description"] == "Auto-discovered from Tesla T4"
+        assert row["pci_device_id"] == "10de:1eb8"
+        old_profile = "NVIDIA-RTXPRO4000Blackwell-passthrough~n0b41"
+        assert calls == [
+            ("delete", ("gpus", card_id, old_profile)),
+            ("enable", ("gpus", card_id, old_profile, False)),
+        ]
+
+    def test_same_model_replacement_without_uuid_keeps_card(
+        self, stub_rdb, monkeypatch
+    ):
+        card_id = "auto-isard-hypervisor-pci_0000_41_00_0"
+        original = {
+            "id": card_id,
+            "name": "T4_41",
+            "model": "T4",
+            "memory": "16 GB",
+            "description": "curated",
+            "pci_device_id": "10de:1eb8",
+            "profiles_enabled": ["NVIDIA-T4-passthrough~n0b41"],
+        }
+        stub_rdb["tables"]["gpus"].rows[card_id] = dict(original)
+        disabled = []
+        monkeypatch.setattr(
+            stub_rdb["Processed"],
+            "_disable_card_profiles",
+            classmethod(lambda cls, cid, profiles: disabled.append((cid, profiles))),
+        )
+        gpu = _gpu(pci="00000000:41:00.0", name="Tesla T4", uuid=None, memory_mb=16384)
+        gpu["pci_device_id"] = "10de:1eb8"
+        stub_rdb["Processed"].resolve_gpu_models("isard-hypervisor", [gpu])
+
+        assert gpu["_resolved_model"] == "T4"
+        assert stub_rdb["tables"]["gpus"].rows[card_id] == original
+        assert disabled == []
+
+    @staticmethod
+    def _capture_disables(stub_rdb, monkeypatch):
+        disabled = []
+        monkeypatch.setattr(
+            stub_rdb["Processed"],
+            "_disable_card_profiles",
+            classmethod(lambda cls, cid, profiles: disabled.append((cid, profiles))),
+        )
+        return disabled
+
+    def test_half_swapped_row_with_foreign_profile_is_repaired(
+        self, stub_rdb, monkeypatch
+    ):
+        card_id = "auto-isard-hypervisor-pci_0000_41_00_0"
+        foreign = "NVIDIA-RTXPRO4000Blackwell-passthrough~isardhypervisorn0b41"
+        stub_rdb["tables"]["gpus"].rows[card_id] = {
+            "id": card_id,
+            "name": "RTX4000_41",
+            "model": "GRIDT4",
+            "memory": "23 GB",
+            "description": "Auto-discovered from NVIDIA RTX PRO 4000 Blackwell",
+            "pci_device_id": "10de:1eb8",
+            "profiles_enabled": [foreign, "NVIDIA-GRIDT4-passthrough"],
+        }
+        disabled = self._capture_disables(stub_rdb, monkeypatch)
+        gpu = _gpu(pci="00000000:41:00.0", name="Tesla T4", uuid=None, memory_mb=16384)
+        gpu["pci_device_id"] = "10de:1eb8"
+        stub_rdb["Processed"].resolve_gpu_models("isard-hypervisor", [gpu])
+
+        row = stub_rdb["tables"]["gpus"].rows[card_id]
+        assert gpu["_resolved_model"] == "GRIDT4"
+        assert row["model"] == "GRIDT4"
+        assert row["name"] == "NVIDIA GRIDT4 (pci_0000_41_00_0)"
+        assert row["memory"] == "16 GB"
+        assert row["description"] == "Auto-discovered from Tesla T4"
+        assert disabled == [(card_id, [foreign])]
+
+    def test_half_swapped_row_with_model_of_other_device_is_repaired(
+        self, stub_rdb, monkeypatch
+    ):
+        card_id = "auto-isard-hypervisor-pci_0000_41_00_0"
+        other_id = "auto-other-hypervisor-pci_0000_3b_00_0"
+        old_profile = "NVIDIA-RTXPRO4000Blackwell-passthrough~n0b41"
+        gpus_rows = stub_rdb["tables"]["gpus"].rows
+        gpus_rows[card_id] = {
+            "id": card_id,
+            "model": "RTXPRO4000Blackwell",
+            "pci_device_id": "10de:1eb8",
+            "profiles_enabled": [old_profile],
+        }
+        gpus_rows[other_id] = {
+            "id": other_id,
+            "model": "RTXPRO4000Blackwell",
+            "pci_device_id": "10de:2c34",
+        }
+        disabled = self._capture_disables(stub_rdb, monkeypatch)
+        gpu = _gpu(pci="00000000:41:00.0", name="Tesla T4", uuid=None, memory_mb=16384)
+        gpu["pci_device_id"] = "10de:1eb8"
+        processed = stub_rdb["Processed"]
+        expected = processed._canonical_gpu_model("Tesla T4", [], "10de:1eb8")
+        processed.resolve_gpu_models("isard-hypervisor", [gpu])
+
+        assert expected != "RTXPRO4000Blackwell"
+        assert gpu["_resolved_model"] == expected
+        assert gpus_rows[card_id]["model"] == expected
+        assert gpus_rows[card_id]["name"] == f"NVIDIA {expected} (pci_0000_41_00_0)"
+        assert gpus_rows[other_id]["model"] == "RTXPRO4000Blackwell"
+        assert disabled == [(card_id, [old_profile])]
+
+    def test_coherent_row_with_legacy_model_token_is_untouched(
+        self, stub_rdb, monkeypatch
+    ):
+        card_id = "auto-isard-hypervisor-pci_0000_41_00_0"
+        other_id = "auto-other-hypervisor-pci_0000_3b_00_0"
+        gpus_rows = stub_rdb["tables"]["gpus"].rows
+        original = {
+            "id": card_id,
+            "name": "T4_41",
+            "model": "GRIDT4",
+            "memory": "16 GB",
+            "description": "curated",
+            "pci_device_id": "10de:1eb8",
+            "profiles_enabled": ["NVIDIA-GRIDT4-passthrough~n0b41"],
+        }
+        gpus_rows[card_id] = dict(original)
+        gpus_rows[other_id] = {
+            "id": other_id,
+            "model": "GRIDT4",
+            "pci_device_id": "10de:1eb8",
+        }
+        disabled = self._capture_disables(stub_rdb, monkeypatch)
+        gpu = _gpu(pci="00000000:41:00.0", name="Tesla T4", uuid=None, memory_mb=16384)
+        gpu["pci_device_id"] = "10de:1eb8"
+        stub_rdb["Processed"].resolve_gpu_models("isard-hypervisor", [gpu])
+
+        assert gpu["_resolved_model"] == "GRIDT4"
+        assert gpus_rows[card_id] == original
+        assert disabled == []
+
     def test_legacy_row_without_uuid_backfills(self, stub_rdb):
         card_id = "auto-isard-hypervisor-pci_0000_3b_00_0"
         stub_rdb["tables"]["gpus"].rows[card_id] = {
