@@ -209,6 +209,7 @@ describe('BookingView', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.restoreAllMocks()
   })
 
   it("shows the desktop's bookings and plan windows at their local times", async () => {
@@ -224,17 +225,37 @@ describe('BookingView', () => {
     expect(wrapper.find('h2').text()).toBe('GPU desktop')
   })
 
-  it.each(['Week', 'Day'])('shows the hours from 06:00 to 23:00 in the %s view', async (name) => {
+  it.each(['Week', 'Day'])('shows the whole day in the %s view', async (name) => {
     const wrapper = await mountView()
     await switchView(wrapper, name)
 
     const hours = wrapper.findAll('[data-slot="scheduler-time-axis-cell"]').map((h) => h.text())
-    expect(hours).toHaveLength(18)
-    expect(hours[0]).toBe('06:00 AM')
-    expect(hours[17]).toBe('11:00 PM')
+    expect(hours).toHaveLength(24)
+    expect(hours[0]).toBe('12:00 AM')
+    expect(hours[23]).toBe('11:00 PM')
   })
 
-  it('leaves a booking before 06:00 out of the week but lists it in the month', async () => {
+  it.each([
+    ['Week', 'scheduler-week-view'],
+    ['Day', 'scheduler-day-view']
+  ])('opens the %s view scrolled to the 06:00 row', async (name, slot) => {
+    const HOUR_PX = 40
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      const index = Array.from(this.parentElement?.children ?? []).indexOf(this)
+      const top = this.dataset.slot === 'scheduler-time-axis-cell' ? index * HOUR_PX : 0
+      return { top, bottom: top + HOUR_PX, height: HOUR_PX } as DOMRect
+    })
+    const wrapper = await mountView()
+    await switchView(wrapper, name)
+
+    expect((wrapper.find(`[data-slot="${slot}"]`).element as HTMLElement).scrollTop).toBe(
+      6 * HOUR_PX
+    )
+  })
+
+  it('shows a booking before 06:00 in the week view', async () => {
     const early = {
       ...booking,
       start: new Date(2026, 5, 16, 2).toISOString(),
@@ -243,8 +264,6 @@ describe('BookingView', () => {
     serve({ desktopBookings: [early] })
     const wrapper = await mountView()
 
-    expect(eventTexts(wrapper, ':not([data-background])')).toEqual([])
-    await switchView(wrapper, 'Month')
     expect(eventTexts(wrapper, ':not([data-background])')).toEqual([
       `Lab session ${localRange(early.start, early.end)}`
     ])
@@ -736,10 +755,10 @@ describe('BookingView', () => {
         await flushPromises()
       }
       const lane = wrapper.findAll(`[data-slot="${slot}"]`)[index]
-      // 10px an hour from 06:00.
+      // 10px an hour from 00:00.
       ;(lane.element as HTMLElement).getBoundingClientRect = () =>
-        ({ top: 0, height: 180 }) as DOMRect
-      const at = (hour: number) => ({ clientX: 0, clientY: (hour - 6) * 10, pointerId: 1 })
+        ({ top: 0, height: 240 }) as DOMRect
+      const at = (hour: number) => ({ clientX: 0, clientY: hour * 10, pointerId: 1 })
       const guide = () => wrapper.find('[data-slot="scheduler-time-guide"]')
       const press = async (hour: number) => {
         await lane.trigger('pointerdown', at(hour))
@@ -765,7 +784,7 @@ describe('BookingView', () => {
       ] as const) {
         await lane.trigger('pointermove', at(hour))
         expect(guide().text()).toBe(time)
-        expect((guide().element as HTMLElement).style.top).toBe(`${((hour - 6) / 18) * 100}%`)
+        expect((guide().element as HTMLElement).style.top).toBe(`${(hour / 24) * 100}%`)
         expect(guide().attributes('data-locked')).toBe('true')
         expect(lane.classes()).not.toContain('cursor-pointer')
       }
@@ -1137,14 +1156,14 @@ describe('BookingView', () => {
       Object.defineProperty(event, 'pointerId', { value: 1 })
       return event
     }
-    // A lane is the hours shown, from 06:00 to 24:00, a pixel each minute, and a day column is 100 pixels wide.
+    // A lane is the whole day, a pixel each minute, and a day column is 100 pixels wide.
     const drag = async (
       wrapper: Wrapper,
       title: string,
       { dx = 0, dy = 0, edge }: { dx?: number; dy?: number; edge?: 'start' | 'end' }
     ) => {
       const element = card(wrapper, title).element
-      const rect = { top: 0, left: 0, height: 18 * 60, width: 100 } as DOMRect
+      const rect = { top: 0, left: 0, height: 24 * 60, width: 100 } as DOMRect
       for (const slot of ['scheduler-week-lane', 'scheduler-week-day']) {
         const box = present(element.closest<HTMLElement>(`[data-slot="${slot}"]`), slot)
         box.getBoundingClientRect = () => rect

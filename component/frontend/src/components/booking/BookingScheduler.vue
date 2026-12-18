@@ -47,8 +47,8 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n()
 
-// Nobody books in the small hours: the day and week views run from the 06:00 row to the 23:00 one.
-const HOUR_RANGE: [number, number] = [6, 24]
+// The day and week views show the whole day, but open at the 06:00 row: few book earlier.
+const FIRST_HOUR = 6
 
 const viewLabels = computed<Record<SchedulerView, string>>(() => ({
   day: t('components.calendar.views.day'),
@@ -77,7 +77,7 @@ const TIME_VIEW_CLASS = `overflow-visible ${SCROLL_CLASS} calendar-fit:[--schedu
     v-model:anchor="anchor"
     :events="events"
     :readonly="readonly"
-    :hour-range="HOUR_RANGE"
+    :scroll-to-hour="FIRST_HOUR"
     :locale="locale"
     :label="t('components.calendar.label')"
     class="calendar-fit:min-h-0"
