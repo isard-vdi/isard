@@ -12,12 +12,14 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from isardvdi_common.lib.gpu_pool_policy import canonical_suffix, profile_suffix_from_id
 
 _ACTIONS_PY = (
     Path(__file__).resolve().parents[1] / "src" / "scheduler" / "lib" / "actions.py"
 )
 _TREE = ast.parse(_ACTIONS_PY.read_text())
 _WANTED = {
+    "_card_keeps_profile",
     "gpu_desktops_notify",
     "domain_qmp_notification",
     "deployment_qmp_notification",
@@ -53,6 +55,8 @@ def _load(engine_client, rows):
         "engine_client": engine_client,
         "log": MagicMock(),
         "Error": Exception,
+        "canonical_suffix": canonical_suffix,
+        "profile_suffix_from_id": profile_suffix_from_id,
         "traceback": MagicMock(),
     }
     exec(

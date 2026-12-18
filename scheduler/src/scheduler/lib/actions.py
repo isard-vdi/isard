@@ -107,6 +107,16 @@ def _qmp_notify(desktop_id, message):
     )
 
 
+def _card_keeps_profile(engine_profile, subitem_id):
+    """True when a plan boundary leaves the card on the profile it already runs."""
+    if not subitem_id or not isinstance(engine_profile, dict):
+        return False
+    current = engine_profile.get("vgpu_profile")
+    if not current:
+        return False
+    return canonical_suffix(current) == profile_suffix_from_id(subitem_id)
+
+
 def _stg_action_should_abandon(attempts, max_attempts=STG_ACTION_MAX_ATTEMPTS):
     """Whether a storage action has been deferred too many times to keep
     retrying (pure)."""
@@ -490,6 +500,18 @@ class Actions:
                 traceback.format_exc(),
             )
 
+        if kwargs.get("subitem_id") and _card_keeps_profile(
+            engine_client.get("/engine/profile/gpu/" + gpu_device),
+            kwargs["subitem_id"],
+        ):
+            log.info(
+                "-> Gpu "
+                + gpu_device
+                + " keeps profile "
+                + str(kwargs["subitem_id"])
+                + ", desktops not notified."
+            )
+            return
         domains_ids = engine_client.get(
             "/engine/profile/gpu/started_domains/" + gpu_device
         )
@@ -541,6 +563,18 @@ class Actions:
                 traceback.format_exc(),
             )
 
+        if kwargs.get("subitem_id") and _card_keeps_profile(
+            engine_client.get("/engine/profile/gpu/" + gpu_device),
+            kwargs["subitem_id"],
+        ):
+            log.info(
+                "-> Gpu "
+                + gpu_device
+                + " keeps profile "
+                + str(kwargs["subitem_id"])
+                + ", desktops left running."
+            )
+            return
         domains_ids = engine_client.get(
             "/engine/profile/gpu/started_domains/" + gpu_device
         )

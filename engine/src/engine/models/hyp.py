@@ -999,6 +999,22 @@ class hyp(object):
             else:
                 update_table_field("vgpus", gpu_id, "changing_to_profile", False)
                 return
+        if old_profile == new_profile == "passthrough":
+            report = self._apply_via_cli(
+                gpu_id, pci_info, new_profile, deliberate=False
+            )
+            result = (report or {}).get("result")
+            if result in ("applied", "noop"):
+                self._ingest_cli_report(gpu_id, pci_id, new_profile, report)
+                update_table_field("vgpus", gpu_id, "changing_to_profile", False)
+                update_table_field("vgpus", gpu_id, "last_apply_error", None)
+                return None
+            if result == "skipped_busy":
+                reason = "card in use; passthrough was not re-applied"
+                logs.main.error(f"Cannot re-apply passthrough on {gpu_id}: {reason}")
+                update_table_field("vgpus", gpu_id, "changing_to_profile", False)
+                update_table_field("vgpus", gpu_id, "last_apply_error", reason)
+                return False
         # For passthrough, always re-run driver binding even when old == new,
         # because driver state (vfio-pci) may not survive host/container restarts.
         if old_profile != new_profile or new_profile == "passthrough":
