@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 
 type Conntrack struct {
 	Log *zerolog.Logger
+	dir string
 
 	descScrapeDuration *prometheus.Desc
 	descScrapeSuccess  *prometheus.Desc
@@ -25,6 +27,7 @@ type Conntrack struct {
 func NewConntrack(log *zerolog.Logger) *Conntrack {
 	c := &Conntrack{
 		Log: log,
+		dir: "/conntrack",
 	}
 
 	c.descScrapeDuration = prometheus.NewDesc(
@@ -142,7 +145,7 @@ type arpJSON struct {
 }
 
 func (c *Conntrack) collectRDP() ([]*rdp, error) {
-	bConn, err := os.ReadFile("/conntrack/rdp.xml")
+	bConn, err := os.ReadFile(filepath.Join(c.dir, "rdp.xml"))
 	if err != nil {
 		return nil, fmt.Errorf("read RDP conntrack file: %w", err)
 	}
@@ -198,7 +201,7 @@ flow:
 		rsp = append(rsp, r)
 	}
 
-	bArp, err := os.ReadFile("/conntrack/arp.json")
+	bArp, err := os.ReadFile(filepath.Join(c.dir, "arp.json"))
 	if err != nil {
 		return nil, fmt.Errorf("read RDP arp file: %w", err)
 	}
@@ -214,12 +217,27 @@ flow:
 		neigh[a.Dst] = a.LlAddr
 	}
 
+	// the client address is personal data and is never a label: every flow of a desktop port adds up
+	type key struct {
+		host string
+		port int
+	}
+	merged := []*rdp{}
+	byKey := map[key]*rdp{}
 	for _, r := range rsp {
-		mac, ok := neigh[r.Host]
-		if ok {
+		k := key{r.Host, r.Port}
+		if m, ok := byKey[k]; ok {
+			m.Sent += r.Sent
+			m.Recv += r.Recv
+			continue
+		}
+
+		if mac, ok := neigh[r.Host]; ok {
 			r.Mac = mac
 		}
+		byKey[k] = r
+		merged = append(merged, r)
 	}
 
-	return rsp, nil
+	return merged, nil
 }
