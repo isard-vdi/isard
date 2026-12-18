@@ -69,6 +69,7 @@ services:
     privileged: true
     user: root
     pid: host
+    uts: host
     networks:
       isard-network: {}
     devices:
@@ -89,6 +90,12 @@ services:
       - type: bind
         source: /opt/isard-local/stats/node-exporter
         target: /var/lib/node-exporter
+        bind: { create_host_path: true }
+      # Central monitor token (central.alloy), never in the cfg
+      - type: bind
+        source: ${CENTRAL_METRICS_TOKEN_DIR:-/opt/isard-local/stats/alloy-central}
+        target: /var/lib/alloy/central
+        read_only: true
         bind: { create_host_path: true }
       # This is also used for log extraction
       - /var/lib/docker/:/var/lib/docker:ro
@@ -116,6 +123,11 @@ services:
       - MONITOR_WRITE_USER=isard-writer
       - MONITOR_WRITE_PASSWORD=${MONITOR_WRITE_PASSWORD:-}
       - PYROSCOPE_EBPF=${PYROSCOPE_EBPF:-false}
+      - SRC_VERSION_ID=${SRC_VERSION_ID:-}
+      - SRC_COMMIT_SHA=${SRC_COMMIT_SHA:-}
+      - CENTRAL_METRICS_URL=${CENTRAL_METRICS_URL:-}
+      - CENTRAL_INSTALL_ID=${CENTRAL_INSTALL_ID:-}
+      - CENTRAL_SENDER=${CENTRAL_SENDER:-false}
       - PYROSCOPE_ADDRESS=${PYROSCOPE_ADDRESS:-http://isard-pyroscope:4040}
       - FARO_ENABLED=${FARO_ENABLED:-false}
       - HOST_JOURNAL_LOGS=${HOST_JOURNAL_LOGS:-true}

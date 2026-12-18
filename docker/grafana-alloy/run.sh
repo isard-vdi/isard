@@ -61,6 +61,31 @@ else
 	rm -f /etc/alloy/certificates.alloy
 fi
 
+version=${SRC_VERSION_ID%% *}
+build_info=$(mktemp /var/lib/node-exporter/.isardvdi_build_info.XXXXXX) &&
+	printf 'isardvdi_build_info{version="%s",commit="%s"} 1\n' "${version#tags/}" "$SRC_COMMIT_SHA" > "$build_info" &&
+	mv -fT "$build_info" /var/lib/node-exporter/isardvdi_build_info.prom
+
+# build.sh sets CENTRAL_SENDER on the host that runs the VictoriaMetrics: one sender per installation
+export CENTRAL_INSTALL_ID="${CENTRAL_INSTALL_ID:-$DOMAIN}"
+if [ "$CENTRAL_SENDER" = "true" ] && [ -n "$CENTRAL_METRICS_URL" ] && [ -s /var/lib/alloy/central/token ]; then
+	cp /usr/local/etc/alloy/central.alloy /etc/alloy/central.alloy
+else
+	rm -f /etc/alloy/central.alloy
+fi
+
+# The nightly block of central.alloy sends only while this reads open: one hourly read a day
+central_night() {
+	if [ "$(date +%H)" = "03" ]; then echo open; else echo closed; fi
+}
+central_night > /tmp/central-night
+if [ -f /etc/alloy/central.alloy ]; then
+	# Both edges flip one second after the hour, so the open span is exactly one read period
+	while sleep $((3601 - $(date +%s) % 3600)); do
+		central_night > /tmp/central-night.new && mv -f /tmp/central-night.new /tmp/central-night
+	done &
+fi
+
 if [ "$PYROSCOPE_EBPF" = "true" ]; then
 	cp /usr/local/etc/alloy/profiling.alloy /etc/alloy/profiling.alloy
 fi

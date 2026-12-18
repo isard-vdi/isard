@@ -1,0 +1,287 @@
+// Minimum data contract sent to the IsardVDI central monitor.
+
+declare "central_block" {
+	argument "targets" { }
+
+	argument "matches" { }
+
+	argument "interval" { }
+
+	argument "job" { }
+
+	// VictoriaMetrics' default /federate lookback misses series written every 5 min.
+	argument "lookback" {
+		optional = true
+		default  = "2m"
+	}
+
+	argument "forward_to" { }
+
+	prometheus.scrape "block" {
+		targets         = argument.targets.value
+		metrics_path    = "/federate"
+		params          = {"match[]" = argument.matches.value, "max_lookback" = [argument.lookback.value]}
+		honor_labels    = true
+		scrape_interval = argument.interval.value
+		scrape_timeout  = "50s"
+		sample_limit    = 15000
+		job_name        = argument.job.value
+		forward_to      = argument.forward_to.value
+	}
+}
+
+central_block "every_minute" {
+	targets    = [{"__address__" = "isard-victoriametrics:8428", "install" = sys.env("CENTRAL_INSTALL_ID")}]
+	interval   = "60s"
+	job        = "central_every_minute"
+	forward_to = [prometheus.relabel.central_contract.receiver]
+	matches    = [
+		"{__name__=\"up\",job=~\"containers|integrations/(unix|cadvisor)|hardware|certificates|certificates_verify\"}",
+		"{__name__=~\"container_last_seen|container_start_time_seconds\",name=~\"isard-.+\"}",
+		"{__name__=~\"node_load1|node_load15|node_memory_(MemAvailable|MemTotal|SwapFree)_bytes|node_pressure_(cpu|io|memory)_waiting_seconds_total\"}",
+		"{__name__=~\"node_disk_(write_time_seconds|writes_completed|io_time_seconds)_total\",device=~\"sd[a-z]+|nvme[0-9]+n[0-9]+|vd[a-z]+|md[0-9]+|dm-[0-9]+|drbd[0-9]+\"}",
+		"{__name__=~\"isardvdi_isardvdi_api_(domain_status|desktop_number|template_number|connected_users|connected_sockets|hypervisor_info|hypervisor_degraded|scrape_duration_success)\"}",
+		"{__name__=~\"isardvdi_storage_governor_(redis_up|redis_used_memory_ratio|redis_evicted_keys|worker_up|worker_heartbeat_age_seconds|streams_up|streams_group_lag|streams_group_pending)\"}",
+
+		// Lanes of the whole pool only: any other category is the id of an organisation
+		"{__name__=~\"isardvdi_storage_governor_(backlog|oldest_queued_age_seconds|stranded_lane)\",category=\"_pool\"}",
+		"{__name__=\"haproxy_frontend_http_responses_total\"}",
+		"{__name__=~\"ha_cluster_(pacemaker_(nodes|resources|fail_count)|corosync_quorate|drbd_(resources|connections|connections_sync))\"}",
+		"{__name__=~\"ups_(nut_up|nut_low_battery|nut_forced_shutdown|snmp_up|on_battery|battery_minutes_remaining|last_poll_timestamp_seconds)\"}",
+	]
+}
+
+central_block "every_five_minutes" {
+	targets    = [{"__address__" = "isard-victoriametrics:8428", "install" = sys.env("CENTRAL_INSTALL_ID")}]
+	interval   = "5m"
+	job        = "central_every_five_minutes"
+	lookback   = "10m"
+	forward_to = [prometheus.relabel.central_contract.receiver]
+	matches    = [
+		"{__name__=~\"node_filesystem_(avail|size)_bytes|node_filesystem_readonly\",fstype=~\"ext4|xfs|zfs|btrfs|nfs4?\",mountpoint!~\"/var/lib/docker.*|/run.*\"}",
+		"{__name__=~\"node_hwmon_(temp_celsius|fan_rpm)|node_thermal_zone_temp\"}",
+		"{__name__=~\"node_edac_(correctable|uncorrectable)_errors_total\"}",
+		"{__name__=~\"node_md_(state|disks|disks_required)\"}",
+		"{__name__=~\"node_timex_(offset_seconds|sync_status)\"}",
+		"{__name__=~\"ipmi_(up|sensor_state|fan_speed_(rpm|state)|temperature_(celsius|state)|voltage_state|power_(watts|state)|sel_logs_count)\"}",
+		"{__name__=~\"nvidia_smi_(utilization_gpu_ratio|memory_used_bytes|temperature_gpu)\"}",
+		"{__name__=~\"probe_success|probe_ssl_earliest_cert_expiry\",job=~\"certificates|certificates_verify\"}",
+		"ALERTS{alertstate=\"firing\"}",
+		"{__name__=~\"isardvdi_storage_reconcile\"}",
+		"{__name__=~\"loki_write_(sent|dropped)_entries_total\"}",
+		"{__name__=~\"isardcheck_(result|skipped|stage_duration_seconds_(sum|count)|last_run_timestamp_seconds|build_info)\"}",
+		"{__name__=~\"isardvdi_isardvdi_api_(config_scrape_success|qos_profile_uses|recycle_bin_(cutoff_seconds|old_entries_max_time_seconds|old_entries_action|delete_action|items)|desktops_priority_(default_shutdown_seconds|shutdown_rules)|unused_item_timeout_rules|usage_consolidation_(job|next_run_timestamp_seconds)|network_lab_opt|maintenance_(enabled|categories))\"}",
+		"{__name__=~\"loki_process_custom_viewer_(client_rtt_seconds_(bucket|count)|connections_total|slow_connections_total|retransmits_total|aborted_total)\"}",
+		"{__name__=~\"(websockify_conn_quality|guac_sync)_rtt_seconds_bucket\",le=~\"0\\\\.04|0\\\\.06|0\\\\.1|0\\\\.2|0\\\\.4|1|1\\\\.0|\\\\+Inf\"}",
+		"{__name__=~\"(websockify_conn_quality|guac_sync)_rtt_seconds_count\"}",
+	]
+}
+
+// Read every hour, sent only by the read that falls in the night hour (run.sh)
+central_block "nightly" {
+	targets    = [{"__address__" = "isard-victoriametrics:8428", "install" = sys.env("CENTRAL_INSTALL_ID"), "night" = "open"}]
+	interval   = "1h"
+	job        = "central_nightly"
+	lookback   = "10m"
+	forward_to = [prometheus.relabel.central_night.receiver]
+	matches    = [
+		"{__name__=~\"isardvdi_build_info|node_uname_info|node_os_info|node_dmi_info|alloy_build_info\"}",
+		"{__name__=~\"smartctl_device|smartctl_device_(smart_status|critical_warning|percentage_used|media_errors|capacity_bytes)\"}",
+		"{__name__=\"smartctl_device_attribute\",attribute_name=~\"Reallocated_Sector_Ct|Current_Pending_Sector|Offline_Uncorrectable|Reported_Uncorrect\",attribute_value_type=\"raw\"}",
+		"{__name__=~\"nvidia_smi_gpu_info|nvidia_smi_memory_total_bytes\"}",
+		"{__name__=\"isardvdi_isardvdi_api_usage_definitions\"}",
+	]
+}
+
+local.file "central_night" {
+	filename       = "/tmp/central-night"
+	detector       = "poll"
+	poll_frequency = "1s"
+}
+
+prometheus.relabel "central_night" {
+	forward_to = [prometheus.relabel.central_contract.receiver]
+
+	rule {
+		action        = "keep"
+		source_labels = ["night"]
+		regex         = string.trim_space(local.file.central_night.content)
+	}
+
+	rule {
+		action = "labeldrop"
+		regex  = "night"
+	}
+}
+
+// What leaves the installation: the series above, only with the labels listed at the end.
+prometheus.relabel "central_contract" {
+	forward_to = [prometheus.remote_write.central.receiver]
+
+	rule {
+		action        = "drop"
+		source_labels = ["__name__", "job"]
+		regex         = "(scrape_.+|up);central_(every_minute|every_five_minutes|nightly)"
+	}
+
+	// ALERTS has no job and takes the block's
+	rule {
+		action        = "replace"
+		source_labels = ["job"]
+		regex         = "central_.+"
+		target_label  = "job"
+		replacement   = ""
+	}
+
+	// Values that change on every recreation or could identify someone
+
+	rule {
+		action        = "replace"
+		source_labels = ["__name__"]
+		regex         = "container_.+"
+		target_label  = "id"
+		replacement   = ""
+	}
+
+	rule {
+		action        = "replace"
+		source_labels = ["instance"]
+		regex         = "[0-9a-f]{12}"
+		target_label  = "instance"
+		replacement   = ""
+	}
+
+	rule {
+		action        = "replace"
+		source_labels = ["instance"]
+		regex         = "[0-9.]+(:[0-9]+)?|\\[[0-9a-fA-F:]+\\](:[0-9]+)?"
+		target_label  = "instance"
+		replacement   = ""
+	}
+
+	// name is free administrator text on these two
+	rule {
+		action        = "replace"
+		source_labels = ["__name__"]
+		regex         = "isardvdi_isardvdi_api_(qos_profile_uses|network_lab_opt)"
+		target_label  = "name"
+		replacement   = ""
+	}
+
+	// group could name a group of users: only the redis consumer group passes
+	rule {
+		action        = "replace"
+		source_labels = ["__name__", "group"]
+		regex         = "isardvdi_storage_governor_streams_group_.+;(.+)"
+		target_label  = "consumer_group"
+		replacement   = "$1"
+	}
+
+	// GPU hardware UUID: a short number instead
+	rule {
+		action        = "hashmod"
+		source_labels = ["uuid"]
+		modulus       = 1000000
+		target_label  = "gpu"
+	}
+
+	rule {
+		action        = "replace"
+		source_labels = ["uuid"]
+		regex         = ""
+		target_label  = "gpu"
+		replacement   = ""
+	}
+
+	rule {
+		action = "labelkeep"
+		regex  = string.join([
+			"__name__",
+			"job",
+			"instance",
+			"isard_host",
+			"flavour",
+			"name",
+			"id",
+			"type",
+			"status",
+			"version",
+			"container_name",
+			"only_forced",
+			"range",
+			"hypervisor",
+			"stage",
+			"device",
+			"mountpoint",
+			"fstype",
+			"state",
+			"chip",
+			"sensor",
+			"zone",
+			"controller",
+			"collector",
+			"model_name",
+			"firmware_version",
+			"attribute_name",
+			"gpu",
+			"driver_version",
+			"proxy",
+			"code",
+			"node",
+			"resource",
+			"role",
+			"managed",
+			"volume",
+			"disk_state",
+			"peer_disk_state",
+			"peer_role",
+			"peer_node_id",
+			"ups",
+			"alertname",
+			"alertstate",
+			"severity",
+			"pool",
+			"tier",
+			"worker",
+			"kind",
+			"stream",
+			"consumer_group",
+			"class",
+			"reason",
+			"viewer",
+			"frontend",
+			"backend",
+			"le",
+			"commit",
+			"release",
+			"machine",
+			"version_id",
+			"pretty_name",
+			"system_vendor",
+			"product_name",
+			"board_vendor",
+			"board_name",
+			"bios_vendor",
+			"bios_version",
+			"bios_date",
+		], "|")
+	}
+}
+
+// Informative: the central sets its own install label from the token.
+prometheus.remote_write "central" {
+	external_labels = {
+		install = sys.env("CENTRAL_INSTALL_ID"),
+	}
+
+	endpoint {
+		name              = "central"
+		url               = sys.env("CENTRAL_METRICS_URL")
+		bearer_token_file = "/var/lib/alloy/central/token"
+	}
+
+	// Samples that could not be sent are retried for one hour at most.
+	wal {
+		max_keepalive_time = "1h"
+	}
+}

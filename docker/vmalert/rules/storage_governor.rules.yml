@@ -328,16 +328,17 @@ groups:
 
       # --- Governor deferring under PSI (catalog #8) ------------------------
       # deferring==1 AND a per-worker PSI over the global psi_limit for 15m.
+      # max(): psi_limit has two series for minutes after a label change.
       - alert: PSIPinned
         expr: |
           (isardvdi_storage_governor_worker_deferring == 1)
           and on(worker)
           (
-            (isardvdi_storage_governor_worker_psi_cpu > on() group_left() isardvdi_storage_governor_psi_limit)
+            (isardvdi_storage_governor_worker_psi_cpu > on() group_left() max(isardvdi_storage_governor_psi_limit))
             or
-            (isardvdi_storage_governor_worker_psi_io  > on() group_left() isardvdi_storage_governor_psi_limit)
+            (isardvdi_storage_governor_worker_psi_io  > on() group_left() max(isardvdi_storage_governor_psi_limit))
             or
-            (isardvdi_storage_governor_worker_psi_mem > on() group_left() isardvdi_storage_governor_psi_limit)
+            (isardvdi_storage_governor_worker_psi_mem > on() group_left() max(isardvdi_storage_governor_psi_limit))
           )
         for: 15m
         labels:

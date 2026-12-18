@@ -683,6 +683,23 @@ create_docker_compose_file(){
 		exit 1
 	}
 
+	central_host="${CENTRAL_METRICS_URL#http://}"
+	case "$CENTRAL_METRICS_URL" in
+		"" | https://*) central_host=localhost ;;
+		http://*) central_host="${central_host%%[:/]*}" ;;
+		*) central_host="" ;;
+	esac
+	case "$central_host" in
+		localhost | 127.0.0.1) central_ok=true ;;
+		"" | *[!0-9.]*) central_ok=false ;;
+		100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].*) central_ok=true ;;
+		*) central_ok=false ;;
+	esac
+	if [ "$central_ok" = "false" ]; then
+		echo "ERROR: CENTRAL_METRICS_URL must be https://, or http:// only to a tailnet address or localhost"
+		exit 1
+	fi
+
 	if [ -n "$ENABLE_STATS" -a "$ENABLE_STATS" != "true" ]; then
                 parts=$(echo $parts | remove_part "monitor" | remove_part  "db-stats" | remove_part "stats")
 	else
@@ -819,6 +836,16 @@ create_docker_compose_file(){
 		echo "Adding Pyroscope"
 		parts="$parts monitor-pyroscope"
 	fi
+
+	# One central sender per installation: the host whose composition runs VictoriaMetrics
+	CENTRAL_SENDER=false
+	if [ -n "$CENTRAL_METRICS_URL" ]
+	then
+		case " $(echo $parts) " in
+			*" monitor "*) CENTRAL_SENDER=true ;;
+		esac
+	fi
+	export CENTRAL_SENDER
 
 	check_secret_charset
 	check_monitor_addresses
