@@ -1,0 +1,22 @@
+groups:
+  - name: hosts
+    rules:
+      - alert: HostUnitFailed
+        expr: node_systemd_unit_state{state="failed"} == 1
+        for: 15m
+        labels:
+          severity: warning
+          area: hosts
+        annotations:
+          summary: "{{ $labels.name }} has failed on {{ $labels.isard_host }}"
+          description: "systemd has had {{ $labels.name }} in the failed state on {{ $labels.isard_host }} for 15m, so what it does on that host is not being done. See why with: systemctl status {{ $labels.name }}"
+
+      - alert: HostUnitsNotReadable
+        expr: node_scrape_collector_success{job="node_exporter_host_systemd",collector="systemd"} == 0
+        for: 30m
+        labels:
+          severity: warning
+          area: hosts
+        annotations:
+          summary: "The units of {{ $labels.isard_host }} cannot be read"
+          description: "The collector has not been able to ask systemd for the units of {{ $labels.isard_host }} for 30m, so a failed one raises no alert."

@@ -61,10 +61,10 @@ broken dashboard.
 Deliberately left out, with their panels removed: `arp`, `interrupts` (per-CPU ×
 per-IRQ, hundreds of series), `processes` (walks every `/proc/<pid>`, which undoes
 the work done to keep this container cheap at rest), `sockstat`, `softnet`,
-`systemd` (usable only with `unit-include`), and `powersupplyclass` — server
+and `powersupplyclass` — server
 boards expose no `/sys/class/power_supply`, so on real hardware it is silent.
 
-### Why there are three unix exporters
+### Why there are four unix exporters
 
 The container has its own network namespace, so anything the kernel serves from
 `/proc/net` — `netdev`, `netstat`, `conntrack`, `sockstat`, `softnet`, `arp`,
@@ -75,12 +75,18 @@ host namespace**; those collectors therefore live in exporters with
 From the container namespace the nfsd request counter reads 0 for ever while the
 thread count is the host's, which is what `NfsServerCounterFlat` looks for.
 
-There are two of them only because `nfs` and `nfsd` emit about 190 series of
+There are two of these only because `nfs` and `nfsd` emit about 190 series of
 which three have a consumer: the third exporter keeps
 `node_nfsd_server_rpcs_total`, `node_nfsd_server_threads` and
 `node_nfs_rpc_retransmissions_total` and drops the rest before remote write. Its
-series carry `job="node_exporter_host_nfs"`; the other two keep the exporter's
+series carry `job="node_exporter_host_nfs"`; the first two keep the exporter's
 `job="integrations/unix"`.
+
+The fourth runs `systemd` alone, every 2 minutes: it makes one D-Bus call per
+service and emits five states per unit. It reaches the host's systemd through the
+`/var/run` bind and keeps only `node_systemd_unit_state{state="failed"}`, which
+`HostUnitFailed` reads, and whether the collector worked, which
+`HostUnitsNotReadable` reads. Its series carry `job="node_exporter_host_systemd"`.
 
 Keep the split when adding a collector: per-namespace ones go in the second
 exporter (or the third, adding the series to its keep list), everything else in
