@@ -7,7 +7,7 @@
 behaviour.
 
 * ``list_subitems`` -- missing card (``not_found``), missing profile catalog
-  (``not_found``), and attaching the per-base ``variants`` list to each profile.
+  (``not_found``), and attaching the per-base ``variants`` and ``placements``.
 * ``list_subitems_enabled`` -- missing card / catalog (``not_found``) and
   returning only the profiles whose id is in ``profiles_enabled``.
 
@@ -91,6 +91,24 @@ class TestListSubitems:
         # Sorted variants attached to the matching base; empty list otherwise.
         assert result[0]["variants"] == ["lab", "prod"]
         assert result[1]["variants"] == []
+
+    def test_attaches_placements_per_base(self, stub):
+        _card(stub, {"brand": "NVIDIA", "model": "A40"})
+        _catalog(stub, [{"id": "NVIDIA-A40-1Q"}, {"id": "NVIDIA-A40-2Q"}])
+        stub["mp"].setattr(
+            stub["Cls"], "_variants_by_base", classmethod(lambda cls: {})
+        )
+        stub["router"]("reservables_vgpus").pluck.return_value.run.return_value = [
+            {"id": "NVIDIA-A40-1Q", "placement": "spread"},
+            {"id": "NVIDIA-A40-1Q~lab"},
+            {"id": "NVIDIA-A40-4Q", "placement": "round_robin"},
+        ]
+        result = stub["Cls"].list_subitems("g1")
+        assert result[0]["placements"] == {
+            "NVIDIA-A40-1Q": "spread",
+            "NVIDIA-A40-1Q~lab": "pack",
+        }
+        assert result[1]["placements"] == {}
 
 
 class TestListSubitemsEnabled:

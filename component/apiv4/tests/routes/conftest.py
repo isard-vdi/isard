@@ -37,6 +37,7 @@ from cachetools import Cache
 from fastapi.testclient import TestClient
 from isardvdi_common.helpers.bastion import Bastion
 from isardvdi_common.helpers.stale_while_revalidate import _StaleWhileRevalidateBase
+from isardvdi_common.lib.api_admin import ApiAdmin
 from rethinkdb_mock import MockThink
 from tests.routes.helpers import MockJWT, create_indexes
 
@@ -295,27 +296,24 @@ def pytest_configure(config):
     )
 
 
+def _clear_caches():
+    for obj in gc.get_objects():
+        try:
+            if isinstance(obj, _CLEARABLE_CACHES):
+                obj.clear()
+        except Error:
+            raise
+        except Exception:
+            pass
+    # a plain module global, so the cachetools sweep above never reaches it
+    ApiAdmin.clear_system_tables_cache()
+
+
 def pytest_runtest_setup(item):
     if "clear_cache" in item.keywords or "setup_clear_cache" in item.keywords:
-        # clear caches before the test runs
-        for obj in gc.get_objects():
-            try:
-                if isinstance(obj, _CLEARABLE_CACHES):
-                    obj.clear()
-            except Error:
-                raise
-            except Exception:
-                pass
+        _clear_caches()
 
 
 def pytest_runtest_teardown(item, nextitem):
     if "clear_cache" in item.keywords or "teardown_clear_cache" in item.keywords:
-        # clear caches after the test runs
-        for obj in gc.get_objects():
-            try:
-                if isinstance(obj, _CLEARABLE_CACHES):
-                    obj.clear()
-            except Error:
-                raise
-            except Exception:
-                pass
+        _clear_caches()

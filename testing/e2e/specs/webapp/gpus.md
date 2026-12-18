@@ -506,6 +506,49 @@ If the admin picks a profile **different** from the active one:
 
 ---
 
+## Scenario 14 — *admin sets the vGPU placement from the card details*
+
+> The placement mode (`pack`, `spread`, `round_robin`) belongs to the
+> reservable, so every card that enables the same profile or variant
+> shares it. It orders the cards of that profile within each
+> hypervisor. Covered by `tests/webapp/gpus_placement.spec.js`.
+
+### Given
+
+1. Two GPUs exist, `e2e-place-<worker>-<timestamp>-a` and `-b`, of the
+   first model of the catalog.
+2. A vGPU profile X of that model is enabled with a fresh variant
+   (`X~p<worker><n>`) on card **a** only (S14a, S14c) or on both
+   cards (S14b).
+
+### When
+
+1. The admin opens the **GPUs** screen and expands the card details.
+2. They pick another value in the **Placement** select of profile X.
+3. (S14b) They expand both cards before changing the select of card **a**.
+4. (S14c) The `PUT` is answered with a 500.
+
+### Then
+
+1. Only the enabled row of the details has a select
+   (`select.vgpu-placement-select[data-id="X~<variant>"]`); the other rows
+   show `—`. The select offers the three modes, starts on `pack` and its
+   tooltip says the mode applies to every card of the profile/variant and
+   orders the cards within each hypervisor.
+2. The change calls `PUT /api/v4/admin/reservables/vgpu/{id}/placement`
+   with status `204` and shows *"Placement updated"*.
+3. The new mode is read back from the `placements` map of
+   `GET /api/v4/items/reservables/gpus/{gpu_id}`, from the `placement`
+   field of `GET /api/v4/items/bookables/gpus`, from the select after a
+   reload, and from the **Placement** column of the **Bookables** screen.
+4. (S14b) Both details show *"shared by 2 cards"*, the notification says
+   *"on its 2 cards"*, and the select of card **b** follows without a
+   reload.
+5. (S14c) An error notification is shown, the select goes back to the
+   previous mode and the stored mode does not change.
+
+---
+
 ## Cleanup (afterEach)
 
 1. The GPU name created by this test is recovered from the metadata.
@@ -535,6 +578,7 @@ If the admin picks a profile **different** from the active one:
 | S11 — Duplicate name | ✅ | API responds 409; no new row; error PNotify with `already exists` |
 | S12 — Delete with deps (resource cleanup) | ⏭ `skip` | Same fixture as S4 |
 | S13 — Bookables UI cross-check | ✅ | Enabling a profile from a GPU's subtable makes the entry appear in `#reservables_vgpus` |
+| S14 — vGPU placement | ✅ | Select only on enabled rows, `PUT` 204, read back from details, Bookables and reload, shared by two cards, previous mode back on error |
 
 ## APIs touched by the flows (reference)
 
@@ -557,6 +601,12 @@ If the admin picks a profile **different** from the active one:
   profile (not apiv4 — engine).
 - `GET    /api/v4/items/reservables/gpus` — verification and cleanup
   lookup. Response `ReservableDetailResponse`.
+- `PUT    /api/v4/admin/reservables/vgpu/{id}/placement` — set the
+  placement mode of a reservable. Body `{"placement": "pack"|"spread"|"round_robin"}`;
+  response `204`, `404` for an unknown reservable.
+- `GET    /api/v4/items/reservables/gpus/{id}` — profiles of a card, each
+  with `placements` (`{reservable id: mode}`) for the profile and its variants.
+- `GET    /api/v4/items/bookables/gpus` — Bookables feed, with `placement`.
 - `GET    /api/v4/items/reservables/profiles/gpus` — profile catalog
   for the *Add new GPU* modal. Response
   `list[ReservableProfileResponse]`.
@@ -568,6 +618,10 @@ If the admin picks a profile **different** from the active one:
 - `reservables_vgpus` table (the *bookables* visible on the Bookables
   screen): **created/updated** when a profile is enabled, and
   **deleted** when its last use across the whole system is unchecked.
+  Its `placement` field holds the mode, so the mode is lost with the row.
+- `vgpus.rr_last` (`{reservable id: epoch}`): the engine stamps the card a
+  `round_robin` start was committed to; the latest stamp among the cards of
+  a hypervisor is that hypervisor's rotation cursor.
 
 ## Cases not covered (future)
 

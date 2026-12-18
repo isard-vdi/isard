@@ -3,7 +3,12 @@ import time
 from datetime import datetime
 
 import pytz
-from isardvdi_common.lib.gpu_pool_policy import profile_suffix_from_id
+from isardvdi_common.lib.gpu_pool_policy import (
+    PLACEMENT_DEFAULT,
+    apply_pending,
+    order_free_cards,
+    profile_suffix_from_id,
+)
 from isardvdi_common.schemas.hypervisor import HypervisorStatus
 from rethinkdb import r
 from rethinkdb.errors import ReqlNonExistenceError
@@ -1037,6 +1042,39 @@ def _free_numa_nodes_for_profile(h, reservable_id, eligible_cards):
     return nodes
 
 
+def update_vgpu_rr_last(gpu_id, reservable_id):
+    """Stamp the card a round_robin start of reservable_id was committed to."""
+    with rethink_conn() as r_conn:
+        r.table("vgpus").get(gpu_id).update(
+            {"rr_last": {reservable_id: time.time()}}
+        ).run(r_conn)
+
+
+def _vgpus_rr_last(reservable_id):
+    """{gpu_id: last round_robin commit time} of the cards stamped for reservable_id."""
+    try:
+        with rethink_conn() as r_conn:
+            return {
+                v["id"]: v["rr_last"][reservable_id]
+                for v in r.table("vgpus")
+                .has_fields({"rr_last": {reservable_id: True}})
+                .pluck("id", {"rr_last": [reservable_id]})
+                .run(r_conn)
+            }
+    except Exception as e:
+        logs.workers.warning(f"round_robin state of {reservable_id} not read: {e}")
+        return {}
+
+
+def _host_rr_cursor(hyper, rr_last):
+    """The card of this host that the last round_robin start was committed to."""
+    host_cards = {
+        hyper["id"] + "-" + pci for pci in (hyper.get("info") or {}).get("nvidia", {})
+    }
+    stamps = {g: t for g, t in rr_last.items() if g in host_cards}
+    return max(stamps, key=stamps.get) if stamps else None
+
+
 def get_hypers_gpu_online(
     id_pool="default",
     forced_hyp=None,
@@ -1134,6 +1172,31 @@ def get_hypers_gpu_online(
         eligible_cards = None  # query failed -> don't over-restrict (fail open)
     finally:
         close_rethink_connection(_rc)
+
+    # Placement mode read once (default pack); selection read-only, balancer commits later.
+    from engine.models import _gpu_card_pending
+
+    placement_mode = PLACEMENT_DEFAULT
+    _rc = new_rethink_connection()
+    try:
+        _res = (
+            r.table("reservables_vgpus")
+            .get(gpu_brand_model_profile)
+            .default({})
+            .pluck("placement")
+            .run(_rc)
+        )
+        placement_mode = (_res or {}).get("placement") or PLACEMENT_DEFAULT
+    except Exception:
+        placement_mode = PLACEMENT_DEFAULT
+    finally:
+        close_rethink_connection(_rc)
+    rr_last = (
+        _vgpus_rr_last(gpu_brand_model_profile)
+        if placement_mode == "round_robin"
+        else {}
+    )
+    pending_counts = _gpu_card_pending.counts() if placement_mode == "spread" else {}
 
     hypers_online_with_gpu = [
         h
@@ -1234,19 +1297,22 @@ def get_hypers_gpu_online(
             # card of the model, which makes this window easy to hit.
             if gpu_profile_active != gpu_profile:
                 continue
+            card_free_count = 0
+            card_first_free = None
             for mdev_uuid_k, d in mdevs.get(gpu_profile, {}).items():
                 if (
                     d.get("domain_reserved", False) is False
                     and d.get("domain_started", False) is False
                     and d.get("created", False) is True
                 ):
-                    pci_sysfs_k = pci_k[4:].replace("_", ":", 2)
-                    pci_sysfs_k = (
-                        pci_sysfs_k[: len(pci_sysfs_k) - 2] + "." + pci_sysfs_k[-1]
-                    )
-                    nn = pdev.get(pci_sysfs_k, {}).get("numa_node")
-                    free_cards.append(
-                        (
+                    card_free_count += 1
+                    if card_first_free is None:
+                        pci_sysfs_k = pci_k[4:].replace("_", ":", 2)
+                        pci_sysfs_k = (
+                            pci_sysfs_k[: len(pci_sysfs_k) - 2] + "." + pci_sysfs_k[-1]
+                        )
+                        nn = pdev.get(pci_sysfs_k, {}).get("numa_node")
+                        card_first_free = (
                             pci_k,
                             gpu_id_k,
                             mdev_uuid_k,
@@ -1258,9 +1324,9 @@ def get_hypers_gpu_online(
                             d.get("framework"),
                             d.get("vf_bdf"),
                         )
-                    )
-                    # one free uuid is enough to mark this card available
-                    break
+            if card_first_free is not None:
+                # 8th element = number of free mdevs on this card (for spread).
+                free_cards.append(card_first_free + (card_free_count,))
         if free_cards:
             # Multi-profile co-location: with no explicit node preference, seed
             # target_node to a socket that EVERY requested profile has a free card
@@ -1279,19 +1345,26 @@ def get_hypers_gpu_online(
                     common &= _free_numa_nodes_for_profile(h, p, co_eligible.get(p))
                 if common:
                     target_node = sorted(common)[0]
-            # NUMA preference: prefer a free card on target_node; a card with an
-            # unknown (-1/None) numa_node matches any node. Fall back to the
-            # first free card so NUMA is only ever a preference, never a reason
-            # to refuse a start (single-node hosts / -1 cards behave as before).
-            chosen = None
+            # NUMA preference: -1/None matches any node, and no match falls back to all cards.
             if target_node is not None:
-                for fc in free_cards:
-                    nn = fc[4]
-                    if nn is not None and int(nn) >= 0 and int(nn) == target_node:
-                        chosen = fc
-                        break
-            if chosen is None:
-                chosen = free_cards[0]
+                candidates = [
+                    fc
+                    for fc in free_cards
+                    if fc[4] is None or int(fc[4]) < 0 or int(fc[4]) == target_node
+                ]
+                if not candidates:
+                    candidates = free_cards
+            else:
+                candidates = free_cards
+            _entries = [
+                {"gpu_id": fc[1], "free": fc[7], "_fc": fc} for fc in candidates
+            ]
+            if pending_counts:
+                _entries = apply_pending(_entries, pending_counts)
+            _picked, _ = order_free_cards(
+                _entries, placement_mode, _host_rr_cursor(h, rr_last)
+            )
+            chosen = _picked["_fc"] if _picked else candidates[0]
             # MIG-backed mdevs need display='off' in the guest XML; carry the
             # per-mdev flag to the XML builder.
             (
@@ -1302,6 +1375,7 @@ def get_hypers_gpu_online(
                 _chosen_nn,
                 selected_framework,
                 selected_vf_bdf,
+                _free_count,
             ) = chosen
             hyper_with_free_uuid = True
         if hyper_with_free_uuid:
@@ -1353,6 +1427,7 @@ def get_hypers_gpu_online(
                             "next_available_uid": mdev_uuid,
                             "next_gpu_id": gpu_id,
                             "gpu_profile": gpu_brand_model_profile,
+                            "placement": placement_mode,
                             "pci_bus_id": pci,
                             "gpu_numa_node": gpu_numa_node,
                             "mig": selected_mig,

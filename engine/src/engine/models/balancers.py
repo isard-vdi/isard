@@ -6,6 +6,7 @@ import weakref
 
 from isardvdi_common.lib.gpu_pool_policy import profile_suffix_from_id
 
+from engine.models import _gpu_card_pending
 from engine.models.memory_placement import (
     GIB_KB,
     HUGEPAGES,
@@ -17,7 +18,11 @@ from engine.models.numa_balancer import (
     select_balanced_numa_node,
 )
 from engine.services.db import get_table_field
-from engine.services.db.hypervisors import get_hypers_gpu_online, get_hypers_online
+from engine.services.db.hypervisors import (
+    get_hypers_gpu_online,
+    get_hypers_online,
+    update_vgpu_rr_last,
+)
 from engine.services.lib.functions import get_pools_threads_running
 from engine.services.lib.mem_stats import get_hyper_free_ram_kb
 from engine.services.log import logs
@@ -408,6 +413,18 @@ class BalancerInterface:
         except Exception as e:
             logs.main.warning(f"GPU NUMA pending record skipped for {hyp_id}: {e}")
 
+    def _commit_gpu_card_placement(self, gpu_extra):
+        """Record the committed card as in-flight and stamp it for round_robin (best effort)."""
+        try:
+            gpu_id = gpu_extra.get("gpu_id")
+            _gpu_card_pending.record(gpu_id)
+            if gpu_extra.get("placement") == "round_robin" and gpu_extra.get(
+                "gpu_profile_id"
+            ):
+                update_vgpu_rr_last(gpu_id, gpu_extra["gpu_profile_id"])
+        except Exception as e:
+            logs.main.warning(f"GPU card placement commit skipped: {e}")
+
     def _attach_balanced_node(
         self, hyp_id, hyper_dict, extra, domain_memory_gb, domain_vcpus
     ):
@@ -589,6 +606,7 @@ class BalancerInterface:
                 self._record_gpu_node_pending(
                     hyp_id, gpu_extra, domain_memory_gb, domain_vcpus
                 )
+                self._commit_gpu_card_placement(gpu_extra)
             logs.main.debug("####################### BALANCER #######################")
             logs.main.debug(
                 "Executing next GPU virt action in the only hypervisor %s with profile %s available"
@@ -614,6 +632,7 @@ class BalancerInterface:
             self._record_gpu_node_pending(
                 original["id"], gpu_extra, domain_memory_gb, domain_vcpus
             )
+            self._commit_gpu_card_placement(gpu_extra)
         logs.main.debug("####################### BALANCER #######################")
         logs.main.debug(
             "Executing next GPU virt action in hypervisor %s with profile %s (current similar hypers avail: %s)"
@@ -671,6 +690,8 @@ def _parse_extra_gpu_info(gpu_selected):
             if len(gpu_selected["gpu_profile"].split("-", 2)) > 2
             else ""
         ),
+        "gpu_profile_id": gpu_selected.get("gpu_profile"),
+        "placement": gpu_selected.get("placement"),
         "pci_bus_id": gpu_selected.get("pci_bus_id"),
         "gpu_numa_node": gpu_selected.get("gpu_numa_node"),
         "mig": gpu_selected.get("mig", False),

@@ -328,6 +328,7 @@ class ResourceItemsGpus(RethinkSharedConnection):
                 name_by_category[c]
                 for c in cat_ids_by_reservable.get(reservable.get("id"), set())
             )
+            reservable["placement"] = reservable.get("placement") or "pack"
         return reservables
 
     @classmethod
@@ -899,9 +900,27 @@ class ResourceItemsGpus(RethinkSharedConnection):
         # admin can re-use an exact "~<name>" (instead of free-typing it) to join
         # the same profile across cards. Empty list when none exist yet.
         variants_by_base = cls._variants_by_base()
+        placements_by_base = cls._placements_by_base()
         for subitem in subitems:
             subitem["variants"] = sorted(variants_by_base.get(subitem.get("id"), set()))
+            subitem["placements"] = placements_by_base.get(subitem.get("id"), {})
         return subitems
+
+    @classmethod
+    def _placements_by_base(cls):
+        """Map each base reservable id to {reservable id: placement mode} of it and its variants."""
+        with cls._rdb_context():
+            rows = list(
+                r.table("reservables_vgpus")
+                .pluck("id", "placement")
+                .run(cls._rdb_connection)
+            )
+        out = {}
+        for row in rows:
+            out.setdefault(split_qualifier(row["id"])[0], {})[row["id"]] = (
+                row.get("placement") or "pack"
+            )
+        return out
 
     @classmethod
     def list_subitems_enabled(cls, item_id):
