@@ -114,3 +114,15 @@ def test_an_already_started_desktop_is_neither_booked_nor_restarted(stub):
 
     stub["booking"].assert_not_called()
     stub["start"].assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "status", ["CreatingDisk", "CreatingDomain", "StartingDomainDisposable"]
+)
+def test_a_desktop_still_on_its_way_is_returned_without_starting_it_again(stub, status):
+    stub["desktops"].append({**GPU_DESKTOP, "status": status})
+
+    assert DNP._single_desktop_per_template("u-1", "t-1", None, None) == "d-1"
+
+    stub["booking"].assert_not_called()
+    stub["start"].assert_not_called()
