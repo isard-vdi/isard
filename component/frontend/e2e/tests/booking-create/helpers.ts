@@ -22,13 +22,15 @@ export const submit = (dialog: Locator): Promise<void> =>
  * Drags over the calendar from one time to another. The vertical scale is read from `reference`,
  * a card that spans `span` in the lane the drag happens in. The calendar, or the page when the
  * calendar does not scroll on its own, is scrolled until both ends of the drag are inside the band
- * `dragArea` gives, because the mouse cannot leave it.
+ * `dragArea` gives, because the mouse cannot leave it. With `days`, the drag ends that many day
+ * columns across, at the time of day of `to`.
  */
 export async function dragOver(
   page: Page,
   reference: Locator,
   span: { start: Date; end: Date },
-  drag: { from: Date; to: Date }
+  drag: { from: Date; to: Date },
+  { days = 0 }: { days?: number } = {}
 ): Promise<void> {
   await expect(reference).toBeVisible()
 
@@ -38,7 +40,17 @@ export async function dragOver(
     const pixelsPerMinute = box.height / ((span.end.getTime() - span.start.getTime()) / 60_000)
     const y = (date: Date) =>
       box.y + ((date.getTime() - span.start.getTime()) / 60_000) * pixelsPerMinute
-    return { x: box.x + box.width / 2, from: y(drag.from), to: y(drag.to), top: box.y }
+    const day = days
+      ? await page.locator('[data-slot="scheduler-week-day"]').first().boundingBox()
+      : null
+    const x = box.x + box.width / 2
+    return {
+      x,
+      toX: x + days * (day?.width ?? 0),
+      from: y(drag.from),
+      to: y(new Date(drag.to.getTime() - days * 24 * 3_600_000)),
+      top: box.y
+    }
   }
   const area = await dragArea(reference)
   const inside = (y: number) => y >= area.top + 8 && y <= area.bottom - 8
@@ -55,7 +67,7 @@ export async function dragOver(
 
   await page.mouse.move(now.x, now.from)
   await page.mouse.down()
-  await page.mouse.move(now.x, (now.from + now.to) / 2, { steps: 4 })
-  await page.mouse.move(now.x, now.to, { steps: 4 })
+  await page.mouse.move((now.x + now.toX) / 2, (now.from + now.to) / 2, { steps: 4 })
+  await page.mouse.move(now.toX, now.to, { steps: 4 })
   await page.mouse.up()
 }

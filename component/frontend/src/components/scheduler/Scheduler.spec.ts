@@ -1453,6 +1453,87 @@ describe('Drag-create snapping', () => {
   })
 })
 
+describe('SchedulerWeekView — drag-to-create across days', () => {
+  // A day column is 100 pixels wide and a lane is the whole day, a pixel each minute.
+  const DAY_PX = 100
+  function mountWeek() {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      const column = this.closest<HTMLElement>('[data-slot="scheduler-week-day"]')
+      const index = column ? Array.from(column.parentElement?.children ?? []).indexOf(column) : 0
+      const left = index * DAY_PX
+      return { top: 0, left, right: left + DAY_PX, width: DAY_PX, height: 1440 } as DOMRect
+    })
+    const w = mount(Scheduler, {
+      props: { events: [], defaultView: 'week', defaultAnchor: new Date(2026, 5, 10) },
+      slots: { default: () => h(SchedulerWeekView) },
+      attachTo: document.body
+    })
+    const lane = (day: number) => w.findAll('[data-slot="scheduler-week-lane"]')[day]
+    // The pointer stays captured by the lane pressed, which gets every move.
+    const point = (day: number, hour: number) => ({
+      clientX: day * DAY_PX + DAY_PX / 2,
+      clientY: hour * 60,
+      pointerId: 1
+    })
+    return { w, lane, point }
+  }
+  afterEach(() => vi.restoreAllMocks())
+
+  it.each([
+    ['into the next day', 2, 22, 3, 2],
+    ['back into the day before', 3, 2, 2, 22]
+  ])('emits a range that runs %s', async (_, fromDay, fromHour, toDay, toHour) => {
+    const { w, lane, point } = mountWeek()
+    const pressed = lane(fromDay)
+
+    await pressed.trigger('pointerdown', point(fromDay, fromHour))
+    await pressed.trigger('pointermove', point(toDay, toHour))
+    await pressed.trigger('pointerup', point(toDay, toHour))
+
+    const [[payload]] = w.emitted('dragCreate') as [[{ start: Date; end: Date }]]
+    expect([payload.start.getDate(), payload.start.getHours()]).toEqual([
+      payload.end.getDate() - 1,
+      22
+    ])
+    expect(payload.end.getHours()).toBe(2)
+    expect(payload.end.getTime() - payload.start.getTime()).toBe(4 * 3_600_000)
+    w.unmount()
+  })
+
+  it('draws the range being dragged in every day it reaches, with its dates', async () => {
+    const { w, lane, point } = mountWeek()
+
+    await lane(2).trigger('pointerdown', point(2, 22))
+    await lane(2).trigger('pointermove', point(3, 2))
+
+    const pieces = w.findAll('[data-slot="scheduler-drag-range"]')
+    expect(pieces).toHaveLength(2)
+    expect(
+      pieces.map((piece) => piece.element.closest('[data-slot="scheduler-week-lane"]'))
+    ).toEqual([lane(2).element, lane(3).element])
+    expect((pieces[0].element as HTMLElement).style.top).toBe(`${(22 / 24) * 100}%`)
+    expect((pieces[0].element as HTMLElement).style.height).toBe(`${(2 / 24) * 100}%`)
+    expect((pieces[1].element as HTMLElement).style.top).toBe('0%')
+    expect((pieces[1].element as HTMLElement).style.height).toBe(`${(2 / 24) * 100}%`)
+    expect(pieces[0].text()).toMatch(/Jun.*10:00 PM – Jun.*02:00 AM/)
+    w.unmount()
+  })
+
+  it('stays in the week when the pointer goes past its last day', async () => {
+    const { w, lane, point } = mountWeek()
+
+    await lane(6).trigger('pointerdown', point(6, 20))
+    await lane(6).trigger('pointermove', point(9, 23))
+    await lane(6).trigger('pointerup', point(9, 23))
+
+    const [[payload]] = w.emitted('dragCreate') as [[{ start: Date; end: Date }]]
+    expect(payload.end.getTime() - payload.start.getTime()).toBe(3 * 3_600_000)
+    w.unmount()
+  })
+})
+
 describe('Moving and stretching events', () => {
   // Monday 8 June 2026: the week shown runs from it to Sunday 14 June.
   const at = (day: number, hours: number, minutes = 0) => new Date(2026, 5, day, hours, minutes)

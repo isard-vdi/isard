@@ -7,6 +7,7 @@ import {
   addDays,
   isSameDay,
   layoutSegments,
+  minutesFromDayTop,
   segmentsForDay,
   segmentStyle,
   snapMinutes,
@@ -19,7 +20,7 @@ import SchedulerEvent from './SchedulerEvent.vue'
 import SchedulerNowIndicator from './SchedulerNowIndicator.vue'
 import SchedulerTimeGuide from './SchedulerTimeGuide.vue'
 import type { SchedulerSplit } from './types'
-import { DRAG_THRESHOLD } from './useEventDrag'
+import { DRAG_THRESHOLD, dayOffset, measureDay, type DayColumn } from './useEventDrag'
 import { useScrollToHour } from './useScrollToHour'
 import { useTimeGuide, type SchedulerTimeRules } from './useTimeGuide'
 
@@ -82,6 +83,8 @@ const dragStart = ref<{
   date: Date
   day: Date
   splitId: string
+  /** The day column pressed, to tell which day the pointer is over. */
+  column: DayColumn | null
   originX: number
   originY: number
   moved: boolean
@@ -125,6 +128,7 @@ function onPointerDown(e: PointerEvent, day: Date, splitId: string) {
     date,
     day,
     splitId,
+    column: measureDay(e.currentTarget as HTMLElement),
     originX: e.clientX,
     originY: e.clientY,
     moved: false
@@ -138,12 +142,13 @@ function onPointerDown(e: PointerEvent, day: Date, splitId: string) {
   if (target.setPointerCapture) target.setPointerCapture(e.pointerId)
 }
 
+// A drag goes on in the lane it started in, but the day follows the pointer across the columns, so
+// a booking can run into the next day or start on the one before.
 function onPointerMove(e: PointerEvent, day: Date, splitId: string) {
   if (!dragStart.value) {
     trackGuide(e, day, splitId)
     return
   }
-  if (dragStart.value.splitId !== splitId || !isSameDay(dragStart.value.day, day)) return
   const { originX, originY } = dragStart.value
   if (
     !dragStart.value.moved &&
@@ -151,19 +156,16 @@ function onPointerMove(e: PointerEvent, day: Date, splitId: string) {
   )
     return
   dragStart.value.moved = true
-  const date = pointerToDateTime(day, splitId, e.clientY)
+  const { day: pressed, column, splitId: lane } = dragStart.value
+  const date = pointerToDateTime(addDays(pressed, dayOffset(column, e.clientX)), lane, e.clientY)
   const start = dragStart.value.date < date ? dragStart.value.date : date
   const end = dragStart.value.date < date ? date : dragStart.value.date
-  ctx.dragRange.value = { start, end, splitId: splitId === '__default' ? undefined : splitId }
+  ctx.dragRange.value = { start, end, splitId: lane === '__default' ? undefined : lane }
 }
 
-function onPointerUp(e: PointerEvent, day: Date, splitId: string) {
-  if (
-    !dragStart.value ||
-    dragStart.value.splitId !== splitId ||
-    !isSameDay(dragStart.value.day, day)
-  )
-    return
+function onPointerUp(e: PointerEvent) {
+  if (!dragStart.value) return
+  const splitId = dragStart.value.splitId
   const drag = ctx.dragRange.value
   const startInit = dragStart.value.date
   dragStart.value = null
@@ -180,6 +182,19 @@ function onPointerUp(e: PointerEvent, day: Date, splitId: string) {
       splitId: splitId === '__default' ? undefined : splitId
     })
   }
+}
+
+/** Where the range being drawn falls in the lane of `day`, or null when it does not reach it. */
+function dragPiece(day: Date, splitId: string): { top: string; height: string } | null {
+  const range = ctx.dragRange.value
+  if (!range || (range.splitId ?? '__default') !== splitId) return null
+  // Cut to the day as an event is, and placed by the clock as its card is.
+  const [piece] = segmentsForDay([{ id: '', title: '', ...range }], day, ctx.hourRange.value)
+  if (!piece) return null
+  const top = minutesFromDayTop(piece.start, day, hourFrom.value)
+  const bottom = minutesFromDayTop(piece.end, day, hourFrom.value)
+  const share = (minutes: number) => `${(minutes / totalMinutes.value) * 100}%`
+  return { top: share(top), height: share(bottom - top) }
 }
 
 function onPointerCancel() {
@@ -275,7 +290,7 @@ function onKeydown(e: KeyboardEvent) {
             "
             @pointerdown="(e) => onPointerDown(e, day, lane.id)"
             @pointermove="(e) => onPointerMove(e, day, lane.id)"
-            @pointerup="(e) => onPointerUp(e, day, lane.id)"
+            @pointerup="onPointerUp"
             @click="onLaneClick"
             @pointercancel="onPointerCancel"
             @pointerleave="clearGuide"
@@ -313,29 +328,12 @@ function onKeydown(e: KeyboardEvent) {
               :label="props.offerLabel"
             />
             <div
-              v-if="
-                ctx.dragRange.value &&
-                isSameDay(ctx.dragRange.value.start, day) &&
-                (ctx.dragRange.value.splitId ?? '__default') === lane.id
-              "
+              v-if="dragPiece(day, lane.id)"
+              data-slot="scheduler-drag-range"
               class="absolute z-50 left-1 right-1 rounded-md border border-brand-700 bg-brand-100/40 text-brand-700 text-xs px-1 py-0.5 pointer-events-none flex items-center justify-center"
-              :style="{
-                top:
-                  (((ctx.dragRange.value.start.getHours() - hourFrom) * 60 +
-                    ctx.dragRange.value.start.getMinutes()) /
-                    totalMinutes) *
-                    100 +
-                  '%',
-                height:
-                  ((ctx.dragRange.value.end.getTime() - ctx.dragRange.value.start.getTime()) /
-                    60000 /
-                    totalMinutes) *
-                    100 +
-                  '%'
-              }"
+              :style="dragPiece(day, lane.id)!"
             >
-              {{ ctx.formatTime(ctx.dragRange.value.start) }} –
-              {{ ctx.formatTime(ctx.dragRange.value.end) }}
+              {{ ctx.formatEventRange(ctx.dragRange.value!.start, ctx.dragRange.value!.end) }}
             </div>
           </div>
         </div>
