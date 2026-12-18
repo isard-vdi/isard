@@ -95,6 +95,32 @@ separately. Mount-namespace collectors
 Everything else (`cpu`, `meminfo`, `diskstats`, `filesystem`, `hwmon`, `vmstat`,
 `timex`, …) is namespace-independent.
 
+## Host textfile metrics
+
+The `textfile` collector reads `*.prom` files from the host directory
+`/opt/isard-local/stats/node-exporter` (bound to `/var/lib/node-exporter`). It is
+the channel for metrics produced outside the containers, with no Alloy change:
+a host agent writes the file atomically (temporary file in the same directory,
+then `rename`) and the series ship with every other node metric, labelled with
+this host's `domain`.
+
+The UPS (SAI) metrics come this way: a host-side source reads the UPS and
+writes `ups.prom` with `ups_*` gauges (and one counter,
+`ups_input_line_bads_total`) labelled `ups` and `node`. Any UPS works. The usual
+source is NUT: a periodic dump of `upsc` that keeps the UPS-MIB names and adds
+`ups_nut_up`, `ups_nut_low_battery` and `ups_nut_forced_shutdown`; the
+`isardvdi-sais` controller in the same GitLab group writes the same names
+without the `ups_nut_*` ones. `ups_value_unreliable{object,reason}` marks the
+values a card reports wrongly; the dashboard hides them and no alert uses
+them. Their consumers are the "UPS / SAI" dashboard
+(`docker/grafana/dashboards/Hypervisors/ups.json`) and the Grafana alerts in
+`docker/grafana/alerting/ups.yaml`. A standard NUT exporter works too: the
+alerts also read `network_ups_tools_ups_status{flag}`, `network_ups_tools_battery_runtime`
+and `network_ups_tools_battery_runtime_low`. Nothing appears on installs without a UPS
+source. A file the agent stopped refreshing keeps being exported with its
+last values, so a producer should carry its own timestamp gauge
+(`ups_last_poll_timestamp_seconds` here) for a staleness alert.
+
 ## Fans and temperatures
 
 In-band via the `hwmon` and `thermal_zone` collectors, which read the host `/sys`

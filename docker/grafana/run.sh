@@ -33,6 +33,7 @@ if [ -z "$GRAFANA_TELEGRAM_TOKEN" ] || [ -z "$GRAFANA_TELEGRAM_CHAT_ID" ]; then
     rm -f "$PROV/alerting/orchestrator_scale_up.yaml"
     rm -f "$PROV/alerting/gpu_desktops.yaml"
     rm -f "$PROV/alerting/nfs_server.yaml"
+    rm -f "$PROV/alerting/ups.yaml"
 else
     # ${VAR} interpolation turns an all-digit chat id into a number and the
     # Telegram chatid field only accepts a string.
