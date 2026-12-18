@@ -35,6 +35,8 @@ test.describe('Deployment bookings', () => {
       .poll(() => cardText(bookingCards(page).first()))
       .toBe(`e2e ${world.tag} Class ${range(at(base, 0, 9), at(base, 0, 11))}`)
 
+    // The owner's page would renew the student's token and, cut off by the goto, log it out.
+    await page.goto('about:blank')
     // The student has one session: the browser takes it over from the API.
     await page.context().clearCookies()
     await signIn(student)
