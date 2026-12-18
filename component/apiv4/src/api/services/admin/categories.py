@@ -18,6 +18,7 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import copy
 import html
 import traceback
 
@@ -28,11 +29,16 @@ from isardvdi_common.configuration import Configuration
 from isardvdi_common.helpers.bastion import Bastion
 from isardvdi_common.helpers.caches import Caches
 from isardvdi_common.helpers.category import Category
+from isardvdi_common.helpers.category_secrets import (
+    PROVIDER_SECRET_KEYS,
+    redact_branding,
+    strip_authentication_secrets,
+)
 from isardvdi_common.helpers.helpers import Helpers
 from isardvdi_common.lib.api_admin import ApiAdmin
 from isardvdi_common.lib.users.categories.categories import CategoriesProcessed
 
-_PROVIDER_SENSITIVE_KEYS = ("password", "client_secret")
+_PROVIDER_SENSITIVE_KEYS = PROVIDER_SECRET_KEYS
 
 
 class AdminCategoryService:
@@ -60,11 +66,11 @@ class AdminCategoryService:
 
     @staticmethod
     def get_branding(payload: dict, category_id: str) -> dict:
-        """Get category branding (domain + logo with injected data URL)."""
+        """Get category branding with the certificate reduced to a flag."""
         AdminCategoryService._check_owns_and_permission(
             payload, category_id, "branding"
         )
-        return Category(category_id).branding or {}
+        return redact_branding(Category(category_id).branding or {})
 
     @staticmethod
     def update_branding(payload: dict, category_id: str, data: dict) -> None:
@@ -83,22 +89,7 @@ class AdminCategoryService:
         AdminCategoryService._check_owns_and_permission(
             payload, category_id, "branding"
         )
-
-        incoming_domain = (data or {}).get("domain") or {}
-        if (
-            incoming_domain.get("enabled")
-            and incoming_domain.get("certificate_source") == "custom"
-            and not incoming_domain.get("certificate_data")
-            and not ((Category(category_id).branding or {}).get("domain") or {}).get(
-                "certificate_data"
-            )
-        ):
-            raise Error(
-                "bad_request",
-                "A custom certificate source requires a certificate file.",
-                description_code="branding_custom_certificate_required",
-            )
-
+        _keep_stored_certificate(category_id, data)
         try:
             Category(category_id).branding = data
         except ValueError as e:
@@ -149,7 +140,7 @@ class AdminCategoryService:
         AdminCategoryService._check_owns_and_permission(
             payload, category_id, "authentication"
         )
-        auth = Category(category_id).authentication or {}
+        auth = copy.deepcopy(Category(category_id).authentication or {})
         return _strip_authentication_secrets(auth)
 
     @staticmethod
@@ -366,16 +357,26 @@ class AdminCategoryService:
 
 def _strip_authentication_secrets(auth: dict) -> dict:
     """Strip sensitive keys from authentication config, replacing with _set booleans."""
-    for provider_data in auth.values():
-        if not isinstance(provider_data, dict):
-            continue
-        for config in provider_data.values():
-            if not isinstance(config, dict):
-                continue
-            for key in _PROVIDER_SENSITIVE_KEYS:
-                if key in config:
-                    config[f"{key}_set"] = bool(config.pop(key))
-    return auth
+    return strip_authentication_secrets(auth)
+
+
+def _keep_stored_certificate(category_id: str, data: dict) -> None:
+    """Fill an empty or absent ``domain.certificate_data`` with the stored one."""
+    domain = data.get("domain") if isinstance(data, dict) else None
+    if not isinstance(domain, dict) or domain.get("certificate_data"):
+        return
+    domain.pop("certificate_data", None)
+    stored = ((Category(category_id).branding or {}).get("domain") or {}).get(
+        "certificate_data"
+    )
+    if stored:
+        domain["certificate_data"] = stored
+    elif domain.get("enabled") and domain.get("certificate_source") == "custom":
+        raise Error(
+            "bad_request",
+            "A custom certificate source requires a certificate file.",
+            description_code="branding_custom_certificate_required",
+        )
 
 
 def _preserve_authentication_secrets(new_auth: dict, existing_auth: dict) -> dict:

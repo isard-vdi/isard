@@ -46,6 +46,15 @@ class BrandingDomain(BaseModel):
     certificate_data: Optional[str] = None
 
 
+class BrandingDomainResponse(BaseModel):
+    """Branding domain as returned: the certificate is never sent back."""
+
+    enabled: bool = False
+    name: Optional[str] = None
+    certificate_source: Optional[Literal["acme", "custom"]] = None
+    certificate_data_set: bool = False
+
+
 class BrandingLogo(BaseModel):
     """Branding logo configuration. data is a base64 data URL."""
 
@@ -72,7 +81,7 @@ class BrandingResponse(BaseModel):
     no branding row at all.
     """
 
-    domain: Optional[BrandingDomain] = None
+    domain: Optional[BrandingDomainResponse] = None
     logo: Optional[BrandingLogo] = None
     logo_collapsed: Optional[BrandingLogo] = None
 

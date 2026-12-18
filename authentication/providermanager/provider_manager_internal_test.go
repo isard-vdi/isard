@@ -2679,7 +2679,7 @@ func TestProviderConfigSource(t *testing.T) {
 
 			assert := assert.New(t)
 
-			source, disabled := providerConfigSource(tc.Auth, tc.Provider)
+			source, disabled := ProviderConfigSource(tc.Auth, tc.Provider)
 			assert.Equal(tc.ExpectedSource, source)
 			assert.Equal(tc.ExpectedDisabled, disabled)
 		})

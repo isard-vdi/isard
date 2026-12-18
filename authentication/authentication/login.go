@@ -12,6 +12,7 @@ import (
 	"gitlab.com/isard/isardvdi/authentication/model"
 	"gitlab.com/isard/isardvdi/authentication/provider"
 	"gitlab.com/isard/isardvdi/authentication/provider/types"
+	"gitlab.com/isard/isardvdi/authentication/providermanager"
 	"gitlab.com/isard/isardvdi/authentication/token"
 	"gitlab.com/isard/isardvdi/pkg/db"
 	apiv4 "gitlab.com/isard/isardvdi/pkg/gen/oas/apiv4"
@@ -75,7 +76,7 @@ func (a *Authentication) Login(ctx context.Context, prv, categoryID string, args
 
 	// Continue with the login process, passing the redirect path that has been
 	// requested by the user.
-	return a.startLogin(ctx, remoteAddr, p, g, secondary, u, *args.Redirect)
+	return a.startLogin(ctx, remoteAddr, p, categoryID, g, secondary, u, *args.Redirect)
 }
 
 func (a *Authentication) Callback(ctx context.Context, ss string, args provider.CallbackArgs, remoteAddr string) (string, string, error) {
@@ -104,10 +105,10 @@ func (a *Authentication) Callback(ctx context.Context, ss string, args provider.
 		return ss, redirect, nil
 	}
 
-	return a.startLogin(ctx, remoteAddr, p, g, secondary, u, redirect)
+	return a.startLogin(ctx, remoteAddr, p, claims.CategoryID, g, secondary, u, redirect)
 }
 
-func (a *Authentication) startLogin(ctx context.Context, remoteAddr string, p provider.Provider, g *model.Group, secondary []*model.Group, data *types.ProviderUserData, redirect string) (string, string, error) {
+func (a *Authentication) startLogin(ctx context.Context, remoteAddr string, p provider.Provider, categoryID string, g *model.Group, secondary []*model.Group, data *types.ProviderUserData, redirect string) (string, string, error) {
 	// Users are looked up by UID, so an empty one would match whichever user
 	// was stored with an empty UID first.
 	if data.UID == "" {
@@ -120,6 +121,29 @@ func (a *Authentication) startLogin(ctx context.Context, remoteAddr string, p pr
 	c, err := c.Load(ctx, a.DB)
 	if err != nil {
 		return "", "", fmt.Errorf("get category: %w", err)
+	}
+
+	// The managers of a category configure its custom providers, so only the global ones can place users in another category.
+	if u.Category != categoryID {
+		source, _ := providermanager.ProviderConfigSource(c.Authentication, u.Provider)
+
+		loginSource := model.CategoryAuthenticationConfigSourceGlobal
+		if categoryID != "" {
+			loginCategory := &model.Category{ID: categoryID}
+			loginCategory, err = loginCategory.Load(ctx, a.DB)
+			if err != nil {
+				return "", "", fmt.Errorf("get login category: %w", err)
+			}
+
+			loginSource, _ = providermanager.ProviderConfigSource(loginCategory.Authentication, u.Provider)
+		}
+
+		if source == model.CategoryAuthenticationConfigSourceCustom || loginSource == model.CategoryAuthenticationConfigSourceCustom {
+			a.Log.Info().Str("usr", u.UID).Str("category", u.Category).
+				Str("login_category", categoryID).Str("provider", u.Provider).
+				Msg("login rejected: a custom category provider can't place the user in another category")
+			return "", "", provider.ErrUserDisallowed
+		}
 	}
 
 	// Check per-provider category authentication configuration.
@@ -587,7 +611,17 @@ func (a *Authentication) finishCategorySelect(ctx context.Context, remoteAddr, c
 		return "", "", err
 	}
 
+	if !slices.ContainsFunc(claims.Categories, func(c token.CategorySelectClaimsCategory) bool {
+		return c.ID == categoryID
+	}) {
+		a.Log.Info().Str("usr", claims.User.UID).Str("category", categoryID).
+			Msg("login rejected: the selected category isn't one of the token categories")
+		return "", "", provider.ErrUserDisallowed
+	}
+
 	p := a.Provider(claims.User.Provider, categoryID)
+
+	loginCategoryID := claims.User.Category
 
 	u := &claims.User
 	u.Category = categoryID
@@ -618,7 +652,7 @@ func (a *Authentication) finishCategorySelect(ctx context.Context, remoteAddr, c
 		return "", "", fmt.Errorf("guess role from token: %w", roleErr)
 	}
 
-	return a.startLogin(ctx, remoteAddr, p, g, secondary, u, redirect)
+	return a.startLogin(ctx, remoteAddr, p, loginCategoryID, g, secondary, u, redirect)
 }
 
 func isDefaultAdmin(u *model.User) bool {

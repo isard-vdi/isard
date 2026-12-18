@@ -2,6 +2,7 @@
 
 """A failed download raises with a reason an operator can read."""
 
+import io
 from unittest.mock import MagicMock
 
 import pytest
@@ -40,6 +41,7 @@ class _FailingCurl:
 
     def __init__(self, stderr, returncode):
         self.stderr = _Stderr(stderr)
+        self.stdout = io.BytesIO(b"200 ")
         self._returncode = returncode
         self.returncode = None
 

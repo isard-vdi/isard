@@ -13,6 +13,7 @@ from isardvdi_common.connections.rethink_connection_factory import (
 from isardvdi_common.helpers.bastion import Bastion
 from isardvdi_common.helpers.bookings import Bookings
 from isardvdi_common.helpers.caches import Caches
+from isardvdi_common.helpers.category_secrets import redact_categories
 from isardvdi_common.helpers.error_factory import Error
 from isardvdi_common.helpers.helpers import Helpers as CommonHelpers
 from isardvdi_common.helpers.quotas import Quotas
@@ -559,6 +560,8 @@ class Helpers(RethinkSharedConnection):
         # and the change-handler reach here with no such guard.
         if result is None:
             raise Error("not_found", f"recycle_bin not found: {recycle_bin_id}")
+        if result.get("categories"):
+            result["categories"] = redact_categories(result["categories"])
 
         if all_data:
             from collections import defaultdict

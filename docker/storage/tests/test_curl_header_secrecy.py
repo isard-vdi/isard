@@ -11,6 +11,7 @@ media download. The header goes to curl on stdin (``-K -``) instead.
 """
 
 import contextlib
+import io
 
 import pytest
 
@@ -45,6 +46,7 @@ class _FakeProcess:
     def __init__(self, returncode=0, stderr_payload=b""):
         self.returncode = returncode
         self.stderr = _FakeStderr(stderr_payload)
+        self.stdout = io.BytesIO(b"200 ")
         self.stdin = _FakeStdin()
         self.pid = 4242
 

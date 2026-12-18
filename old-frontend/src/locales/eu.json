@@ -1736,6 +1736,7 @@
     "media_url_not_found": "Ezin izan da emandako URLa aurkitu",
     "media_url_not_valid": "Emandako URLak ez du balio",
     "media_url_bad_format": "Emandako URLaren formatua ez da baliozkoa",
+    "media_url_internal": "Emandako URLak barneko helbide bat adierazten du",
     "deployment_new_user_quota_exceeded": "Zure hedapenak sortzeko kuota gainditu duzu. Hedapen bat ezabatu behar duzu berri bat sortzeko.",
     "deployments_new_group_limit_exceeded": "Taldeko hedapenak sortzeko muga gainditu da",
     "deployments_new_category_limit_exceeded": "Kategoriako hedapenak sortzeko muga gainditu da",

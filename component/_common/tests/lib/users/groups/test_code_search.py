@@ -93,3 +93,21 @@ class TestCodeSearch:
             stub_rdb["Processed"].code_search("abc123", "cat-1")
 
         assert stub_rdb["run"].call_count == 3
+
+    def test_none_category_searches_every_category(self, stub_rdb, monkeypatch):
+        """Only the register audit log asks this, to tell a code of another
+        category apart from an unknown one."""
+        from isardvdi_common.lib.users.groups import groups as mod
+
+        table = mod.r.table.return_value
+        run = table.filter.return_value.pluck.return_value.limit.return_value.run
+        run.side_effect = [iter([{"id": "g-9", "parent_category": "cat-9"}])]
+
+        result = stub_rdb["Processed"].code_search("abc123", None)
+
+        assert result == {
+            "role_id": "manager",
+            "category_id": "cat-9",
+            "group_id": "g-9",
+        }
+        assert stub_rdb["get_all"].call_count == 0

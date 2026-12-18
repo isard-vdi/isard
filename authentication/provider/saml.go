@@ -155,14 +155,16 @@ func buildSAMLMiddleware(params samlMiddlewareParams) (*samlsp.Middleware, error
 	callbackURL := *baseURL
 	callbackURL.Path = path.Join(baseURL.Path, "/callback")
 
-	middleware, err := samlsp.New(samlsp.Options{
+	opts := samlsp.Options{
 		URL:                  callbackURL,
 		Key:                  params.key,
 		Certificate:          params.cert,
 		IDPMetadata:          params.metadata,
 		DefaultRedirectURI:   "/authentication/callback",
 		TrackedRequestMaxAge: params.requestTrackerMaxAge,
-	})
+	}
+
+	middleware, err := samlsp.New(opts)
 	if err != nil {
 		return nil, fmt.Errorf("create the SAML middleware: %w", err)
 	}
@@ -183,6 +185,15 @@ func buildSAMLMiddleware(params samlMiddlewareParams) (*samlsp.Middleware, error
 	acsURL := *baseURL
 	acsURL.Path = path.Join(baseURL.Path, acsSuffix)
 	middleware.ServiceProvider.AcsURL = acsURL
+
+	// Service providers can share the signing key, so a session is only valid in the one that issued it.
+	codec := samlsp.DefaultSessionCodec(opts)
+	codec.Audience = acsURL.String()
+	codec.Issuer = acsURL.String()
+
+	session := samlsp.DefaultSessionProvider(opts)
+	session.Codec = codec
+	middleware.Session = session
 
 	metadataURL := *baseURL
 	metadataURL.Path = path.Join(baseURL.Path, metadataSuffix)

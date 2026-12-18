@@ -47,6 +47,7 @@ from subprocess import (
     run,
 )
 from time import sleep, time
+from urllib.parse import urljoin, urlparse
 
 from isardvdi_common.helpers import qcow2_geometry
 from isardvdi_common.helpers.task_cancel import TaskCancelWatcher
@@ -57,6 +58,7 @@ from isardvdi_common.helpers.task_streams import (
     stream_for_kind,
 )
 from isardvdi_common.helpers.task_timeouts import job_timeout_for
+from isardvdi_common.helpers.url_validation import resolve_public_address
 from isardvdi_common.lib.storage import qemu_locks, zeros
 from isardvdi_common.models.task import Task
 from isardvdi_storage import disk_copy
@@ -1442,6 +1444,67 @@ def _give_back_downloaded_zeros(path):
     return freed
 
 
+_DOWNLOAD_MAX_REDIRECTS = 5
+_REDIRECT_CODES = {"301", "302", "303", "307", "308"}
+_PINNED_HOST = "pinned.invalid"
+
+
+def _pinned_target(target):
+    """curl arguments that fetch ``target`` from the address it was validated against."""
+    try:
+        _, port, addresses = resolve_public_address(target)
+    except ValueError as exc:
+        log.error("download refused: %s", exc)
+        # the reason reaches the media owner: never the address a name resolves to
+        raise DownloadError(
+            returncode=1,
+            cmd="download",
+            stderr="the URL does not resolve to a public address",
+        ) from exc
+    pinned = ",".join(f"[{a}]" if ":" in a else a for a in addresses)
+    # an empty source matches whatever host curl parses out of the URL
+    return [
+        "--connect-to",
+        f"::{_PINNED_HOST}:{port}",
+        "--resolve",
+        f"{_PINNED_HOST}:{port}:{pinned}",
+        target,
+    ]
+
+
+def _origin(url):
+    try:
+        parsed = urlparse(url)
+        scheme = (parsed.scheme or "").lower()
+        return (
+            scheme,
+            (parsed.hostname or "").lower(),
+            parsed.port or (443 if scheme == "https" else 80),
+        )
+    except ValueError as exc:
+        raise DownloadError(
+            returncode=1, cmd="download", stderr=f"invalid URL {url}: {exc}"
+        ) from exc
+
+
+def _stop_curl(process):
+    if process.poll() is not None:
+        return
+    try:
+        os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    process.wait()
+
+
+def _redirect_location(process):
+    """Where a finished curl hop was redirected to, or ``None``."""
+    written = process.stdout.read().decode("utf-8", errors="replace").split(" ", 1)
+    if written[0] in _REDIRECT_CODES and len(written) == 2 and written[1].strip():
+        return written[1].strip()
+    return None
+
+
 def _run_curl_download(
     *,
     url,
@@ -1482,14 +1545,19 @@ def _run_curl_download(
     curl_cmd.extend(
         ["--speed-limit", str(speed_limit), "--speed-time", str(speed_time)]
     )
+    # one deadline for the whole chain: curl's --max-time restarts on every hop
+    deadline = None
     if job is not None and job.timeout:
-        curl_cmd.extend(["--max-time", str(max(1, int(job.timeout) - 30))])
+        deadline = time() + max(1, int(job.timeout) - 30)
     curl_cmd.extend(
         [
-            "-L",
             "--fail",
+            "--proto",
+            "=http,https",
             "--max-redirs",
-            "5",
+            "0",
+            "--write-out",
+            "%{http_code} %{redirect_url}",
             "--connect-timeout",
             "30",
             "--no-netrc",
@@ -1499,118 +1567,158 @@ def _run_curl_download(
     )
     if google_drive_cookie:
         curl_cmd.extend(["-b", google_drive_cookie])
-    header_config = _curl_header_config(headers)
-    if header_config:
-        curl_cmd.extend(["-K", "-"])
-    curl_cmd.append(url)
-
-    process = Popen(
-        curl_cmd,
-        stdin=PIPE if header_config else None,
-        stdout=PIPE,
-        stderr=PIPE,
-        preexec_fn=os.setsid,
-    )
-    if header_config:
-        process.stdin.write(header_config.encode())
-        process.stdin.close()
-
-    # Skip the two header lines curl prints before the progress meter.
-    process.stderr.readline()
-    process.stderr.readline()
-
-    last_flush = 0.0
-    last_progress = {}
-    line = ""
-    curl_message = ""
-    aborted = False
-    with TaskCancelWatcher(job.id, initial_check=is_aborting) as watcher:
-        while process.poll() is None:
-            if watcher.cancelled:
-                aborted = True
+    target = url
+    for _hop in range(_DOWNLOAD_MAX_REDIRECTS + 1):
+        # custom headers can carry credentials: only to the origin the user gave
+        same_origin = _origin(target) == _origin(url)
+        header_config = _curl_header_config(headers) if same_origin else ""
+        hop_cmd = curl_cmd + (["-K", "-"] if header_config else [])
+        if deadline is not None:
+            remaining = int(deadline - time())
+            if remaining < 1:
                 try:
-                    os.killpg(os.getpgid(process.pid), signal.SIGTERM)
-                except ProcessLookupError:
+                    os.unlink(dest_path)
+                except OSError:
                     pass
-                break
+                raise DownloadError(
+                    returncode=28,
+                    cmd=curl_cmd,
+                    stderr=_curl_failure_reason(28, ""),
+                )
+            hop_cmd += ["--max-time", str(remaining)]
+        hop_cmd += _pinned_target(target)
 
-            c = process.stderr.read(1)
-            if not c:
-                sleep(0.1)
-                continue
-            ch = c.decode("utf-8", errors="replace")
-            if ch in ("\r", "\n"):
-                progress = _curl_progress_dict(line)
-                curl_message = _curl_error_line(line) or curl_message
-                line = ""
-                if progress:
-                    last_progress = progress
-                now = time()
-                if progress and (now - last_flush) >= _DOWNLOAD_PROGRESS_FLUSH_SECONDS:
-                    last_flush = now
+        process = Popen(
+            hop_cmd,
+            stdin=PIPE if header_config else None,
+            stdout=PIPE,
+            stderr=PIPE,
+            preexec_fn=os.setsid,
+        )
+        try:
+            if header_config:
+                process.stdin.write(header_config.encode())
+                process.stdin.close()
+
+            # Skip the two header lines curl prints before the progress meter.
+            process.stderr.readline()
+            process.stderr.readline()
+
+            last_flush = 0.0
+            last_progress = {}
+            line = ""
+            curl_message = ""
+            aborted = False
+            with TaskCancelWatcher(job.id, initial_check=is_aborting) as watcher:
+                while process.poll() is None:
+                    if watcher.cancelled:
+                        aborted = True
+                        try:
+                            os.killpg(os.getpgid(process.pid), signal.SIGTERM)
+                        except ProcessLookupError:
+                            pass
+                        break
+
+                    c = process.stderr.read(1)
+                    if not c:
+                        sleep(0.1)
+                        continue
+                    ch = c.decode("utf-8", errors="replace")
+                    if ch in ("\r", "\n"):
+                        progress = _curl_progress_dict(line)
+                        curl_message = _curl_error_line(line) or curl_message
+                        line = ""
+                        if progress:
+                            last_progress = progress
+                        now = time()
+                        if (
+                            progress
+                            and (now - last_flush) >= _DOWNLOAD_PROGRESS_FLUSH_SECONDS
+                        ):
+                            last_flush = now
+                            try:
+                                flush_progress(progress)
+                            except Exception:
+                                log.exception("download: failed to persist progress")
+                            if progress.get("received_percent") is not None:
+                                pct = progress["received_percent"] / 100.0
+                                job.meta["progress"] = pct
+                                job.save_meta()
+                                # change-handler sends the SocketIO task event from it
+                                _publish_task_event(
+                                    job.connection,
+                                    kind="progress",
+                                    task_id=job.id,
+                                    task_name=job.func_name.rsplit(".", 1)[-1],
+                                    queue=job.origin,
+                                    progress=pct,
+                                )
+                        continue
+                    line += ch
+
+                if not aborted and watcher.cancelled:
+                    aborted = True
                     try:
-                        flush_progress(progress)
-                    except Exception:
-                        log.exception("download: failed to persist progress")
-                    if progress.get("received_percent") is not None:
-                        pct = progress["received_percent"] / 100.0
-                        job.meta["progress"] = pct
-                        job.save_meta()
-                        # MR-2 of the core_worker retirement: the legacy
-                        # ``Queue("core").enqueue("task.feedback", …)`` is
-                        # removed — change-handler's stream consumer now
-                        # emits the per-tick SocketIO ``task`` event from
-                        # this ``kind=progress`` XADD.
-                        _publish_task_event(
-                            job.connection,
-                            kind="progress",
-                            task_id=job.id,
-                            task_name=job.func_name.rsplit(".", 1)[-1],
-                            queue=job.origin,
-                            progress=pct,
-                        )
-                continue
-            line += ch
+                        os.killpg(os.getpgid(process.pid), signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
 
-        if not aborted and watcher.cancelled:
-            aborted = True
+            process.wait(timeout=10)
+
+            if aborted:
+                try:
+                    os.unlink(dest_path)
+                except OSError:
+                    pass
+                raise DownloadError(
+                    returncode=130, cmd=curl_cmd, stderr="the download was cancelled"
+                )
+
+            if is_aborting():
+                try:
+                    os.unlink(dest_path)
+                except OSError:
+                    pass
+                raise DownloadError(
+                    returncode=130, cmd=curl_cmd, stderr="the download was cancelled"
+                )
+
+            if process.returncode != 0:
+                stderr = process.stderr.read().decode("utf-8", errors="replace").strip()
+                curl_message = _curl_error_line(line + "\n" + stderr) or curl_message
+                log.error(
+                    "download failed (rc=%s): %s", process.returncode, curl_message
+                )
+                try:
+                    os.unlink(dest_path)
+                except OSError:
+                    pass
+                raise DownloadError(
+                    returncode=process.returncode,
+                    cmd=curl_cmd,
+                    stderr=_curl_failure_reason(process.returncode, curl_message),
+                )
+
+            location = _redirect_location(process)
+            if not location:
+                break
             try:
-                os.killpg(os.getpgid(process.pid), signal.SIGTERM)
-            except ProcessLookupError:
+                target = urljoin(target, location)
+            except ValueError as exc:
+                raise DownloadError(
+                    returncode=1, cmd=curl_cmd, stderr=f"invalid redirect: {exc}"
+                ) from exc
+            try:
+                os.unlink(dest_path)
+            except OSError:
                 pass
-
-    process.wait(timeout=10)
-
-    if aborted:
-        try:
-            os.unlink(dest_path)
-        except OSError:
-            pass
+        finally:
+            _stop_curl(process)
+    else:
         raise DownloadError(
-            returncode=130, cmd=curl_cmd, stderr="the download was cancelled"
-        )
-
-    if is_aborting():
-        try:
-            os.unlink(dest_path)
-        except OSError:
-            pass
-        raise DownloadError(
-            returncode=130, cmd=curl_cmd, stderr="the download was cancelled"
-        )
-
-    if process.returncode != 0:
-        stderr = process.stderr.read().decode("utf-8", errors="replace").strip()
-        curl_message = _curl_error_line(line + "\n" + stderr) or curl_message
-        log.error("download failed (rc=%s): %s", process.returncode, curl_message)
-        try:
-            os.unlink(dest_path)
-        except OSError:
-            pass
-        raise DownloadError(
-            returncode=process.returncode,
+            returncode=47,
             cmd=curl_cmd,
-            stderr=_curl_failure_reason(process.returncode, curl_message),
+            stderr="the download followed too many redirects",
         )
 
     if _looks_like_html(dest_path):

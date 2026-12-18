@@ -8,6 +8,7 @@ whatever fraction the previous tick caught. Observed live on three downloads —
 89%, 94% and 99% — each on a file that was byte-for-byte complete.
 """
 
+import io
 from unittest.mock import MagicMock
 
 
@@ -20,6 +21,7 @@ class _Proc:
     def __init__(self):
         self._polls = [0]
         self.stderr = MagicMock()
+        self.stdout = io.BytesIO(b"200 ")
         self.stderr.read.return_value = b""
         self.stderr.readline.return_value = b""
 

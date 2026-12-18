@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import io
 from subprocess import CalledProcessError
 from unittest.mock import MagicMock
 
@@ -12,6 +13,7 @@ class _Proc:
 
     def __init__(self):
         self.stderr = MagicMock()
+        self.stdout = io.BytesIO(b"200 ")
         self.stderr.read.return_value = b""
         self.stderr.readline.return_value = b""
 

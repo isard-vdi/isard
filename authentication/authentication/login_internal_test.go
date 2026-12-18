@@ -111,6 +111,159 @@ func TestStartLogin(t *testing.T) {
 			},
 			ExpectedRedirect: "/",
 		},
+		"should allow a login placed in another category if both categories use the global provider": {
+			PrepareDB: func(m *r.Mock) {
+				m.On(r.Table("users").GetAllByIndex("uid_category_provider", []any{
+					"08fff46e-cbd3-40d2-9d8e-e2de7a8da654",
+					"other",
+					"ldap",
+				})).Return([]any{}, nil)
+
+				m.On(r.Table("categories").Get("other")).Return([]any{
+					map[string]any{
+						"id": "other",
+						"authentication": map[string]any{
+							"ldap": map[string]any{
+								"disabled":                 false,
+								"config_source":            "global",
+								"email_domain_restriction": map[string]any{"enabled": false},
+							},
+						},
+					},
+				}, nil)
+
+				m.On(r.Table("categories").Get("default")).Return([]any{
+					map[string]any{
+						"id": "default",
+						"authentication": map[string]any{
+							"ldap": map[string]any{
+								"disabled":                 false,
+								"config_source":            "global",
+								"email_domain_restriction": map[string]any{"enabled": false},
+							},
+						},
+					},
+				}, nil)
+			},
+			PrepareAPI: func(c *apiv4.MockInvoker) {},
+			PrepareProvider: func(p *provider.MockProvider) {
+				p.On("String").Return("ldap")
+				p.On("AutoRegister", mock.AnythingOfType("*model.User")).Return(false)
+			},
+			PrepareProviderManager: func(t *testing.T, m *providermanager.MockProvidermanager) {
+				otherMock := provider.NewMockProvider(t)
+				otherMock.On("SaveEmail").Return(true)
+
+				m.On("Provider", "ldap", "other").Return(otherMock)
+			},
+
+			Provider:   "ldap",
+			CategoryID: "default",
+			ProviderUserData: func() *types.ProviderUserData {
+				return &types.ProviderUserData{
+					Provider: "ldap",
+					Category: "other",
+					UID:      "08fff46e-cbd3-40d2-9d8e-e2de7a8da654",
+				}
+			},
+			Redirect: "/",
+
+			CheckToken: func(ss string) {
+				tkn, err := token.ParseRegisterToken("", ss)
+				require.NoError(err)
+
+				assert.Equal("ldap", tkn.Provider)
+				assert.Equal("08fff46e-cbd3-40d2-9d8e-e2de7a8da654", tkn.UserID)
+				assert.Equal("other", tkn.CategoryID)
+			},
+			ExpectedRedirect: "/",
+		},
+		"should return an error if a custom category provider places the user in another category": {
+			PrepareDB: func(m *r.Mock) {
+				m.On(r.Table("categories").Get("other")).Return([]any{
+					map[string]any{
+						"id": "other",
+						"authentication": map[string]any{
+							"ldap": map[string]any{
+								"disabled":                 false,
+								"config_source":            "global",
+								"email_domain_restriction": map[string]any{"enabled": false},
+							},
+						},
+					},
+				}, nil)
+
+				m.On(r.Table("categories").Get("default")).Return([]any{
+					map[string]any{
+						"id": "default",
+						"authentication": map[string]any{
+							"ldap": map[string]any{
+								"disabled":                 false,
+								"config_source":            "custom",
+								"email_domain_restriction": map[string]any{"enabled": false},
+							},
+						},
+					},
+				}, nil)
+			},
+			PrepareAPI: func(c *apiv4.MockInvoker) {},
+
+			Provider:   "ldap",
+			CategoryID: "default",
+			ProviderUserData: func() *types.ProviderUserData {
+				return &types.ProviderUserData{
+					Provider: "ldap",
+					Category: "other",
+					UID:      "08fff46e-cbd3-40d2-9d8e-e2de7a8da654",
+				}
+			},
+			Redirect: "/",
+
+			ExpectedErr: provider.ErrUserDisallowed.Error(),
+		},
+		"should return an error if the user is placed in another category with a custom provider": {
+			PrepareDB: func(m *r.Mock) {
+				m.On(r.Table("categories").Get("other")).Return([]any{
+					map[string]any{
+						"id": "other",
+						"authentication": map[string]any{
+							"ldap": map[string]any{
+								"disabled":                 false,
+								"config_source":            "custom",
+								"email_domain_restriction": map[string]any{"enabled": false},
+							},
+						},
+					},
+				}, nil)
+
+				m.On(r.Table("categories").Get("default")).Return([]any{
+					map[string]any{
+						"id": "default",
+						"authentication": map[string]any{
+							"ldap": map[string]any{
+								"disabled":                 false,
+								"config_source":            "global",
+								"email_domain_restriction": map[string]any{"enabled": false},
+							},
+						},
+					},
+				}, nil)
+			},
+			PrepareAPI: func(c *apiv4.MockInvoker) {},
+
+			Provider:   "ldap",
+			CategoryID: "default",
+			ProviderUserData: func() *types.ProviderUserData {
+				return &types.ProviderUserData{
+					Provider: "ldap",
+					Category: "other",
+					UID:      "08fff46e-cbd3-40d2-9d8e-e2de7a8da654",
+				}
+			},
+			Redirect: "/",
+
+			ExpectedErr: provider.ErrUserDisallowed.Error(),
+		},
 		"should autoregister both the groups and user correctly": {
 			PrepareDB: func(m *r.Mock) {
 				m.On(r.Table("users").GetAllByIndex("uid_category_provider", []interface{}{
@@ -4309,7 +4462,7 @@ func TestStartLogin(t *testing.T) {
 
 			p := a.Provider(tc.Provider, tc.CategoryID)
 
-			tkn, redirect, err := a.startLogin(ctx, tc.RemoteAddr, p, tc.Group, tc.SecondaryGroups, tc.ProviderUserData(), tc.Redirect)
+			tkn, redirect, err := a.startLogin(ctx, tc.RemoteAddr, p, tc.CategoryID, tc.Group, tc.SecondaryGroups, tc.ProviderUserData(), tc.Redirect)
 
 			if tc.ExpectedErr != "" {
 				assert.EqualError(err, tc.ExpectedErr)
@@ -4397,6 +4550,56 @@ func TestCallback(t *testing.T) {
 				assert.Equal("user-1", tkn.UserID)
 			},
 			ExpectedRedirect: "/from-callback",
+		},
+		"should return an error if a custom category provider places the user in another category": {
+			PrepareDB: func(m *r.Mock) {
+				m.On(r.Table("categories").Get("other")).Return([]any{
+					map[string]any{
+						"id": "other",
+						"authentication": map[string]any{
+							"saml": map[string]any{
+								"disabled":                 false,
+								"config_source":            "global",
+								"email_domain_restriction": map[string]any{"enabled": false},
+							},
+						},
+					},
+				}, nil)
+
+				m.On(r.Table("categories").Get("default")).Return([]any{
+					map[string]any{
+						"id": "default",
+						"authentication": map[string]any{
+							"saml": map[string]any{
+								"disabled":                 false,
+								"config_source":            "custom",
+								"email_domain_restriction": map[string]any{"enabled": false},
+							},
+						},
+					},
+				}, nil)
+			},
+			PrepareProviderManager: func(t *testing.T, m *providermanager.MockProvidermanager) {
+				samlMock := provider.NewMockProvider(t)
+				samlMock.On("Callback", mock.AnythingOfType("context.backgroundCtx"), mock.MatchedBy(func(claims *token.CallbackClaims) bool {
+					return claims.Provider == "saml" && claims.CategoryID == "default" && claims.Redirect == "/from-callback"
+				}), provider.CallbackArgs{}).Return((*model.Group)(nil), []*model.Group{}, &types.ProviderUserData{
+					Provider: "saml",
+					Category: "other",
+					UID:      "nefix-uid",
+				}, "", "", (*provider.ProviderError)(nil))
+
+				m.On("Provider", "saml", "default").Return(samlMock)
+			},
+			RemoteAddr: "127.0.0.1",
+			PrepareToken: func() string {
+				ss, err := token.SignCallbackToken("", "saml", "default", "/from-callback")
+				require.NoError(err)
+
+				return ss
+			},
+
+			ExpectedErr: provider.ErrUserDisallowed.Error(),
 		},
 		"should return the token signed by the provider": {
 			PrepareProviderManager: func(t *testing.T, m *providermanager.MockProvidermanager) {
@@ -4986,7 +5189,7 @@ func TestFinishCategorySelect(t *testing.T) {
 				samlMock := provider.NewMockProvider(t)
 				samlMock.On("GuessRole", mock.AnythingOfType("*context.cancelCtx"), &types.ProviderUserData{
 					Provider: "saml",
-					Category: "default",
+					Category: "test1",
 					UID:      uid,
 					Role:     nil,
 					Group:    nil,
@@ -5007,10 +5210,10 @@ func TestFinishCategorySelect(t *testing.T) {
 					Detail: errors.New("empty user role, no default"),
 				})
 
-				m.On("Provider", "saml", "default").Return(samlMock)
+				m.On("Provider", "saml", "test1").Return(samlMock)
 			},
 			RemoteAddr: "127.0.0.1",
-			CategoryID: "default",
+			CategoryID: "test1",
 			PrepareToken: func() string {
 				uid := "90c658f3-0c9b-41b7-9710-44c98f74630f"
 				name := "Néfix Estrada Campañá"
@@ -5048,11 +5251,38 @@ func TestFinishCategorySelect(t *testing.T) {
 			},
 			ExpectedErr: "guess role from token: invalid credentials: empty user role, no default",
 		},
+		"should return an error if the selected category isn't one of the token categories": {
+			PrepareDB:  func(m *r.Mock) {},
+			PrepareAPI: func(c *apiv4.MockInvoker) {},
+			RemoteAddr: "127.0.0.1",
+			CategoryID: "other",
+			PrepareToken: func() string {
+				tkn, err := token.SignCategorySelectToken("", []*model.Category{{
+					ID:   "test-category",
+					Name: "Test Category",
+				}}, nil, nil, &types.ProviderUserData{
+					Provider: "ldap",
+					Category: "default",
+					UID:      "nefix-uid",
+				})
+				require.NoError(err)
+				return tkn
+			},
+			Redirect: "/",
+
+			ExpectedErr: provider.ErrUserDisallowed.Error(),
+		},
 		"should work without raw groups": {
 			PrepareDB: func(m *r.Mock) {
 				m.On(r.Table("categories").Get("test-category")).Return([]interface{}{
 					map[string]interface{}{
 						"id": "test-category",
+					},
+				}, nil)
+
+				m.On(r.Table("categories").Get("default")).Return([]any{
+					map[string]any{
+						"id": "default",
 					},
 				}, nil)
 
@@ -5124,6 +5354,12 @@ func TestFinishCategorySelect(t *testing.T) {
 				m.On(r.Table("categories").Get("test-category")).Return([]interface{}{
 					map[string]interface{}{
 						"id": "test-category",
+					},
+				}, nil)
+
+				m.On(r.Table("categories").Get("default")).Return([]any{
+					map[string]any{
+						"id": "default",
 					},
 				}, nil)
 
@@ -5216,6 +5452,12 @@ func TestFinishCategorySelect(t *testing.T) {
 					},
 				}, nil)
 
+				m.On(r.Table("categories").Get("default")).Return([]any{
+					map[string]any{
+						"id": "default",
+					},
+				}, nil)
+
 				m.On(r.Table("users").GetAllByIndex("uid_category_provider", []interface{}{
 					"nefix-uid",
 					"test-category",
@@ -5279,6 +5521,68 @@ func TestFinishCategorySelect(t *testing.T) {
 				assert.Equal(t, "test-category", tkn.CategoryID)
 			},
 			ExpectedRedirect: "/",
+		},
+		"should return an error if a custom category provider places the user in another category": {
+			PrepareDB: func(m *r.Mock) {
+				m.On(r.Table("categories").Get("test-category")).Return([]any{
+					map[string]any{
+						"id": "test-category",
+						"authentication": map[string]any{
+							"ldap": map[string]any{
+								"disabled":                 false,
+								"config_source":            "global",
+								"email_domain_restriction": map[string]any{"enabled": false},
+							},
+						},
+					},
+				}, nil)
+
+				m.On(r.Table("categories").Get("default")).Return([]any{
+					map[string]any{
+						"id": "default",
+						"authentication": map[string]any{
+							"ldap": map[string]any{
+								"disabled":                 false,
+								"config_source":            "custom",
+								"email_domain_restriction": map[string]any{"enabled": false},
+							},
+						},
+					},
+				}, nil)
+			},
+			PrepareAPI: func(c *apiv4.MockInvoker) {},
+			PrepareProviderManager: func(t *testing.T, m *providermanager.MockProvidermanager) {
+				role := model.RoleUser
+
+				ldapMock := provider.NewMockProvider(t)
+				ldapMock.On("GuessRole", mock.AnythingOfType("*context.cancelCtx"), &types.ProviderUserData{
+					Provider: "ldap",
+					Category: "test-category",
+					UID:      "nefix-uid",
+				}, []string{}).Return(&role, (*provider.ProviderError)(nil))
+
+				m.On("Provider", "ldap", "test-category").Return(ldapMock)
+			},
+			RemoteAddr: "127.0.0.1",
+			CategoryID: "test-category",
+			PrepareToken: func() string {
+				tkn, err := token.SignCategorySelectToken("", []*model.Category{{
+					ID:   "default",
+					Name: "Default",
+				}, {
+					ID:   "test-category",
+					Name: "Test Category",
+				}}, nil, nil, &types.ProviderUserData{
+					Provider: "ldap",
+					Category: "default",
+					UID:      "nefix-uid",
+				})
+				require.NoError(err)
+				return tkn
+			},
+			Redirect: "/",
+
+			ExpectedErr: provider.ErrUserDisallowed.Error(),
 		},
 		"should return an error if guessing the groups fails": {
 			PrepareDB:  func(m *r.Mock) {},

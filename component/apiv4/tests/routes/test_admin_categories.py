@@ -1136,5 +1136,5 @@ def test_update_branding_returns_400_when_domain_name_is_not_a_host_name(
 
     assert response.status_code == 400
     assert response.json()["description_code"] == "branding_invalid"
-    assert stored == _DEFAULT_BRANDING
+    assert stored["domain"] == _DEFAULT_BRANDING["domain"]
     assert synced == []

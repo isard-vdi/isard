@@ -44,8 +44,8 @@ func Logging(log *zerolog.Logger) middleware.Middleware {
 			Str("method", req.Raw.Method).
 			Str("remote_addr", remoteAddr).
 			Dur("duration", time.Since(start)).
-			Any("params", asJSON([]string{}, params)).
-			Any("body", asJSON([]string{"password"}, req.Body)).
+			Any("params", asJSON(secretKeys, params)).
+			Any("body", asJSON(secretKeys, req.Body)).
 			Logger()
 
 		if err != nil {
@@ -53,11 +53,14 @@ func Logging(log *zerolog.Logger) middleware.Middleware {
 			return rsp, err
 		}
 
-		log.Debug().Any("response", asJSON([]string{}, rsp.Type)).Msg("response served")
+		log.Debug().Any("response", asJSON(secretKeys, rsp.Type)).Msg("response served")
 
 		return rsp, err
 	}
 }
+
+// entries must be lowercase without '_' or '-': excludeKeys normalises the keys before comparing
+var secretKeys = []string{"password", "apikey", "token", "jwt", "authorization", "setcookie", "cookie"}
 
 // TODO: This is really ugly, but it's the only way I can think of right now
 func asJSON(exclKeys []string, m any) map[string]any {
@@ -79,8 +82,9 @@ func excludeKeys(exclKeys []string, m map[string]any) map[string]any {
 mLoop:
 	for k, v := range m {
 		lower := strings.ToLower(k)
+		normalized := strings.NewReplacer("_", "", "-", "").Replace(lower)
 		for _, e := range exclKeys {
-			if e == lower {
+			if e == normalized {
 				result[lower] = "[[masked]]"
 				continue mLoop
 			}

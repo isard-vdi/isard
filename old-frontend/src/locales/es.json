@@ -1708,6 +1708,7 @@
     "media_url_not_found": "No se ha encontrado la dirección proporcionada",
     "media_url_not_valid": "La dirección proporcionada no es válida",
     "media_url_bad_format": "El formato de la dirección proporcionada no es válido",
+    "media_url_internal": "La dirección proporcionada apunta a una dirección interna",
     "deployment_new_user_quota_exceeded": "Has excedido tu cuota de creación de despliegues. Es necesario que elimines algún despliegue para poder crear más.",
     "deployments_new_group_limit_exceeded": "Se ha excedido el límite de creación de despliegues del grupo",
     "deployments_new_category_limit_exceeded": "Se ha excedido el límite de creación de despliegues de la categoría",

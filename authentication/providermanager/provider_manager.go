@@ -136,7 +136,8 @@ func (m *ProviderManager) Manage(ctx context.Context, wg *sync.WaitGroup) {
 	})
 }
 
-func providerConfigSource(auth *model.CategoryAuthentication, name string) (model.CategoryAuthenticationConfigSource, bool) {
+// ProviderConfigSource returns where the configuration of a category provider comes from, and whether it's disabled.
+func ProviderConfigSource(auth *model.CategoryAuthentication, name string) (model.CategoryAuthenticationConfigSource, bool) {
 	if auth == nil {
 		return model.CategoryAuthenticationConfigSourceGlobal, false
 	}
@@ -195,7 +196,7 @@ func (m *ProviderManager) handleCategoryBrandingDomainChange(ctx context.Context
 				continue
 			}
 
-			source, disabled := providerConfigSource(change.Authentication, name)
+			source, disabled := ProviderConfigSource(change.Authentication, name)
 
 			if disabled || source != expectedSource {
 				continue
@@ -519,7 +520,7 @@ func (m *ProviderManager) applyStoredBranding(ctx context.Context, log *zerolog.
 	// Categories that inherit the global provider config log in through the global
 	// provider, so their branding domains have to be allowed on it too.
 	for _, bd := range m.brandingDomains {
-		source, disabled := providerConfigSource(bd.Authentication, prv)
+		source, disabled := ProviderConfigSource(bd.Authentication, prv)
 		if disabled || source != model.CategoryAuthenticationConfigSourceGlobal {
 			continue
 		}

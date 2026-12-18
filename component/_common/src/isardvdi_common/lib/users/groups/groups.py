@@ -79,20 +79,21 @@ class GroupsProcessed(RethinkSharedConnection):
             return list(query.run(cls._rdb_connection))
 
     @classmethod
-    def code_search(cls, code: str, category_id: str) -> dict:
+    def code_search(cls, code: str, category_id: str | None) -> dict:
         """
         Search for a group by a user's code across roles: manager, advanced, user.
         Returns role, category, and group ID if found.
-        Raises an error if not found.
+        Raises an error if not found. ``category_id=None`` searches every category.
         """
         roles = ["manager", "advanced", "user"]
 
         for role in roles:
             with cls._rdb_context():
+                groups = r.table(cls._rdb_table)
+                if category_id is not None:
+                    groups = groups.get_all(category_id, index="parent_category")
                 cursor = (
-                    r.table(cls._rdb_table)
-                    .get_all(category_id, index="parent_category")
-                    .filter({f"enrollment": {role: code}})
+                    groups.filter({f"enrollment": {role: code}})
                     .pluck("id", "parent_category", "code")
                     .limit(1)
                     .run(cls._rdb_connection)

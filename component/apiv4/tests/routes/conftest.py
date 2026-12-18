@@ -130,16 +130,15 @@ def _mock_log_user(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _reset_register_rate_limits():
-    """The register limiters are process-wide singletons: without a reset,
-    every register test sharing the default MockJWT user eats into the same
-    budget and later tests start getting 429."""
+    """Reset the process-wide register limiters, or later tests get 429."""
     from api.dependencies.rate_limiting import (
         register_ip_limiter,
         register_user_limiter,
     )
 
-    register_user_limiter._requests.clear()
-    register_ip_limiter._requests.clear()
+    for limiter in (register_user_limiter, register_ip_limiter):
+        limiter._requests.clear()
+        limiter._redis_down_until = float("inf")
 
 
 @pytest.fixture()

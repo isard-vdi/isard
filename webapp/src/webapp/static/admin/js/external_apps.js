@@ -17,7 +17,7 @@ $(document).ready(function(){
         },
         "columns": [
             { "data": "id"},
-            { "data": "secret"},
+            { "data": "secret_set", "render": function (data) { return data ? "••••••" : ""; } },
             { "data": "description"},
             { "data": "role_id"},
             { "data": "category_id"},

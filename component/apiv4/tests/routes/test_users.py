@@ -26,6 +26,7 @@ from email.utils import parsedate_to_datetime
 import pytest
 from api.dependencies.rate_limiting import register_ip_limiter, register_user_limiter
 from api.schemas.users import UserDetailsResponse, UserListItem, UserResponse
+from api.services import register_audit
 from tests.routes.factories import make_category, make_group, make_user
 from tests.routes.helpers import MockJWT
 
@@ -696,7 +697,7 @@ def test_re_register_user(monkeypatch, test_client):
         ),
     )
 
-    def fake_re_register(provider, category_id, uid, role_id, group_id):
+    def fake_re_register(provider, category_id, uid, role_id, group_id, registration):
         captured.update(
             provider=provider,
             category_id=category_id,
@@ -762,7 +763,10 @@ def test_register_code_is_searched_in_the_token_category(
 
     assert response.status_code == 404
     assert response.json()["error"] == "not_found"
-    assert lookups == [("abc123", "other-category")]
+    # The unscoped lookup only feeds the audit log.
+    assert [lookup for lookup in lookups if lookup[1] is not None] == [
+        ("abc123", "other-category")
+    ]
 
 
 def test_re_register_code_not_found(monkeypatch, test_client):
@@ -849,7 +853,9 @@ def code_lookups(monkeypatch):
     lookups = []
 
     def code_search(code, category_id):
-        lookups.append(code)
+        # The unscoped lookup only feeds the audit log.
+        if category_id is not None:
+            lookups.append(code)
         raise Error("not_found", f"Group with code {code} not found.")
 
     monkeypatch.setattr("api.services.groups.GroupsProcessed.code_search", code_search)
@@ -900,6 +906,7 @@ def test_register_rate_limit_is_per_user(monkeypatch, test_client, code_lookups)
 
 def test_register_rate_limited_per_ip(monkeypatch, test_client, code_lookups):
     monkeypatch.setattr(register_ip_limiter, "max_requests", 2)
+    monkeypatch.setattr(register_audit, "is_public_addr", lambda addr: True)
 
     statuses = [
         _register(test_client, user_id=f"uid-{i}").status_code for i in range(3)
@@ -1274,3 +1281,339 @@ def test_get_all_users_handles_null_photo(test_client, users_db_factory):
 def test_photo_none_coerced_to_empty_string(model_cls, payload):
     """``photo: None`` is coerced to ``""`` on every user response model."""
     assert model_cls(**payload).photo == ""
+
+
+# ─── Register audit trail ─────────────────────────────────────────────
+
+
+@pytest.fixture
+def register_codes(monkeypatch):
+    """Two groups in two categories, each with its own user code: ``abc123``
+    belongs to ``default`` and ``zzz999`` to ``cat2``."""
+    from api.services.error import Error
+
+    codes = {
+        "abc123": {"role_id": "user", "category_id": "default", "group_id": "g-1"},
+        "zzz999": {"role_id": "manager", "category_id": "cat2", "group_id": "g-2"},
+    }
+
+    def code_search(code, category_id):
+        found = codes.get(code)
+        if found and category_id in (None, found["category_id"]):
+            return dict(found)
+        raise Error("not_found", "Group with the given code not found.")
+
+    monkeypatch.setattr("api.services.groups.GroupsProcessed.code_search", code_search)
+    return codes
+
+
+class RegisterJWT(MockJWT):
+    """A register token carries the identity the IdP sent."""
+
+    @property
+    def payload(self):
+        return {
+            **super().payload,
+            "username": "saml-username",
+            "email": "saml-user@example.com",
+            "photo": "",
+        }
+
+
+def _audit_records(caplog):
+    register_audit.flush()
+    return [r.register for r in caplog.records if r.name == "apiv4.register"]
+
+
+def _register_code(test_client, code, method="POST", headers=None):
+    token_type = "register" if method == "POST" else "re-register"
+    return test_client(
+        url="/item/user/register",
+        method=method,
+        body={"code": code},
+        jwt=RegisterJWT(
+            provider="saml",
+            user_id="saml-uid",
+            role_id="user",
+            token_type=token_type,
+        ),
+        headers=headers,
+    )
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT"])
+def test_register_failures_answer_the_same_without_echoing_the_code(
+    test_client, register_codes, method
+):
+    """Unknown, malformed and another category's code: one indistinguishable
+    404, and the code never comes back to the client."""
+    bodies = []
+    for code in ("nop000", "zzz999", "ABC-12"):
+        response = _register_code(test_client, code, method)
+        assert response.status_code == 404
+        assert code not in response.text
+        bodies.append(response.json())
+
+    assert bodies[0] == bodies[1] == bodies[2]
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT"])
+def test_register_audit_tells_why_a_code_failed(
+    test_client, register_codes, caplog, method
+):
+    caplog.set_level("INFO", logger="apiv4.register")
+
+    for code in ("nop000", "zzz999", "ABC-12"):
+        _register_code(test_client, code, method)
+
+    records = _audit_records(caplog)
+    assert [r["outcome"] for r in records] == [
+        "not_found",
+        "other_category",
+        "malformed",
+    ]
+    other = records[1]
+    assert other["category_id"] == "default"
+    assert other["code_category_id"] == "cat2"
+    assert other["code_group_id"] == "g-2"
+    assert other["code_role_id"] == "manager"
+    assert all(r["uid"] == "saml-uid" and r["provider"] == "saml" for r in records)
+    assert records[2]["code_well_formed"] is False
+
+
+def test_register_audit_never_logs_the_code(test_client, register_codes, caplog):
+    caplog.set_level("DEBUG")
+
+    for code in ("nop000", "zzz999"):
+        _register_code(test_client, code)
+    register_audit.flush()
+
+    assert "nop000" not in caplog.text
+    assert "zzz999" not in caplog.text
+    fingerprints = [r["code_fingerprint"] for r in _audit_records(caplog)]
+    assert len(set(fingerprints)) == 2
+
+
+def test_register_audit_fingerprint_is_stable_per_code(
+    test_client, register_codes, caplog
+):
+    caplog.set_level("INFO", logger="apiv4.register")
+
+    for code in ("nop000", "nop000", "nop001"):
+        _register_code(test_client, code)
+
+    a, b, c = [r["code_fingerprint"] for r in _audit_records(caplog)]
+    assert a == b != c
+
+
+def test_register_audit_client_addr_is_the_proxy_appended_one(
+    test_client, register_codes, caplog
+):
+    """The first X-Forwarded-For entry is whatever the client sent; our proxy
+    appends the address it saw at the end."""
+    caplog.set_level("INFO", logger="apiv4.register")
+
+    _register_code(
+        test_client,
+        "nop000",
+        headers={"X-Forwarded-For": "192.0.2.66, 198.51.100.20"},
+    )
+
+    (record,) = _audit_records(caplog)
+    assert record["client_addr"] == "198.51.100.20"
+    assert record["forwarded_for"] == ["192.0.2.66", "198.51.100.20"]
+
+
+def test_register_ip_limit_is_not_reset_by_a_forged_forwarded_for(
+    monkeypatch, test_client, register_codes, caplog
+):
+    caplog.set_level("INFO", logger="apiv4.register")
+    monkeypatch.setattr(register_ip_limiter, "max_requests", 2)
+    monkeypatch.setattr(register_audit, "is_public_addr", lambda addr: True)
+
+    statuses = [
+        test_client(
+            url="/item/user/register",
+            method="POST",
+            body={"code": "nop000"},
+            jwt=MockJWT(
+                provider="saml",
+                user_id=f"uid-{i}",
+                role_id="user",
+                token_type="register",
+            ),
+            headers={"X-Forwarded-For": f"203.0.113.{i}, 198.51.100.20"},
+        ).status_code
+        for i in range(3)
+    ]
+
+    assert statuses == [404, 404, 429]
+    assert _audit_records(caplog)[-1]["outcome"] == "rate_limited"
+
+
+def test_register_created_stores_and_logs_the_registration(
+    monkeypatch, test_client, register_codes, caplog
+):
+    caplog.set_level("INFO", logger="apiv4.register")
+    captured = {}
+
+    class _User:
+        id = "new-user-id"
+
+    def fake_create(**kwargs):
+        captured.update(kwargs)
+        return _User()
+
+    monkeypatch.setattr(
+        "api.services.users.UsersService.create", staticmethod(fake_create)
+    )
+    monkeypatch.setattr(
+        "api.services.users.UsersService.check_user_exists",
+        staticmethod(lambda **kwargs: False),
+    )
+
+    response = _register_code(
+        test_client,
+        "abc123",
+        headers={"X-Forwarded-For": "198.51.100.20", "User-Agent": "e2e-agent"},
+    )
+
+    assert response.status_code == 201
+    registration = captured["registration"]
+    assert registration["group"] == "g-1"
+    assert registration["role"] == "user"
+    assert registration["client_addr"] == "198.51.100.20"
+    assert registration["user_agent"] == "e2e-agent"
+    assert registration["code_fingerprint"]
+    assert "abc123" not in str(registration)
+    (record,) = _audit_records(caplog)
+    assert record["outcome"] == "created"
+    assert record["username"] == "saml-username"
+    assert record["email"] == "saml-user@example.com"
+    assert record["user_id"] == "new-user-id"
+    assert record["code_fingerprint"] == registration["code_fingerprint"]
+
+
+def test_re_register_logs_the_role_and_group_it_replaced(
+    monkeypatch, test_client, register_codes, caplog
+):
+    from api.services import users as users_service
+
+    caplog.set_level("INFO", logger="apiv4.register")
+    stored = {}
+
+    monkeypatch.setattr(
+        users_service.CommonUser,
+        "get_by_provider_category_uid",
+        classmethod(
+            lambda cls, provider, category, uid: [
+                {"id": "existing-user-id", "role": "user", "group": "old-group"}
+            ]
+        ),
+    )
+    monkeypatch.setattr(
+        users_service.CommonUser,
+        "update_user",
+        classmethod(lambda cls, user_id, data, **kwargs: None),
+    )
+    monkeypatch.setattr(
+        users_service.CommonUser,
+        "add_registration",
+        classmethod(
+            lambda cls, user_id, entry: stored.update(user_id=user_id, **entry)
+        ),
+    )
+
+    response = _register_code(test_client, "abc123", method="PUT")
+
+    assert response.status_code == 200
+    assert stored["user_id"] == "existing-user-id"
+    assert (stored["previous_role"], stored["previous_group"]) == ("user", "old-group")
+    assert (stored["role"], stored["group"]) == ("user", "g-1")
+    (record,) = _audit_records(caplog)
+    assert record["outcome"] == "re_registered"
+    assert record["previous_role_id"] == "user"
+    assert record["previous_group_id"] == "old-group"
+
+
+def test_register_ip_limit_skips_an_address_that_is_not_the_client(
+    monkeypatch, test_client, register_codes
+):
+    """Behind a proxy that hides clients every request comes from one private
+    address: limiting it would lock everyone out at once."""
+    monkeypatch.setattr(register_ip_limiter, "max_requests", 1)
+
+    statuses = [
+        test_client(
+            url="/item/user/register",
+            method="POST",
+            body={"code": "nop000"},
+            jwt=MockJWT(
+                provider="saml",
+                user_id=f"uid-{i}",
+                role_id="user",
+                token_type="register",
+            ),
+            headers={"X-Forwarded-For": "10.2.0.1"},
+        ).status_code
+        for i in range(3)
+    ]
+
+    assert statuses == [404, 404, 404]
+
+
+def test_register_failure_does_not_wait_for_the_audit_lookup(
+    monkeypatch, test_client, register_codes, caplog
+):
+    """The lookup that tells another category's code apart must not change the
+    response time, or the timing would leak it."""
+    import threading
+    import time
+
+    caplog.set_level("INFO", logger="apiv4.register")
+    release = threading.Event()
+    real_owner = register_codes["zzz999"]
+
+    def slow_owner(code):
+        release.wait(5)
+        return dict(real_owner)
+
+    monkeypatch.setattr(
+        "api.services.groups.GroupsService.code_owner", staticmethod(slow_owner)
+    )
+
+    started = time.monotonic()
+    response = _register_code(test_client, "zzz999")
+    elapsed = time.monotonic() - started
+    release.set()
+
+    assert response.status_code == 404
+    assert elapsed < 2
+    (record,) = _audit_records(caplog)
+    assert record["outcome"] == "other_category"
+
+
+def test_register_ip_limit_falls_back_to_the_declared_address_behind_a_hiding_proxy(
+    monkeypatch, test_client, register_codes
+):
+    """When our proxy only saw a private address, the client-declared one keeps
+    the per-address limit working as before."""
+    monkeypatch.setattr(register_ip_limiter, "max_requests", 1)
+
+    statuses = [
+        test_client(
+            url="/item/user/register",
+            method="POST",
+            body={"code": "nop000"},
+            jwt=MockJWT(
+                provider="saml",
+                user_id=f"uid-{i}",
+                role_id="user",
+                token_type="register",
+            ),
+            headers={"X-Forwarded-For": "8.8.8.8, 10.2.0.1"},
+        ).status_code
+        for i in range(3)
+    ]
+
+    assert statuses == [404, 429, 429]

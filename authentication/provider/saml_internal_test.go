@@ -7,6 +7,7 @@ import (
 	"crypto"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"io"
 	"net/http"
@@ -1485,6 +1486,100 @@ func TestSAMLMiddleware(t *testing.T) {
 				assert.Equal(cfg.BrandingMiddlewares[tc.ExpectBrandingCat], mw)
 			} else {
 				assert.Equal(cfg.Middleware, mw)
+			}
+		})
+	}
+}
+
+func TestBuildSAMLMiddleware(t *testing.T) {
+	t.Parallel()
+
+	assert := assert.New(t)
+
+	cases := map[string]struct {
+		IssuerCategoryID *string
+		ReaderCategoryID *string
+		ExpectedErr      error
+	}{
+		"should accept a session created by the same service provider": {
+			IssuerCategoryID: strPtr("cat1"),
+			ReaderCategoryID: strPtr("cat1"),
+		},
+		"should reject in the global service provider a session created by the one of a category": {
+			IssuerCategoryID: strPtr("cat1"),
+			ExpectedErr:      samlsp.ErrNoSession,
+		},
+		"should reject a session created by the service provider of another category": {
+			IssuerCategoryID: strPtr("cat1"),
+			ReaderCategoryID: strPtr("cat2"),
+			ExpectedErr:      samlsp.ErrNoSession,
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+
+			certPath := filepath.Join(dir, "cert.pem")
+			keyPath := filepath.Join(dir, "key.pem")
+			certCfg := pkgTls.CertConfig{CommonName: "sp.example.com", Duration: time.Hour}
+			require.NoError(t, pkgTls.GenerateSelfSignedKeyPair(certPath, keyPath, certCfg))
+
+			k, err := tls.LoadX509KeyPair(certPath, keyPath)
+			require.NoError(t, err)
+
+			metadata := &saml.EntityDescriptor{EntityID: "https://idp.example.com/metadata"}
+
+			issuer, err := buildSAMLMiddleware(samlMiddlewareParams{
+				host:       "sp.example.com",
+				categoryID: tc.IssuerCategoryID,
+				key:        k.PrivateKey.(*rsa.PrivateKey),
+				cert:       k.Leaf,
+				metadata:   metadata,
+				log:        log.New("test", "debug"),
+			})
+			require.NoError(t, err)
+
+			reader, err := buildSAMLMiddleware(samlMiddlewareParams{
+				host:       "sp.example.com",
+				categoryID: tc.ReaderCategoryID,
+				key:        k.PrivateKey.(*rsa.PrivateKey),
+				cert:       k.Leaf,
+				metadata:   metadata,
+				log:        log.New("test", "debug"),
+			})
+			require.NoError(t, err)
+
+			req := httptest.NewRequest(http.MethodGet, "https://sp.example.com/authentication/callback", nil)
+			rec := httptest.NewRecorder()
+
+			assertion := &saml.Assertion{
+				Subject: &saml.Subject{
+					NameID: &saml.NameID{
+						Value: "nefix",
+					},
+				},
+			}
+
+			require.NoError(t, issuer.Session.CreateSession(rec, req, assertion))
+
+			for _, c := range rec.Result().Cookies() {
+				// A browser drops the expired cookie that clears the legacy domain cookie.
+				if !c.Expires.IsZero() && c.Expires.Before(time.Now()) {
+					continue
+				}
+
+				req.AddCookie(c)
+			}
+
+			_, err = reader.Session.GetSession(req)
+
+			if tc.ExpectedErr != nil {
+				assert.ErrorIs(err, tc.ExpectedErr)
+			} else {
+				assert.NoError(err)
 			}
 		})
 	}
