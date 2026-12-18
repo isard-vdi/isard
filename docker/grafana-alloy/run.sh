@@ -66,10 +66,9 @@ build_info=$(mktemp /var/lib/node-exporter/.isardvdi_build_info.XXXXXX) &&
 	printf 'isardvdi_build_info{version="%s",commit="%s"} 1\n' "${version#tags/}" "$SRC_COMMIT_SHA" > "$build_info" &&
 	mv -fT "$build_info" /var/lib/node-exporter/isardvdi_build_info.prom
 
-# Only the host that runs the VictoriaMetrics sends: one sender per installation.
+# build.sh sets CENTRAL_SENDER on the host that runs the VictoriaMetrics: one sender per installation
 export CENTRAL_INSTALL_ID="${CENTRAL_INSTALL_ID:-$DOMAIN}"
-if [ -n "$CENTRAL_METRICS_URL" ] && [ -s /var/lib/alloy/central/token ] &&
-	getent hosts isard-victoriametrics > /dev/null 2>&1; then
+if [ "$CENTRAL_SENDER" = "true" ] && [ -n "$CENTRAL_METRICS_URL" ] && [ -s /var/lib/alloy/central/token ]; then
 	cp /usr/local/etc/alloy/central.alloy /etc/alloy/central.alloy
 else
 	rm -f /etc/alloy/central.alloy

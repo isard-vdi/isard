@@ -10,7 +10,7 @@ Metrics, logs and profiling collector. `run.sh` copies the always-on files into
 | `faro.alloy` | `FARO_ENABLED=true` |
 | `debug.alloy` | `LOG_LEVEL=debug` |
 | `journal.alloy` | always, unless `HOST_JOURNAL_LOGS=false` |
-| `central.alloy` | `CENTRAL_METRICS_URL` and the token file are set, on the host that runs VictoriaMetrics |
+| `central.alloy` | `CENTRAL_SENDER` (build.sh: `CENTRAL_METRICS_URL` set and the `monitor` part composed) and the token file |
 
 Alloy has no conditionals in its config language, so this copy-per-key pattern in
 `run.sh` is how a collector gets gated. A config change needs only a container

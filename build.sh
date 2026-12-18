@@ -837,6 +837,16 @@ create_docker_compose_file(){
 		parts="$parts monitor-pyroscope"
 	fi
 
+	# One central sender per installation: the host whose composition runs VictoriaMetrics
+	CENTRAL_SENDER=false
+	if [ -n "$CENTRAL_METRICS_URL" ]
+	then
+		case " $(echo $parts) " in
+			*" monitor "*) CENTRAL_SENDER=true ;;
+		esac
+	fi
+	export CENTRAL_SENDER
+
 	check_secret_charset
 	check_monitor_addresses
 	# Images carry no secrets, so building them needs none

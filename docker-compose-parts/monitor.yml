@@ -141,6 +141,8 @@ services:
       interval: 10s
 
   isard-grafana-alloy:
+    depends_on:
+      - isard-victoriametrics
     networks:
       # Only to scrape the /metrics of Loki and vmalert, which no longer stand on isard-network
       isard-monitor: {}
