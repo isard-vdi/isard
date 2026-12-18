@@ -20,6 +20,7 @@ require (
 	github.com/grafana/loki/v3 v3.2.0
 	github.com/jellydator/ttlcache/v3 v3.3.0
 	github.com/jimlambrt/gldap v0.1.14
+	github.com/miekg/dns v1.1.61
 	github.com/mitchellh/mapstructure v1.5.0
 	github.com/mxschmitt/golang-combinations v1.2.0
 	github.com/ogen-go/ogen v1.23.0
@@ -159,7 +160,6 @@ require (
 	github.com/mattermost/xml-roundtrip-validator v0.1.0 // indirect
 	github.com/mattn/go-colorable v0.1.14 // indirect
 	github.com/mattn/go-isatty v0.0.22 // indirect
-	github.com/miekg/dns v1.1.61 // indirect
 	github.com/mitchellh/copystructure v1.0.0 // indirect
 	github.com/mitchellh/go-homedir v1.1.0 // indirect
 	github.com/mitchellh/reflectwalk v1.0.1 // indirect

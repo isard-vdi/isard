@@ -1,0 +1,254 @@
+rule_files:
+  - domains.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: domain_on_hold_is_not_reported_as_a_site_down
+    interval: 1m
+    input_series:
+      - series: 'isardcheck_domain_registration_hold{domain="example.club"}'
+        values: "1x10"
+      - series: 'isardcheck_domain_registration_hold{domain="example.com"}'
+        values: "0x10"
+      - series: 'isardcheck_domain_dns_status{install="acme",name="desk.example.club",kind="bastion_custom",resolver="1.1.1.1:53",status="nxdomain"}'
+        values: "1x10"
+      - series: 'isardcheck_domain_dns_status{install="acme",name="desk.example.club",kind="bastion_custom",resolver="8.8.8.8:53",status="servfail"}'
+        values: "1x10"
+      - series: 'isardcheck_domain_dns_consistent{install="acme",name="desk.example.club",kind="bastion_custom"}'
+        values: "1x10"
+      - series: 'isardcheck_domain_tls_status{install="acme",name="desk.example.club",kind="bastion_custom",status="connect_error"}'
+        values: "1x10"
+      - series: 'isardcheck_domain_dns_status{install="acme",name="portal.example.com",kind="portal",resolver="1.1.1.1:53",status="ok"}'
+        values: "1x10"
+      - series: 'isardcheck_domain_dns_status{install="acme",name="portal.example.com",kind="portal",resolver="8.8.8.8:53",status="ok"}'
+        values: "1x10"
+      - series: 'isardcheck_domain_dns_consistent{install="acme",name="portal.example.com",kind="portal"}'
+        values: "1x10"
+      - series: 'isardcheck_domain_tls_status{install="acme",name="portal.example.com",kind="portal",status="ok"}'
+        values: "1x10"
+    alert_rule_test:
+      - groupname: isardcheck-domains
+        eval_time: 5m
+        alertname: DomainRegistrationOnHold
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              area: domains
+              diagnosi: registre_domini
+              domain: example.club
+            exp_annotations:
+              summary: "The registry has taken example.club out of the DNS"
+              description: "example.club is on hold, in redemption or pending delete: every name under it stops resolving. Renew it or check it at the registrar now."
+      - groupname: isardcheck-domains
+        eval_time: 5m
+        alertname: NameNotPublished
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              area: domains
+              diagnosi: dns_client
+              install: acme
+              name: desk.example.club
+              kind: bastion_custom
+            exp_annotations:
+              summary: "desk.example.club (acme) does not resolve on any resolver"
+              description: "Every public resolver answers NXDOMAIN, SERVFAIL or no A record for desk.example.club: the zone or the record is not published. It is not the site that is down: check the registration of the domain and its DNS."
+      - groupname: isardcheck-domains
+        eval_time: 5m
+        alertname: NameNotAnswering
+        exp_alerts: []
+      - groupname: isardcheck-domains
+        eval_time: 5m
+        alertname: NamePartiallyResolved
+        exp_alerts: []
+
+  - name: registration_expiring_in_20_and_5_days
+    # vmalert-tool starts the clock at 2000-01-01T00:00:00Z (946684800): the expiries are 20, 5 and 365 days after it.
+    interval: 1m
+    input_series:
+      - series: 'isardcheck_domain_registration_expiry_timestamp_seconds{domain="example.com"}'
+        values: "948412800x180"
+      - series: 'isardcheck_domain_registration_expiry_timestamp_seconds{domain="example.net"}'
+        values: "947116800x180"
+      - series: 'isardcheck_domain_registration_expiry_timestamp_seconds{domain="example.org"}'
+        values: "978220800x180"
+    alert_rule_test:
+      - groupname: isardcheck-domains
+        eval_time: 2h
+        alertname: DomainExpiresSoon
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: domains
+              diagnosi: registre_domini
+              domain: example.com
+            exp_annotations:
+              summary: "example.com expires in less than 30 days"
+              description: "example.com expires in 19d 22h 0m 0s. Renew it at the registrar."
+          - exp_labels:
+              severity: warning
+              area: domains
+              diagnosi: registre_domini
+              domain: example.net
+            exp_annotations:
+              summary: "example.net expires in less than 30 days"
+              description: "example.net expires in 4d 22h 0m 0s. Renew it at the registrar."
+      - groupname: isardcheck-domains
+        eval_time: 2h
+        alertname: DomainExpiresVerySoon
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              area: domains
+              diagnosi: registre_domini
+              domain: example.net
+            exp_annotations:
+              summary: "example.net expires in less than 7 days"
+              description: "example.net expires in 4d 22h 0m 0s. Some registries put the domain on hold before the expiry date."
+
+  - name: name_resolves_but_port_closed_bad_certificate_and_partial_dns
+    interval: 1m
+    input_series:
+      - series: 'isardcheck_domain_dns_status{install="uni",name="bastion.example.com",kind="bastion",resolver="1.1.1.1:53",status="ok"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_dns_consistent{install="uni",name="bastion.example.com",kind="bastion"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_tls_status{install="uni",name="bastion.example.com",kind="bastion",status="ok"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_tcp_up{install="uni",name="bastion.example.com",kind="bastion",port="22"}'
+        values: "0x20"
+      - series: 'isardcheck_domain_dns_status{install="uni",name="desk.example.com",kind="bastion_custom",resolver="1.1.1.1:53",status="ok"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_dns_status{install="uni",name="desk.example.com",kind="bastion_custom",resolver="8.8.8.8:53",status="nxdomain"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_dns_consistent{install="uni",name="desk.example.com",kind="bastion_custom"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_tls_status{install="uni",name="desk.example.com",kind="bastion_custom",status="name_mismatch"}'
+        values: "1x20"
+    alert_rule_test:
+      - groupname: isardcheck-domains
+        eval_time: 16m
+        alertname: NameNotAnswering
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              area: domains
+              diagnosi: sortida_publica_client
+              install: uni
+              name: bastion.example.com
+              kind: bastion
+              port: "22"
+            exp_annotations:
+              summary: "bastion.example.com (uni) resolves but does not answer"
+              description: "The name resolves, but the port does not accept connections: the installation, the bastion or the public exit of the client."
+      - groupname: isardcheck-domains
+        eval_time: 16m
+        alertname: CertificateInvalid
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              area: domains
+              diagnosi: certificat
+              install: uni
+              name: desk.example.com
+              kind: bastion_custom
+              status: name_mismatch
+            exp_annotations:
+              summary: "desk.example.com (uni) presents an invalid certificate: name_mismatch"
+              description: "Users get a certificate error when they reach desk.example.com."
+      - groupname: isardcheck-domains
+        eval_time: 16m
+        alertname: NamePartiallyResolved
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: domains
+              diagnosi: dns_propagacio
+              install: uni
+              name: desk.example.com
+              kind: bastion_custom
+            exp_annotations:
+              summary: "desk.example.com (uni) resolves differently depending on the resolver"
+              description: "Some resolvers fail or disagree on desk.example.com: propagation, a stale cache or a wrong record."
+
+  - name: name_without_a_record_and_name_pointing_elsewhere
+    interval: 1m
+    input_series:
+      - series: 'isardcheck_domain_dns_status{install="acme",name="desk.example.com",kind="bastion_custom",resolver="1.1.1.1:53",status="noanswer"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_dns_status{install="acme",name="desk.example.com",kind="bastion_custom",resolver="8.8.8.8:53",status="noanswer"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_dns_consistent{install="acme",name="desk.example.com",kind="bastion_custom"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_tls_status{install="acme",name="desk.example.com",kind="bastion_custom",status="connect_error"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_dns_status{install="acme",name="portal.example.com",kind="portal",resolver="1.1.1.1:53",status="mismatch"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_dns_status{install="acme",name="portal.example.com",kind="portal",resolver="8.8.8.8:53",status="mismatch"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_dns_consistent{install="acme",name="portal.example.com",kind="portal"}'
+        values: "1x20"
+      - series: 'isardcheck_domain_tls_status{install="acme",name="portal.example.com",kind="portal",status="ok"}'
+        values: "1x20"
+    alert_rule_test:
+      - groupname: isardcheck-domains
+        eval_time: 16m
+        alertname: NameNotPublished
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              area: domains
+              diagnosi: dns_client
+              install: acme
+              name: desk.example.com
+              kind: bastion_custom
+            exp_annotations:
+              summary: "desk.example.com (acme) does not resolve on any resolver"
+              description: "Every public resolver answers NXDOMAIN, SERVFAIL or no A record for desk.example.com: the zone or the record is not published. It is not the site that is down: check the registration of the domain and its DNS."
+      - groupname: isardcheck-domains
+        eval_time: 16m
+        alertname: NameUnexpectedAddress
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              area: domains
+              diagnosi: dns_client
+              install: acme
+              name: portal.example.com
+              kind: portal
+            exp_annotations:
+              summary: "portal.example.com (acme) resolves to an unexpected address"
+              description: "Every public resolver answers portal.example.com with an address that is not one of the expected ones: a wrong record, a migration not finished or a hijacked zone."
+      - groupname: isardcheck-domains
+        eval_time: 16m
+        alertname: NameNotAnswering
+        exp_alerts: []
+      - groupname: isardcheck-domains
+        eval_time: 16m
+        alertname: NamePartiallyResolved
+        exp_alerts: []
+
+  - name: registration_lookup_failing_for_3_days
+    # The .es registry has no RDAP and whois.nic.es only answers authorised addresses: a .es never alerts.
+    interval: 1m
+    input_series:
+      - series: 'isardcheck_domain_registration_lookup_ok{domain="example.com"}'
+        values: "0x4400"
+      - series: 'isardcheck_domain_registration_lookup_ok{domain="example.es"}'
+        values: "0x4400"
+      - series: 'isardcheck_domain_registration_lookup_ok{domain="example.net"}'
+        values: "1x4400"
+    alert_rule_test:
+      - groupname: isardcheck-domains
+        eval_time: 73h
+        alertname: DomainRegistrationUnknown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: domains
+              diagnosi: registre_domini
+              domain: example.com
+            exp_annotations:
+              summary: "The registration of example.com cannot be looked up"
+              description: "Neither RDAP nor WHOIS answer for example.com since 3 days. Its expiry is not watched: check it at the registrar. The .es domains are left out of this alert and watched by hand at the registrar."
