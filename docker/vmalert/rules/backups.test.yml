@@ -1,0 +1,165 @@
+rule_files:
+  - backups.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: lost_destination_pages_after_fifteen_minutes
+    interval: 1m
+    input_series:
+      - series: 'isardvdi_copies_desti_correcte{domain="web-a"}'
+        values: "1 1 0x30"
+      - series: 'isardvdi_copies_desti_correcte{domain="web-b"}'
+        values: "1x32"
+      - series: 'isardvdi_copies_backupninja{domain="web-a"}'
+        values: "1x32"
+    alert_rule_test:
+      - eval_time: 10m
+        groupname: backups
+        alertname: CopiesDestiPerdut
+        exp_alerts: []
+      - eval_time: 18m
+        groupname: backups
+        alertname: CopiesDestiPerdut
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              area: backups
+              domain: web-a
+            exp_annotations:
+              summary: "Backups on web-a are not written to their destination"
+              description: "/backup inside isard-backupninja is neither the backup disk nor the configured NFS share, so the repositories are written to the container filesystem and are lost with it. Recreate the container so it mounts its destination again, and check that the next session writes there."
+    metricsql_expr_test:
+      - expr: isardvdi:area_monitored
+        eval_time: 5m
+        exp_samples:
+          - labels: 'isardvdi:area_monitored{area="backups"}'
+            value: 1
+
+  # disks end in WARNING every night for files in use: only FAILED counts
+  - name: failed_backup_warns_for_the_listed_actions
+    interval: 1m
+    input_series:
+      - series: 'isardvdi_copies_accio_darrer_resultat{domain="web-a",accio="db-borg"}'
+        values: "2x5"
+      - series: 'isardvdi_copies_accio_darrer_resultat{domain="web-a",accio="redis-borg"}'
+        values: "1x5"
+      - series: 'isardvdi_copies_accio_darrer_resultat{domain="web-a",accio="disks-borg"}'
+        values: "2x5"
+      - series: 'isardvdi_copies_accio_darrer_resultat{domain="web-b",accio="disks-borg"}'
+        values: "1x5"
+      - series: 'isardvdi_copies_accio_darrer_resultat{domain="web-a",accio="db-compact"}'
+        values: "2x5"
+    alert_rule_test:
+      - eval_time: 2m
+        groupname: backups
+        alertname: CopiaFallada
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: backups
+              domain: web-a
+              accio: db-borg
+            exp_annotations:
+              summary: "The last db-borg backup on web-a failed"
+              description: "The last run of db-borg ended FAILED. Read /var/log/backupninja.log inside isard-backupninja for the error, fix it and run the backup again with run.sh execute-now."
+          - exp_labels:
+              severity: warning
+              area: backups
+              domain: web-a
+              accio: disks-borg
+            exp_annotations:
+              summary: "The last disks-borg backup on web-a failed"
+              description: "The last run of disks-borg ended FAILED. Read /var/log/backupninja.log inside isard-backupninja for the error, fix it and run the backup again with run.sh execute-now."
+
+  # vmalert-tool's clock starts at 2000-01-01T00:00:00Z (946684800): 946580400 is 29 hours before it.
+  - name: backup_older_than_thirty_hours_warns
+    interval: 1m
+    input_series:
+      - series: 'isardvdi_copies_accio_darrera_bona_timestamp_seconds{domain="web-a",accio="db-borg"}'
+        values: "946580400x80"
+      - series: 'isardvdi_copies_accio_darrera_bona_timestamp_seconds{domain="web-a",accio="pools-borg"}'
+        values: "0x80"
+    alert_rule_test:
+      - eval_time: 50m
+        groupname: backups
+        alertname: CopiaVencuda
+        exp_alerts: []
+      - eval_time: 70m
+        groupname: backups
+        alertname: CopiaVencuda
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: backups
+              domain: web-a
+              accio: db-borg
+            exp_annotations:
+              summary: "No good db-borg backup on web-a for more than 30 hours"
+              description: "The daily db-borg backup has not finished well for more than 30 hours: the schedule did not run or every run failed. Check that crond runs in isard-backupninja and read /var/log/backupninja.log."
+
+  # 0 is written when no good run is left in the rotated logs
+  - name: backup_never_good_warns_at_once
+    interval: 1m
+    input_series:
+      - series: 'isardvdi_copies_accio_darrera_bona_timestamp_seconds{domain="web-a",accio="config-borg"}'
+        values: "0x5"
+    alert_rule_test:
+      - eval_time: 2m
+        groupname: backups
+        alertname: CopiaVencuda
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: backups
+              domain: web-a
+              accio: config-borg
+            exp_annotations:
+              summary: "No good config-borg backup on web-a for more than 30 hours"
+              description: "The daily config-borg backup has not finished well for more than 30 hours: the schedule did not run or every run failed. Check that crond runs in isard-backupninja and read /var/log/backupninja.log."
+
+  # 946515600 is 47 hours before vmalert-tool's clock starts
+  - name: disks_backup_older_than_forty_eight_hours_warns
+    interval: 1m
+    input_series:
+      - series: 'isardvdi_copies_accio_darrera_bona_timestamp_seconds{domain="web-a",accio="disks-borg"}'
+        values: "946515600x80"
+    alert_rule_test:
+      - eval_time: 50m
+        groupname: backups
+        alertname: CopiaDiscosVencuda
+        exp_alerts: []
+      - eval_time: 70m
+        groupname: backups
+        alertname: CopiaDiscosVencuda
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: backups
+              domain: web-a
+              accio: disks-borg
+            exp_annotations:
+              summary: "No good disks backup on web-a for more than 48 hours"
+              description: "The daily disks-borg backup, which can last most of a day, has not finished well for more than 48 hours: the schedule did not run, every run failed or one is still running. Read /var/log/backupninja.log inside isard-backupninja."
+
+  - name: state_not_written_for_an_hour_warns
+    interval: 1m
+    input_series:
+      - series: 'isardvdi_copies_estat_generat_timestamp_seconds{domain="web-a"}'
+        values: "946684800x80"
+    alert_rule_test:
+      - eval_time: 59m
+        groupname: backups
+        alertname: CopiesEstatAturat
+        exp_alerts: []
+      - eval_time: 62m
+        groupname: backups
+        alertname: CopiesEstatAturat
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: backups
+              domain: web-a
+            exp_annotations:
+              summary: "The backup state of web-a has not been updated for more than an hour"
+              description: "isard-backupninja writes its state every 15 minutes, so the container is stopped or its cron is not running, and the other backup alerts read stale values. If backups were removed from this host on purpose, delete isardvdi_copies_backupninja.prom from /opt/isard-local/stats/node-exporter."

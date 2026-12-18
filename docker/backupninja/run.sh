@@ -510,6 +510,7 @@ case "$1" in
         echo "Sending backup report to API..."
         export BACKUP_TYPE="manual"
         isardvdi-backupninja-report || echo "Warning: Failed to send backup report to API"
+        isardvdi-backupninja-metrics || true
 
         # Unmount NFS if enabled
         umount_nfs
@@ -546,6 +547,7 @@ case "$1" in
         echo "Sending backup report to API..."
         export BACKUP_TYPE="manual"
         isardvdi-backupninja-report || echo "Warning: Failed to send backup report to API"
+        isardvdi-backupninja-metrics || true
 
         # Unmount NFS if enabled
         umount_nfs
@@ -645,6 +647,7 @@ case "$1" in
         # must not stop us from starting crond.
         /usr/local/bin/detect_orphaned_session.sh || true
         /usr/local/bin/borg_stale_lock.sh >> "$LOG_FILE" 2>&1 || true
+        isardvdi-backupninja-metrics || true
 
         # Start the cron daemon and follow the logs
         crond

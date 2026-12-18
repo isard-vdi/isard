@@ -28,3 +28,6 @@ sync
 export BACKUP_TYPE="$BACKUP_TYPE_FOR_SESSION"
 
 isardvdi-backupninja-report
+rc=$?
+isardvdi-backupninja-metrics >/dev/null 2>&1 || true
+exit "$rc"

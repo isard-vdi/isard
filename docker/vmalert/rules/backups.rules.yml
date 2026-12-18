@@ -1,0 +1,56 @@
+# Written by isard-backupninja into the node exporter textfile directory at the
+# end of each backup session and every 15 minutes.
+
+groups:
+  - name: backups
+    rules:
+      - record: isardvdi:area_monitored
+        expr: clamp_max(count(isardvdi_copies_backupninja), 1)
+        labels:
+          area: backups
+
+      - alert: CopiesDestiPerdut
+        expr: isardvdi_copies_desti_correcte == 0
+        for: 15m
+        labels:
+          severity: critical
+          area: backups
+        annotations:
+          summary: "Backups on {{ $labels.domain }} are not written to their destination"
+          description: "/backup inside isard-backupninja is neither the backup disk nor the configured NFS share, so the repositories are written to the container filesystem and are lost with it. Recreate the container so it mounts its destination again, and check that the next session writes there."
+
+      - alert: CopiaFallada
+        expr: isardvdi_copies_accio_darrer_resultat{accio=~"(db|redis|stats|config|disks|pools)-borg"} == 2
+        labels:
+          severity: warning
+          area: backups
+        annotations:
+          summary: "The last {{ $labels.accio }} backup on {{ $labels.domain }} failed"
+          description: "The last run of {{ $labels.accio }} ended FAILED. Read /var/log/backupninja.log inside isard-backupninja for the error, fix it and run the backup again with run.sh execute-now."
+
+      - alert: CopiaVencuda
+        expr: time() - isardvdi_copies_accio_darrera_bona_timestamp_seconds{accio=~"(db|redis|stats|config)-borg"} > 30 * 3600
+        labels:
+          severity: warning
+          area: backups
+        annotations:
+          summary: "No good {{ $labels.accio }} backup on {{ $labels.domain }} for more than 30 hours"
+          description: "The daily {{ $labels.accio }} backup has not finished well for more than 30 hours: the schedule did not run or every run failed. Check that crond runs in isard-backupninja and read /var/log/backupninja.log."
+
+      - alert: CopiaDiscosVencuda
+        expr: time() - isardvdi_copies_accio_darrera_bona_timestamp_seconds{accio="disks-borg"} > 48 * 3600
+        labels:
+          severity: warning
+          area: backups
+        annotations:
+          summary: "No good disks backup on {{ $labels.domain }} for more than 48 hours"
+          description: "The daily disks-borg backup, which can last most of a day, has not finished well for more than 48 hours: the schedule did not run, every run failed or one is still running. Read /var/log/backupninja.log inside isard-backupninja."
+
+      - alert: CopiesEstatAturat
+        expr: time() - isardvdi_copies_estat_generat_timestamp_seconds > 3600
+        labels:
+          severity: warning
+          area: backups
+        annotations:
+          summary: "The backup state of {{ $labels.domain }} has not been updated for more than an hour"
+          description: "isard-backupninja writes its state every 15 minutes, so the container is stopped or its cron is not running, and the other backup alerts read stale values. If backups were removed from this host on purpose, delete isardvdi_copies_backupninja.prom from /opt/isard-local/stats/node-exporter."

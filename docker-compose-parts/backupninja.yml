@@ -27,6 +27,7 @@ services:
       - ${BACKUP_DIR-/opt/isard-local/backup}:/backup:rw
       - /opt/isard-local/logs/backupninja:/var/log/
       - /etc/localtime:/etc/localtime:ro
+      - /opt/isard-local/stats/node-exporter:/var/lib/node-exporter:rw
       # Stats
       - /opt/isard/stats:/opt/isard/stats
       # Config
