@@ -36,7 +36,7 @@ central_block "every_minute" {
 	job        = "central_every_minute"
 	forward_to = [prometheus.relabel.central_contract.receiver]
 	matches    = [
-		"up",
+		"{__name__=\"up\",job=~\"containers|integrations/(unix|cadvisor)|hardware|certificates|certificates_verify\"}",
 		"{__name__=~\"container_last_seen|container_start_time_seconds\",name=~\"isard-.+\"}",
 		"{__name__=~\"node_load1|node_load15|node_memory_(MemAvailable|MemTotal|SwapFree)_bytes|node_pressure_(cpu|io|memory)_waiting_seconds_total\"}",
 		"{__name__=~\"node_disk_(write_time_seconds|writes_completed|io_time_seconds)_total\",device=~\"sd[a-z]+|nvme[0-9]+n[0-9]+|vd[a-z]+|md[0-9]+|dm-[0-9]+|drbd[0-9]+\"}",
@@ -47,7 +47,7 @@ central_block "every_minute" {
 		"{__name__=~\"isardvdi_storage_governor_(backlog|oldest_queued_age_seconds|stranded_lane)\",category=\"_pool\"}",
 		"{__name__=\"haproxy_frontend_http_responses_total\"}",
 		"{__name__=~\"ha_cluster_(pacemaker_(nodes|resources|fail_count)|corosync_quorate|drbd_(resources|connections|connections_sync))\"}",
-		"{__name__=~\"ups_(nut_.+|snmp_up|on_battery|battery_minutes_remaining|last_poll_timestamp_seconds)\"}",
+		"{__name__=~\"ups_(nut_up|nut_low_battery|nut_forced_shutdown|snmp_up|on_battery|battery_minutes_remaining|last_poll_timestamp_seconds)\"}",
 	]
 }
 
@@ -70,7 +70,7 @@ central_block "every_five_minutes" {
 		"{__name__=~\"isardvdi_storage_reconcile\"}",
 		"{__name__=~\"loki_write_(sent|dropped)_entries_total\"}",
 		"{__name__=~\"isardcheck_(result|skipped|stage_duration_seconds_(sum|count)|last_run_timestamp_seconds|build_info)\"}",
-		"{__name__=~\"isardvdi_isardvdi_api_(config_scrape_success|qos_profile_uses|recycle_bin_.+|desktops_priority_.+|unused_item_timeout_rules|usage_consolidation_.+|network_lab_opt|maintenance_.+)\"}",
+		"{__name__=~\"isardvdi_isardvdi_api_(config_scrape_success|qos_profile_uses|recycle_bin_(cutoff_seconds|old_entries_max_time_seconds|old_entries_action|delete_action|items)|desktops_priority_(default_shutdown_seconds|shutdown_rules)|unused_item_timeout_rules|usage_consolidation_(job|next_run_timestamp_seconds)|network_lab_opt|maintenance_(enabled|categories))\"}",
 		"{__name__=~\"loki_process_custom_viewer_(client_rtt_seconds_(bucket|count)|connections_total|slow_connections_total|retransmits_total|aborted_total)\"}",
 		"{__name__=~\"(websockify_conn_quality|guac_sync)_rtt_seconds_bucket\",le=~\"0\\\\.04|0\\\\.06|0\\\\.1|0\\\\.2|0\\\\.4|1|1\\\\.0|\\\\+Inf\"}",
 		"{__name__=~\"(websockify_conn_quality|guac_sync)_rtt_seconds_count\"}",
@@ -125,6 +125,14 @@ prometheus.relabel "central_contract" {
 		action        = "replace"
 		source_labels = ["instance"]
 		regex         = "[0-9a-f]{12}"
+		target_label  = "instance"
+		replacement   = ""
+	}
+
+	rule {
+		action        = "replace"
+		source_labels = ["instance"]
+		regex         = "[0-9.]+(:[0-9]+)?|\\[[0-9a-fA-F:]+\\](:[0-9]+)?"
 		target_label  = "instance"
 		replacement   = ""
 	}
