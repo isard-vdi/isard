@@ -894,17 +894,12 @@ class AdminRoleItem(BaseModel):
 
 
 class AdminSecretItem(BaseModel):
-    """Row shape for ``GET /admin/items/secrets``.
-
-    Backed by ``ApiAdmin.admin_table_list("secrets")`` — the secrets
-    table carries the same fields the create-endpoint advertises
-    (``id``/``kid``, ``category_id``, ``secret``, ``description``,
-    ``role_id``)."""
+    """Row shape for ``GET /admin/items/secrets``, with the signing key reduced to ``secret_set``."""
 
     id: Optional[str] = None
     kid: Optional[str] = None
     category_id: Optional[str] = None
-    secret: Optional[str] = None
+    secret_set: Optional[bool] = None
     description: Optional[str] = None
     role_id: Optional[str] = None
 

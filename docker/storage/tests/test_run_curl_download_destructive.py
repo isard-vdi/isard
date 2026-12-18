@@ -17,6 +17,7 @@ callbacks, so no DB is involved: only the job, the curl process and the
 cancel watcher are stubbed.
 """
 
+import io
 import os
 
 import pytest
@@ -36,6 +37,7 @@ class _FakeProc:
         self.returncode = returncode
         self.pid = 2**30  # nonexistent: os.getpgid -> ProcessLookupError (caught)
         self.stderr = _FakeStderr()
+        self.stdout = io.BytesIO(b"200 ")
 
     def poll(self):
         try:

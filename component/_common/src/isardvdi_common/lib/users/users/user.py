@@ -36,6 +36,7 @@ from isardvdi_common.connections.rethink_connection_factory import (
 )
 from isardvdi_common.helpers.caches import Caches
 from isardvdi_common.helpers.category import Category
+from isardvdi_common.helpers.category_secrets import redact_categories
 from isardvdi_common.helpers.rules import get_frontend_mode_rule
 from isardvdi_common.helpers.synchronized_cache import SynchronizedTTLCache
 from isardvdi_common.schemas.recycle_bin import RecycleBinStatusEnum
@@ -563,6 +564,18 @@ class UsersProcessed(RethinkSharedConnection):
         return user
 
     @classmethod
+    def add_registration(cls, user_id, registration):
+        """Append one register-code use to the user's ``registrations`` trail."""
+        with cls._rdb_context():
+            r.table("users").get(user_id).update(
+                {
+                    "registrations": r.row["registrations"]
+                    .default([])
+                    .append(registration)
+                }
+            ).run(cls._rdb_connection)
+
+    @classmethod
     def is_blocked_migration(cls, user_id):
         """_From api/libv2/api_users.py ApiUsers.is_blocked_migration()_"""
         user = Caches.get_document("users", user_id, required=True)
@@ -958,7 +971,7 @@ class UsersProcessed(RethinkSharedConnection):
                 )
 
         with cls._rdb_context():
-            return list(query.run(cls._rdb_connection))
+            return redact_categories(list(query.run(cls._rdb_connection)))
 
     @classmethod
     def admin_list_groups(cls, nav, category_id=False):

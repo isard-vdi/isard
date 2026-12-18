@@ -18,11 +18,14 @@ const { t } = useI18n()
 interface Props {
   submitText?: string
   cancelText?: string
+  // While the parent's register request is in flight: one click, one request
+  submitting?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   submitText: undefined,
-  cancelText: undefined
+  cancelText: undefined,
+  submitting: false
 })
 
 const emit = defineEmits<{
@@ -62,6 +65,9 @@ const form = useForm({
     onSubmit: formSchema
   },
   onSubmit: async ({ value }) => {
+    if (props.submitting) {
+      return
+    }
     emit('submit', value)
   }
 })
@@ -116,7 +122,7 @@ function isInvalid(field) {
       </Field>
     </form.Field>
 
-    <Button type="submit" size="lg" class="w-full">{{
+    <Button type="submit" size="lg" class="w-full" :disabled="props.submitting">{{
       props.submitText || t('components.register.register-form.register')
     }}</Button>
     <Button type="button" size="lg" class="w-full" hierarchy="destructive" @click="onCancel">{{

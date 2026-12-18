@@ -32,6 +32,7 @@ from isardvdi_common.connections.rethink_connection_factory import (
 from isardvdi_common.connections.rethink_dedicated_connection import (
     dedicated_async_connection,
 )
+from isardvdi_common.helpers.category_secrets import category_secret_paths
 from rethinkdb import r
 from rethinkdb.errors import ReqlDriverError, ReqlRuntimeError
 
@@ -74,6 +75,7 @@ REDACT_FIELDS = {
     "users": [["vpn", "wireguard", "keys", "private"]],
     "hypervisors": [["vpn", "wireguard", "keys", "private"]],
     "remotevpn": [["vpn", "wireguard", "keys", "private"]],
+    "categories": category_secret_paths(),
 }
 
 

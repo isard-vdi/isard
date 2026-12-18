@@ -3,6 +3,7 @@
 """A downloaded disk does not keep the zeros HTTP carried for its holes."""
 
 import filecmp
+import io
 import os
 import shutil
 from unittest.mock import MagicMock
@@ -20,6 +21,7 @@ class _Proc:
     def __init__(self, rc=0):
         self.returncode = rc
         self.stderr = MagicMock()
+        self.stdout = io.BytesIO(b"200 ")
         self.stderr.read.return_value = b""
         self.stderr.readline.return_value = b""
 

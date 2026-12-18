@@ -24,6 +24,10 @@ from unittest.mock import patch
 
 import pytest
 from isardvdi_common.helpers.url_validation import (
+    TooManyRedirectsError,
+    is_internal_address,
+    resolve_public_address,
+    safe_requests_get_with_redirect_validation,
     validate_url_not_internal,
     validate_url_scheme,
 )
@@ -63,6 +67,19 @@ def test_validate_url_not_internal_passes_public_ip():
         ("0.0.0.0", "reserved / unspecified"),
         ("::1", "loopback ipv6"),
         ("fe80::1", "link-local ipv6"),
+        ("100.127.0.20", "shared address space 100.64/10"),
+        ("100.127.255.254", "shared address space top"),
+        ("198.18.0.1", "benchmarking 198.18/15"),
+        ("192.0.0.8", "ietf protocol assignments"),
+        ("224.0.0.1", "multicast"),
+        ("fd12:3456::1", "unique local ipv6"),
+        ("::ffff:10.0.0.5", "ipv4-mapped private"),
+        ("::ffff:100.127.0.20", "ipv4-mapped shared address space"),
+        ("64:ff9b::a00:5", "nat64 of a private ipv4"),
+        ("64:ff9b::647f:14", "nat64 of the shared address space"),
+        ("2002:a00:5::1", "6to4 of a private ipv4"),
+        ("240.0.0.1", "reserved 240/4"),
+        ("::a00:5", "ipv4-compatible ipv6"),
     ],
 )
 def test_validate_url_not_internal_rejects_internal_addresses(internal_ip, label):
@@ -129,6 +146,62 @@ def test_validate_url_not_internal_first_match_in_round_robin_rejects_all():
         # The error names the actual offending IP, not just
         # "internal" — helpful for triage.
         assert "127.0.0.1" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("public_ip", ["8.8.8.8", "2001:4860:4860::8888"])
+def test_resolve_public_address_returns_the_address_to_pin(public_ip):
+    family = socket.AF_INET6 if ":" in public_ip else socket.AF_INET
+    infos = [(family, socket.SOCK_STREAM, 6, "", (public_ip, 443))]
+    with patch.object(socket, "getaddrinfo", return_value=infos):
+        assert resolve_public_address("https://example.com/a.iso") == (
+            "example.com",
+            443,
+            [public_ip],
+        )
+
+
+def test_resolve_public_address_returns_every_address_once():
+    infos = [
+        (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2001:4860:4860::8888", 443)),
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443)),
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.4.4", 443)),
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443)),
+    ]
+    with patch.object(socket, "getaddrinfo", return_value=infos):
+        assert resolve_public_address("https://example.com/a.iso")[2] == [
+            "2001:4860:4860::8888",
+            "8.8.8.8",
+            "8.8.4.4",
+        ]
+
+
+@pytest.mark.parametrize(
+    "embedded",
+    ["64:ff9b::808:808", "2002:808:808::1", "::808:808"],
+)
+def test_an_ipv6_address_carrying_a_public_ipv4_is_refused(embedded):
+    assert is_internal_address(embedded)
+
+
+def test_resolve_public_address_uses_the_url_port():
+    with patch.object(socket, "getaddrinfo", return_value=_fake_getaddrinfo("8.8.8.8")):
+        assert resolve_public_address("http://example.com:8080/a")[1] == 8080
+        assert resolve_public_address("http://example.com/a")[1] == 80
+
+
+@pytest.mark.parametrize("internal_ip", ["100.127.0.20", "10.0.0.5", "::1"])
+def test_resolve_public_address_refuses_internal(internal_ip):
+    with patch.object(
+        socket, "getaddrinfo", return_value=_fake_getaddrinfo(internal_ip)
+    ):
+        with pytest.raises(ValueError, match="internal address"):
+            resolve_public_address("https://example.com/a.iso")
+
+
+def test_resolve_public_address_refuses_what_does_not_resolve():
+    with patch.object(socket, "getaddrinfo", side_effect=socket.gaierror("nope")):
+        with pytest.raises(ValueError, match="does not resolve"):
+            resolve_public_address("https://nonexistent.invalid/a.iso")
 
 
 # ─────────────────────────────────────────────────────────────────────
@@ -226,3 +299,24 @@ def test_validate_url_scheme_case_insensitive():
         validate_url_scheme("Data:text/html,<script>alert(1)</script>")
     # Valid schemes also respect case-insensitivity.
     assert validate_url_scheme("HTTPS://example.com") is None
+
+
+def test_redirect_chain_over_the_limit_raises_too_many_redirects():
+    class _Redirect:
+        status_code = 302
+        headers = {"Location": "/again"}
+
+        def close(self):
+            pass
+
+    class _Requests:
+        @staticmethod
+        def get(url, **kwargs):
+            return _Redirect()
+
+    with patch.object(socket, "getaddrinfo", return_value=_fake_getaddrinfo("8.8.8.8")):
+        with pytest.raises(TooManyRedirectsError):
+            safe_requests_get_with_redirect_validation(
+                _Requests, "https://example.com/a", max_redirects=2
+            )
+    assert issubclass(TooManyRedirectsError, RuntimeError)

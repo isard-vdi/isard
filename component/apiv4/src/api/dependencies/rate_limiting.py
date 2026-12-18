@@ -1,23 +1,21 @@
-"""
-Sliding-window rate limiters, per-process (not shared across uvicorn workers).
+"""Sliding-window rate limiters: ``RateLimiter`` per process, ``RedisRateLimiter`` in Redis."""
 
-The direct viewer endpoints limit silently: the caller returns a generic 404
-instead of 429, making rate limiting invisible to the attacker. Token entropy
-(256 bits) makes brute-force infeasible; this is defense-in-depth.
-
-The register endpoints answer 429 with a ``Retry-After`` date.
-"""
-
+import asyncio
+import hashlib
 import os
 import time
+import uuid
 from collections import defaultdict
 from email.utils import formatdate
 from threading import Lock
 from typing import Awaitable, Callable, Hashable
 
-from api.dependencies.jwt_token import TokenPayload, get_remote_addr
+from api.dependencies.jwt_token import TokenPayload
+from api.services import register_audit
 from api.services.error import Error
 from fastapi import Depends, Request
+from isardvdi_common.connections.redis_urls import RQ_DB
+from redis import ConnectionPool, Redis
 
 
 class RateLimiter:
@@ -55,11 +53,61 @@ class RateLimiter:
             return 0.0
 
 
+class RedisRateLimiter(RateLimiter):
+    """Window shared in Redis; falls back to the process window while Redis is unreachable."""
+
+    RETRY_REDIS_AFTER = 30
+
+    def __init__(self, name: str, max_requests=None, window_seconds=None):
+        super().__init__(max_requests, window_seconds)
+        self.name = name
+        self._pool = None
+        self._redis_down_until = 0.0
+
+    def _redis(self) -> Redis:
+        if self._pool is None:
+            self._pool = ConnectionPool(
+                host=os.environ.get("REDIS_HOST") or "isard-redis",
+                port=int(os.environ.get("REDIS_PORT") or 6379),
+                password=os.environ.get("REDIS_PASSWORD", ""),
+                db=RQ_DB,
+                socket_connect_timeout=0.5,
+                socket_timeout=0.5,
+            )
+        return Redis(connection_pool=self._pool)
+
+    def hit(self, key: Hashable) -> float:
+        now = time.time()
+        if now < self._redis_down_until:
+            return super().hit(key)
+        redis_key = "ratelimit:%s:%s" % (
+            self.name,
+            hashlib.sha256(repr(key).encode()).hexdigest()[:32],
+        )
+        try:
+            pipe = self._redis().pipeline()
+            pipe.zremrangebyscore(redis_key, 0, now - self.window_seconds)
+            pipe.zadd(redis_key, {f"{now}:{uuid.uuid4().hex}": now})
+            pipe.zrange(redis_key, 0, -1, withscores=True)
+            pipe.expire(redis_key, int(self.window_seconds) + 1)
+            requests = [score for _, score in pipe.execute()[2]]
+        except Exception:
+            self._redis_down_until = now + self.RETRY_REDIS_AFTER
+            return super().hit(key)
+        if len(requests) > self.max_requests:
+            return requests[-self.max_requests] + self.window_seconds - now
+        return 0.0
+
+
 # Singleton for the direct viewer endpoints
 direct_viewer_limiter = RateLimiter()
 
-register_user_limiter = RateLimiter(max_requests=10, window_seconds=1 * 60)
-register_ip_limiter = RateLimiter(max_requests=300, window_seconds=5 * 60)
+register_user_limiter = RedisRateLimiter(
+    "register-user", max_requests=10, window_seconds=1 * 60
+)
+register_ip_limiter = RedisRateLimiter(
+    "register-ip", max_requests=300, window_seconds=5 * 60
+)
 
 
 def register_rate_limit(
@@ -69,10 +117,17 @@ def register_rate_limit(
         request: Request, payload: TokenPayload = Depends(token_dependency)
     ) -> None:
         # The user is checked first so a token over its own limit can't exhaust the budget of an IP
-        retry_after = register_user_limiter.hit(
-            (payload["provider"], payload["category_id"], payload["user_id"])
-        ) or register_ip_limiter.hit(get_remote_addr(request))
+        retry_after = await asyncio.to_thread(
+            register_user_limiter.hit,
+            (payload["provider"], payload["category_id"], payload["user_id"]),
+        )
+        addr = register_audit.client_limit_addr(request)
+        if not retry_after and addr:
+            retry_after = await asyncio.to_thread(register_ip_limiter.hit, addr)
         if retry_after:
+            register_audit.log_attempt(
+                request, register_audit.RATE_LIMITED, retry_after=round(retry_after)
+            )
             error = Error("too_many_requests", "Too many registration attempts.")
             error.headers = {
                 "Retry-After": formatdate(time.time() + retry_after, usegmt=True)

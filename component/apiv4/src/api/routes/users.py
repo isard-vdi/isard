@@ -66,6 +66,7 @@ from api.schemas.users import (
     UserVpnData,
     WebappDomainItem,
 )
+from api.services import register_audit
 from api.services.desktops import DesktopService
 from api.services.error import Error
 from api.services.groups import GroupsService
@@ -79,6 +80,40 @@ tag = "users"
 
 
 ## ENDPOINTS WITH DB CONNECTION ##
+
+
+def _audit_failed_code(request: Request, code: str):
+    if not register_audit.REGISTER_CODE.fullmatch(code):
+        register_audit.log_attempt(request, register_audit.MALFORMED, code)
+        return
+    owner = GroupsService.code_owner(code)
+    if not owner:
+        register_audit.log_attempt(request, register_audit.NOT_FOUND, code)
+        return
+    register_audit.log_attempt(
+        request,
+        register_audit.OTHER_CATEGORY,
+        code,
+        code_category_id=owner["category_id"],
+        code_group_id=owner["group_id"],
+        code_role_id=owner["role_id"],
+    )
+
+
+async def _register_code_group(request: Request, code: str) -> dict:
+    """Every failure answers the same generic 404; only the audit log says why."""
+    category_id = request.token_payload["category_id"]
+    try:
+        return await asyncio.to_thread(GroupsService.code_search, code, category_id)
+    except Exception:
+        # Off the request path: the response time must not depend on it.
+        register_audit.submit(_audit_failed_code, request, code)
+        raise await Error.create(
+            request,
+            "not_found",
+            "Invalid register code.",
+            description_code="not_found",
+        )
 
 
 @register_router.post(
@@ -95,20 +130,8 @@ tag = "users"
     status_code=201,
 )
 async def register_user(register_post_data: RegisterPostData, request: Request):
-    try:
-        new_user_data = await asyncio.to_thread(
-            GroupsService.code_search,
-            register_post_data.code,
-            request.token_payload["category_id"],
-        )
-    except Exception as e:
-        # Return the same error no matter what the exception is
-        raise await Error.create(
-            request,
-            "not_found",
-            f"Group with code {register_post_data.code} not found.",
-            description_code="not_found",
-        )
+    code = register_post_data.code
+    new_user_data = await _register_code_group(request, code)
 
     try:
         user_exists = await asyncio.to_thread(
@@ -118,10 +141,12 @@ async def register_user(register_post_data: RegisterPostData, request: Request):
             provider=request.token_payload["provider"],
         )
         if user_exists:
+            register_audit.log_attempt(request, register_audit.USER_EXISTS, code)
             raise Error(
                 "bad_request",
                 "User already exists with the provided UID in the category.",
             )
+        registration = register_audit.registration_entry(request, code, new_user_data)
         new_user = await asyncio.to_thread(
             UsersService.create,
             provider=request.token_payload["provider"],
@@ -133,6 +158,15 @@ async def register_user(register_post_data: RegisterPostData, request: Request):
             group_id=new_user_data["group_id"],
             photo=request.token_payload["photo"],
             email=request.token_payload["email"],
+            registration=registration,
+        )
+        register_audit.log_attempt(
+            request,
+            register_audit.CREATED,
+            code,
+            user_id=new_user.id,
+            group_id=new_user_data["group_id"],
+            role_id=new_user_data["role_id"],
         )
         return JSONResponse(
             content=SimpleResponse(id=new_user.id).model_dump(mode="json"),
@@ -141,6 +175,7 @@ async def register_user(register_post_data: RegisterPostData, request: Request):
     except Error:
         raise
     except Exception as e:
+        register_audit.log_attempt(request, register_audit.FAILED, code)
         raise await Error.create(
             request,
             "internal_server",
@@ -162,22 +197,11 @@ async def register_user(register_post_data: RegisterPostData, request: Request):
     status_code=200,
 )
 async def re_register_user(register_post_data: RegisterPostData, request: Request):
-    try:
-        new_user_data = await asyncio.to_thread(
-            GroupsService.code_search,
-            register_post_data.code,
-            request.token_payload["category_id"],
-        )
-    except Exception as e:
-        # Return the same error no matter what the exception is
-        raise await Error.create(
-            request,
-            "not_found",
-            f"Group with code {register_post_data.code} not found.",
-            description_code="not_found",
-        )
+    code = register_post_data.code
+    new_user_data = await _register_code_group(request, code)
 
     try:
+        registration = register_audit.registration_entry(request, code, new_user_data)
         user_id = await asyncio.to_thread(
             UsersService.re_register,
             provider=request.token_payload["provider"],
@@ -185,14 +209,29 @@ async def re_register_user(register_post_data: RegisterPostData, request: Reques
             uid=request.token_payload["user_id"],
             role_id=new_user_data["role_id"],
             group_id=new_user_data["group_id"],
+            registration=registration,
+        )
+        register_audit.log_attempt(
+            request,
+            register_audit.RE_REGISTERED,
+            code,
+            user_id=user_id,
+            group_id=new_user_data["group_id"],
+            role_id=new_user_data["role_id"],
+            previous_group_id=registration.get("previous_group"),
+            previous_role_id=registration.get("previous_role"),
         )
         return JSONResponse(
             content=SimpleResponse(id=user_id).model_dump(mode="json"),
             status_code=200,
         )
-    except Error:
+    except Error as error:
+        register_audit.log_attempt(
+            request, register_audit.FAILED, code, error=error.error.get("description")
+        )
         raise
     except Exception:
+        register_audit.log_attempt(request, register_audit.FAILED, code)
         raise await Error.create(
             request,
             "internal_server",

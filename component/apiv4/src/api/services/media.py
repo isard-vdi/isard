@@ -40,6 +40,9 @@ from isardvdi_common.schemas.media import MediaStatusEnum
 
 log = logging.getLogger(__name__)
 
+# never echo the resolved address: it would expose the internal DNS to the caller
+_INTERNAL_URL_MESSAGE = "The URL points to an internal or non-public address."
+
 # When True, the storage download_url task passes ``-k`` to curl.
 # The legacy engine path hardcoded this to True; we default to the
 # same value so existing deployments keep downloading from upstreams
@@ -274,6 +277,7 @@ class MediaService:
             )
 
         from isardvdi_common.helpers.url_validation import (
+            TooManyRedirectsError,
             safe_requests_get_with_redirect_validation,
             validate_url_not_internal,
         )
@@ -281,14 +285,10 @@ class MediaService:
         try:
             validate_url_not_internal(quoted_url)
         except ValueError as e:
-            # validate_url_not_internal is framework-agnostic so it
-            # raises plain ValueError. Convert to a typed 400 so the
-            # admin sees "URL resolves to internal address" instead of
-            # a generic 500. Same fix as the login_config helper applied
-            # in the validate_url_scheme sweep.
+            log.warning("media URL refused: %s", e)
             raise Error(
                 "bad_request",
-                str(e),
+                _INTERNAL_URL_MESSAGE,
                 description_code="media_url_internal",
             )
 
@@ -345,7 +345,7 @@ class MediaService:
             probe.close()
         except Error:
             raise
-        except requests.RequestException as exc:
+        except (requests.RequestException, TooManyRedirectsError) as exc:
             log.warning(
                 "media URL host %s unreachable: %s", url.hostname, type(exc).__name__
             )
@@ -353,6 +353,13 @@ class MediaService:
                 "bad_request",
                 "The URL is not valid or accessible.",
                 description_code="media_url_not_valid",
+            )
+        except ValueError as e:
+            log.warning("media URL redirect refused: %s", e)
+            raise Error(
+                "bad_request",
+                _INTERNAL_URL_MESSAGE,
+                description_code="media_url_internal",
             )
 
         media_size = float(content_length) if content_length else 0

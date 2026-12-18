@@ -789,7 +789,7 @@ func TestLogin(t *testing.T) {
 				rawRoles := []string{"admin", "melina", "virtual", "machine"}
 
 				ss, err := token.SignCategorySelectToken("", []*model.Category{{
-					ID:          "12168f82-4142-4da2-8529-dbe3fb05d7bb",
+					ID:          "default",
 					UID:         "default",
 					Name:        "Default",
 					Description: "This is the default category",

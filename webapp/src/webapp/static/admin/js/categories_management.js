@@ -904,6 +904,7 @@ function actionsCategoryDetail() {
 
     $("#modal-branding").on("hidden.bs.modal", function () {
         resetFormData($(this).find("form"));
+        $(this).find(".file-content-stored").hide();
     });
 
     $("#categories .btn-branding").off("click").on("click", function () {
@@ -945,6 +946,9 @@ function actionsCategoryDetail() {
                     data.domain.name = hostToUnicode(data.domain.name);
                 }
                 fillFormData($form, { branding: data });
+                $form.find("input[name='branding[domain][certificate_data]']")
+                    .siblings(".file-content-stored")
+                    .toggle(!!(data && data.domain && data.domain.certificate_data_set));
             }
         });
 

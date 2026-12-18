@@ -9,6 +9,7 @@ the same modules the tools do."""
 
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pytest
 
@@ -24,6 +25,21 @@ def _copies_do_not_clone(monkeypatch):
         monkeypatch.setattr(_disk_copy, "clone", lambda src_fd, dst_fd: False)
 
 
+@pytest.fixture(autouse=True)
+def _downloads_resolve_without_dns(monkeypatch):
+    """Downloads pin the address they validate; no test reaches a real resolver."""
+    if _task is not None:
+        monkeypatch.setattr(
+            _task,
+            "resolve_public_address",
+            lambda url: (
+                urlparse(url).hostname,
+                urlparse(url).port or 443,
+                ["8.8.8.8"],
+            ),
+        )
+
+
 @pytest.fixture
 def allow_clone(monkeypatch):
     monkeypatch.setattr(_disk_copy, "clone", _REAL_CLONE)
@@ -36,6 +52,11 @@ except ImportError:
     # fails on its own instead of the whole suite at conftest
     _disk_copy = None
 _REAL_CLONE = getattr(_disk_copy, "clone", None)
+
+try:
+    from isardvdi_storage import task as _task
+except ImportError:
+    _task = None
 
 
 @pytest.fixture

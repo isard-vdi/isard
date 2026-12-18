@@ -479,6 +479,7 @@
         "undefined_error": "Wystąpił błąd",
         "user_new_group_cuota_exceeded": "Przekroczono limit tworzenia użytkowników dla tej grupy",
         "media_url_not_valid": "Podany adres url jest nieprawidłowy",
+        "media_url_internal": "Podany adres url wskazuje na adres wewnętrzny",
         "unable_to_get_domain_jumperurl": "Nie można utworzyć linku dostępu bezpośredniego, ponieważ pulpit nie istnieje",
         "unable_to_change_desktop_status": "Nie można zmienić stanu pulpitu",
         "unable_to_change_hypervisor_status": "Nie można zmienić stanu hiperwizora",

@@ -3697,6 +3697,10 @@
         "media_url_bad_format": {
           "title": "URLaren formatua ez da egokia",
           "description": "Emandako euskarri-URLak ez ditu betekizunak betetzen."
+        },
+        "media_url_internal": {
+          "title": "Euskarriaren URLa ez da onartzen",
+          "description": "Euskarriaren URLak barneko helbide edo helbide ez-publiko bat adierazten du. Erabili URL publiko bat."
         }
       }
     },

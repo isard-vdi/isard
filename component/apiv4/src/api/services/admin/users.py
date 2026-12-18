@@ -34,6 +34,7 @@ from isardvdi_common.connections.api_sessions import revoke_user_session
 from isardvdi_common.helpers.alloweds import Alloweds
 from isardvdi_common.helpers.bastion import Bastion
 from isardvdi_common.helpers.caches import Caches
+from isardvdi_common.helpers.category_secrets import redact_category
 from isardvdi_common.helpers.helpers import Helpers
 from isardvdi_common.helpers.isard_vpn import IsardVpn
 from isardvdi_common.helpers.password import Password
@@ -779,19 +780,14 @@ class AdminUsersService:
 
     @staticmethod
     def get_category(category_id: str) -> dict:
-        """Get a category by ID with authentication secrets stripped.
+        """Get a category by ID with its secrets reduced to ``_set`` flags.
 
         Ownership is enforced by the route dependency."""
         category = ApiAdmin.get_table_item("categories", category_id)
         if category is None:
             raise Error("not_found", f"Category {category_id} not found")
+        category = redact_category(category)
         category["is_default"] = category["id"] == "default"
-        if "authentication" in category:
-            from api.services.admin.categories import _strip_authentication_secrets
-
-            category["authentication"] = _strip_authentication_secrets(
-                category["authentication"]
-            )
         return category
 
     @staticmethod

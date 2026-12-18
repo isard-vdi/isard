@@ -284,12 +284,22 @@ const submitRegister = async (options: ClientOptions<RegisterUserData | ReRegist
   }
 }
 
-const onSubmit = async (values: Record<string, unknown>) => {
-  registerError.value = undefined
+const submitting = ref(false)
 
-  await submitRegister({
-    body: values
-  })
+const onSubmit = async (values: Record<string, unknown>) => {
+  if (submitting.value) {
+    return
+  }
+  registerError.value = undefined
+  submitting.value = true
+
+  try {
+    await submitRegister({
+      body: values
+    })
+  } finally {
+    submitting.value = false
+  }
 }
 
 const onCancel = () => {
@@ -371,6 +381,7 @@ watch(config, (newCfg) => {
             v-if="isRegisterToken()"
             :text="config?.providers?.form?.submit_text"
             :style="config?.providers?.form?.submit_extra_styles"
+            :submitting="submitting"
             @submit="onSubmit"
             @cancel="onCancel"
           />

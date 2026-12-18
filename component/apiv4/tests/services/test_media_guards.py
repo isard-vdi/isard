@@ -10,7 +10,8 @@ would let a caller act on something they shouldn't:
 * ``get_user_allowed_media`` -- unknown user -> not_found; unsupported sort
   field -> bad_sort_field.
 * ``create_media`` -- a non-https / malformed URL -> media_url_bad_format; a URL
-  that resolves internal -> media_url_internal.
+  that resolves internal, or redirects to one -> media_url_internal; one that
+  cannot be fetched or redirects too often -> media_url_not_valid.
 
 The real service method decides; only the models / url validator are stubbed.
 Asserts the ``description_code`` / ``Error`` type.
@@ -19,10 +20,12 @@ Asserts the ``description_code`` / ``Error`` type.
 from unittest.mock import patch
 
 import pytest
+import requests
 from api.schemas.allowed import Allowed
 from api.schemas.media import CreateMediaRequest
 from api.services.error import Error
 from api.services.media import MediaService
+from isardvdi_common.helpers.url_validation import TooManyRedirectsError
 
 
 def _dc(exc):
@@ -82,8 +85,39 @@ class TestCreateMediaUrlGuards:
     def test_internal_url_rejected(self):
         with patch(
             "isardvdi_common.helpers.url_validation.validate_url_not_internal",
-            side_effect=ValueError("URL resolves to internal address"),
+            side_effect=ValueError("URL resolves to internal address 10.0.0.5"),
         ):
             with pytest.raises(Error) as exc:
                 MediaService.create_media(_req(), {})
         assert _dc(exc) == "media_url_internal"
+        assert "10.0.0.5" not in str(exc.value.error)
+
+    def test_redirect_to_internal_url_rejected(self):
+        with patch(
+            "isardvdi_common.helpers.url_validation.validate_url_not_internal"
+        ), patch(
+            "isardvdi_common.helpers.url_validation.safe_requests_get_with_redirect_validation",
+            side_effect=ValueError("URL resolves to internal address 10.0.0.5"),
+        ):
+            with pytest.raises(Error) as exc:
+                MediaService.create_media(_req(), {})
+        assert _dc(exc) == "media_url_internal"
+        assert "10.0.0.5" not in str(exc.value.error)
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            TooManyRedirectsError("Too many redirects (5)"),
+            requests.exceptions.InvalidURL("bad url"),
+        ],
+    )
+    def test_unreachable_url_is_not_valid(self, error):
+        with patch(
+            "isardvdi_common.helpers.url_validation.validate_url_not_internal"
+        ), patch(
+            "isardvdi_common.helpers.url_validation.safe_requests_get_with_redirect_validation",
+            side_effect=error,
+        ):
+            with pytest.raises(Error) as exc:
+                MediaService.create_media(_req(), {})
+        assert _dc(exc) == "media_url_not_valid"

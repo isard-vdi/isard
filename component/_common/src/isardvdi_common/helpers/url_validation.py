@@ -5,8 +5,39 @@ import socket
 from urllib.parse import urljoin, urlparse
 
 
+def is_internal_address(address):
+    """True unless ``address`` is globally routable."""
+    try:
+        ip = ipaddress.ip_address(str(address).split("%", 1)[0])
+    except ValueError:
+        return True
+    return not ip.is_global or ip.is_reserved or ip.is_multicast
+
+
+def resolve_public_address(url):
+    """Return ``(hostname, port, addresses)`` to connect to, refusing any internal resolution."""
+    parsed = urlparse(url)
+    hostname = parsed.hostname
+    if not hostname:
+        raise ValueError(f"URL {url} has no host")
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        results = socket.getaddrinfo(
+            hostname, port, socket.AF_UNSPEC, socket.SOCK_STREAM
+        )
+    except socket.gaierror as exc:
+        raise ValueError(f"URL {url} does not resolve") from exc
+    addresses = [sockaddr[0] for _, _, _, _, sockaddr in results]
+    for address in addresses:
+        if is_internal_address(address):
+            raise ValueError(f"URL {url} resolves to internal address {address}")
+    if not addresses:
+        raise ValueError(f"URL {url} does not resolve")
+    return hostname, port, list(dict.fromkeys(addresses))
+
+
 def validate_url_not_internal(url):
-    """Reject URLs that resolve to private, loopback, link-local or reserved IPs."""
+    """Reject URLs that resolve to any address that is not globally routable."""
     if not url:
         return
     parsed = urlparse(url)
@@ -18,8 +49,7 @@ def validate_url_not_internal(url):
             hostname, None, socket.AF_UNSPEC, socket.SOCK_STREAM
         )
         for _, _, _, _, sockaddr in results:
-            ip = ipaddress.ip_address(sockaddr[0])
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+            if is_internal_address(sockaddr[0]):
                 raise ValueError(
                     f"URL {url} resolves to internal address {sockaddr[0]}"
                 )
@@ -36,6 +66,10 @@ def validate_url_scheme(url, allowed_schemes=("http", "https")):
         raise ValueError(f"Invalid URL scheme: {parsed.scheme}")
 
 
+class TooManyRedirectsError(RuntimeError):
+    pass
+
+
 def safe_requests_get_with_redirect_validation(
     requests_module, url, max_redirects=5, **kwargs
 ):
@@ -45,8 +79,8 @@ def safe_requests_get_with_redirect_validation(
 
     ``requests_module`` is injected so the helper stays decoupled from
     ``requests`` (tests can stub it). Other kwargs pass through to
-    ``get``. Raises ``ValueError`` if any hop is internal, ``RuntimeError``
-    if the chain exceeds ``max_redirects``.
+    ``get``. Raises ``ValueError`` if any hop is internal,
+    ``TooManyRedirectsError`` if the chain exceeds ``max_redirects``.
     """
     current_url = url
     for _ in range(max_redirects + 1):
@@ -64,4 +98,4 @@ def safe_requests_get_with_redirect_validation(
         except Exception:
             pass
         current_url = next_url
-    raise RuntimeError(f"Too many redirects ({max_redirects}) following {url}")
+    raise TooManyRedirectsError(f"Too many redirects ({max_redirects}) following {url}")

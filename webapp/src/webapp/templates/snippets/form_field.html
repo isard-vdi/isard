@@ -46,9 +46,9 @@
           <div class="file-content-preview logo-preview">
           </div>
         {% else %}
-          <a class="btn btn-default btn-sm file-content-download" download="{{ name }}.pem">
-            <i class="fa fa-download"></i> Download
-          </a>
+          <p class="help-block file-content-stored" style="display: none">
+            <i class="fa fa-check"></i> A file is already stored. Upload a new one to replace it.
+          </p>
         {% endif %}
       {% else %}
         <{{ 'select' if type == 'select' else 'input' }}

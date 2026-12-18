@@ -8,6 +8,10 @@ from isardvdi_common.connections.rethink_connection_factory import (
 )
 from isardvdi_common.helpers.bastion import Bastion
 from isardvdi_common.helpers.caches import Caches
+from isardvdi_common.helpers.category_secrets import (
+    redact_categories,
+    redact_secret_keys,
+)
 from isardvdi_common.helpers.desktop_events import DesktopEvents
 from isardvdi_common.helpers.helpers import Helpers
 from isardvdi_common.helpers.rdp_security import (
@@ -134,6 +138,20 @@ def _validate_pluck_safe(table: str, pluck) -> None:
             f"{sorted(bad)}",
             description_code="not_enough_rights",
         )
+
+
+def _redact_table_result(table: str, result):
+    """Reduce category secrets to ``_set`` flags whatever the projection."""
+    if table == "categories":
+        return redact_categories(result)
+    if table in ("config", "secrets"):
+        return redact_secret_keys(result)
+    if table == "recycle_bin":
+        rows = result if isinstance(result, list) else [result]
+        for row in rows:
+            if isinstance(row, dict) and row.get("categories"):
+                row["categories"] = redact_categories(row["categories"])
+    return result
 
 
 def _admin_table_list_cache_seq_key(seq):
@@ -576,9 +594,9 @@ class ApiAdmin(RethinkSharedConnection):
         if id and not index:
             with cls._rdb_context():
                 # Single-row read; bypasses the cache (id is set)
-                return query.run(cls._rdb_connection)
+                return _redact_table_result(table, query.run(cls._rdb_connection))
         with cls._rdb_context():
-            result = list(query.run(cls._rdb_connection))
+            result = _redact_table_result(table, list(query.run(cls._rdb_connection)))
         if cache_key is not None:
             _admin_table_list_cache[cache_key] = copy.deepcopy(result)
         return result
@@ -741,10 +759,10 @@ class ApiAdmin(RethinkSharedConnection):
                 for field in added_fields:
                     item.pop(field, None)
 
-            return item
+            return _redact_table_result(table, item)
         else:
             with cls._rdb_context():
-                return list(query.run(cls._rdb_connection))
+                return _redact_table_result(table, list(query.run(cls._rdb_connection)))
 
     @classmethod
     def DesktopViewerData(cls, desktop_id):

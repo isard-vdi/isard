@@ -224,10 +224,9 @@ $(document).ready(function() {
         }
     });
 
-    // Toggle download link and preview when companion hidden input changes
+    // Toggle preview when companion hidden input changes
     $(document).on('change', 'input[type="hidden"][data-file-content]', function () {
         var val = $(this).val();
-        $(this).siblings('.file-content-download').toggle(!!val);
         var $preview = $(this).siblings('.file-content-preview');
         if ($preview.length) {
             if (val && val.indexOf('data:') === 0) {
@@ -236,16 +235,6 @@ $(document).ready(function() {
                 $preview.empty().hide();
             }
         }
-    });
-
-    // Download file content from companion hidden input on click
-    $(document).on('click', '.file-content-download', function () {
-        var content = $(this).siblings('input[type="hidden"]').val();
-        if (!content) return false;
-        var blob = new Blob([content], { type: 'application/octet-stream' });
-        var url = URL.createObjectURL(blob);
-        $(this).attr('href', url);
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     });
 });
 

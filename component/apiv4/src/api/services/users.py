@@ -122,6 +122,7 @@ class UsersService:
         photo: str = None,
         email: str = None,
         secondary_groups: list[str] = [],
+        registration: dict | None = None,
     ) -> str:
         """
         Create a new user with the provided details.
@@ -179,6 +180,8 @@ class UsersService:
             "email_verified": email_verified,
             "api_key": None,
         }
+        if registration:
+            user["registrations"] = [registration]
 
         user = RethinkUser.init_document(**user)
         UserStorage.isard_user_storage_add_user(user.id)
@@ -195,11 +198,17 @@ class UsersService:
 
     @staticmethod
     def re_register(
-        provider: str, category_id: str, uid: str, role_id: str, group_id: str
+        provider: str,
+        category_id: str,
+        uid: str,
+        role_id: str,
+        group_id: str,
+        registration: dict | None = None,
     ) -> str:
         """
         Apply a registration code to an existing user: the code's role and
         group replace the current ones and the secondary groups are cleared.
+        ``registration`` gets the previous role and group and joins the user's trail.
         """
         users = CommonUser.get_by_provider_category_uid(provider, category_id, uid)
         if not users:
@@ -218,6 +227,10 @@ class UsersService:
                 "secondary_groups": [],
             },
         )
+        if registration is not None:
+            registration["previous_role"] = users[0].get("role")
+            registration["previous_group"] = users[0].get("group")
+            CommonUser.add_registration(user_id, registration)
 
         return user_id
 

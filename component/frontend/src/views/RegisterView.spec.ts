@@ -117,3 +117,25 @@ describe('RegisterView re-register hard block', () => {
     expect(wrapper.text().toLowerCase()).toContain('valid code')
   })
 })
+
+describe('RegisterView submit', () => {
+  afterEach(() => {
+    document.body.replaceChildren()
+    vi.clearAllMocks()
+  })
+
+  it('sends one register request while the previous one is still in flight', async () => {
+    const { reRegisterUser } = await import('@/gen/oas/apiv4')
+    vi.mocked(reRegisterUser).mockReturnValueOnce(new Promise<never>(() => undefined))
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    for (let i = 0; i < 5; i++) {
+      await wrapper.get('[data-test="submit"]').trigger('click')
+    }
+    await flushPromises()
+
+    expect(reRegisterUser).toHaveBeenCalledTimes(1)
+  })
+})

@@ -44,6 +44,16 @@ class GroupsService:
         return GroupsProcessed.code_search(code, category_id)
 
     @staticmethod
+    def code_owner(code: str) -> dict | None:
+        """For the register audit log only: the response must never depend on it."""
+        if not _REGISTER_CODE.fullmatch(code):
+            return None
+        try:
+            return GroupsProcessed.code_search(code, None)
+        except Exception:
+            return None
+
+    @staticmethod
     def get_users_in_group(
         group_id: str,
         roles: list[str] | None = None,

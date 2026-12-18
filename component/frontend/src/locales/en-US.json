@@ -3587,6 +3587,10 @@
         "media_url_bad_format": {
           "title": "Invalid media URL format",
           "description": "The provided media URL does not meet the requirements."
+        },
+        "media_url_internal": {
+          "title": "Media URL not allowed",
+          "description": "The media URL points to an internal or non-public address. Use a public URL."
         }
       }
     },
