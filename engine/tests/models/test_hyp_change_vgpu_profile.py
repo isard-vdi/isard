@@ -209,3 +209,20 @@ def test_change_vgpu_profile_bails_when_qprofile_has_no_sibling_gi(
     assert "profile not in info.types" in msgs
     assert "deferring pool seed" not in msgs
     h.create_uuids.assert_not_called()
+
+
+@pytest.mark.parametrize("deliberate", [True, False])
+def test_apply_via_cli_passes_deliberate_only_when_asked(deliberate):
+    h = _build_hyp()
+    h.hostname = "hyp-test"
+    h.port = 22
+    pci_info = {"path": "/sys/bus/pci/devices/0000:3b:00.0"}
+    with patch.object(
+        hyp_mod, "execute_commands", return_value=[{"out": "", "err": ""}]
+    ) as mock_exec:
+        h._apply_via_cli(
+            "hyp-test-pci_0000_3b_00_0", pci_info, "passthrough", deliberate=deliberate
+        )
+    cmd = mock_exec.call_args.args[1][0]
+    assert "--pci-bdf 0000:3b:00.0" in cmd
+    assert ("--deliberate" in cmd) is deliberate

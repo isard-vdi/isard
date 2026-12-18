@@ -12,7 +12,11 @@ through start_domain_from_id, so the cleanup never runs. Mirrors origin/main
 ``26885eff7``.
 """
 
+import re
+import subprocess
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from engine.services.threads.hyp_worker_thread import HypWorkerThread
 
@@ -147,7 +151,7 @@ def _two_card_action():
 
 @patch("engine.services.threads.hyp_worker_thread.update_domain_status")
 def test_start_checks_the_vfio_node_of_every_passed_through_card(mock_status):
-    w = _start_worker({"pci_0000_e6_00_0": True, "pci_0000_e7_00_0": True})
+    w = _start_worker({"pci_0000_e6_00_0": None, "pci_0000_e7_00_0": None})
     w._handle_start_domain(_two_card_action(), 0.0, [])
     assert [c.args[0] for c in w._ensure_vfio_device.call_args_list] == [
         "pci_0000_e6_00_0",
@@ -158,18 +162,130 @@ def test_start_checks_the_vfio_node_of_every_passed_through_card(mock_status):
 
 @patch("engine.services.threads.hyp_worker_thread.update_domain_status")
 def test_start_fails_when_the_second_card_is_not_bound_to_vfio(mock_status):
-    w = _start_worker({"pci_0000_e6_00_0": True, "pci_0000_e7_00_0": False})
+    w = _start_worker(
+        {
+            "pci_0000_e6_00_0": None,
+            "pci_0000_e7_00_0": "GPU 0000:e7:00.0 is bound to nvidia",
+        }
+    )
     w._handle_start_domain(_two_card_action(), 0.0, [])
     mock_status.assert_called_once()
     assert mock_status.call_args.args[0] == "Failed"
-    assert mock_status.call_args.kwargs["detail"] == "GPU not bound to vfio-pci driver"
+    assert re.fullmatch(
+        r"GPU 0000:e7:00\.0 is bound to nvidia \(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC\)",
+        mock_status.call_args.kwargs["detail"],
+    )
     w._execute_libvirt_with_timeout.assert_not_called()
 
 
 @patch("engine.services.threads.hyp_worker_thread.update_domain_status")
 def test_start_without_the_card_list_still_checks_the_single_card(mock_status):
-    w = _start_worker({"pci_0000_e6_00_0": True})
+    w = _start_worker({"pci_0000_e6_00_0": None})
     action = _two_card_action()
     del action["pci_bus_ids"]
     w._handle_start_domain(action, 0.0, [])
     w._ensure_vfio_device.assert_called_once_with("pci_0000_e6_00_0")
+
+
+_EXEC = "engine.services.threads.hyp_worker_thread.execute_commands"
+
+
+def _vfio_worker(profile="passthrough"):
+    w = _build_worker()
+    w.hostname = "hyp-test"
+    w.h = MagicMock()
+    w.h.port = 22
+    w.h.info_nvidia = {
+        "pci_0000_e6_00_0": {
+            "vgpu_profile": profile,
+            "path": "/sys/bus/pci/devices/0000:e6:00.0",
+        }
+    }
+    return w
+
+
+def _out(text):
+    return [{"out": text, "err": ""}]
+
+
+@patch(_EXEC, return_value=_out("DRIVER=vfio-pci\nNODE=ready\n"))
+def test_a_card_on_vfio_pci_with_its_node_is_ready(mock_exec):
+    w = _vfio_worker()
+    assert w._ensure_vfio_device("pci_0000_e6_00_0") is None
+    w.h._apply_via_cli.assert_not_called()
+
+
+@pytest.mark.parametrize("driver", ["nvidia", "none"])
+def test_an_idle_passthrough_card_off_vfio_pci_is_rebound(driver):
+    w = _vfio_worker()
+    w.h._apply_via_cli.return_value = {"result": "applied"}
+    outs = [_out(f"DRIVER={driver}\n"), _out("DRIVER=vfio-pci\nNODE=ready\n")]
+    with patch(_EXEC, side_effect=outs):
+        assert w._ensure_vfio_device("pci_0000_e6_00_0") is None
+    w.h._apply_via_cli.assert_called_once()
+    assert w.h._apply_via_cli.call_args.args[0] == "hyp-test-pci_0000_e6_00_0"
+    assert w.h._apply_via_cli.call_args.args[2] == "passthrough"
+    assert w.h._apply_via_cli.call_args.kwargs["deliberate"] is False
+
+
+@patch(_EXEC, return_value=_out("DRIVER=nvidia\n"))
+def test_a_card_in_use_is_left_alone_and_the_reason_is_returned(mock_exec):
+    w = _vfio_worker()
+    w.h._apply_via_cli.return_value = {"result": "skipped_busy"}
+    error = w._ensure_vfio_device("pci_0000_e6_00_0")
+    assert error == (
+        "GPU 0000:e6:00.0 is bound to nvidia, not vfio-pci, and could not be "
+        "rebound: skipped_busy"
+    )
+
+
+@patch(_EXEC, return_value=_out("DRIVER=nvidia\n"))
+def test_a_card_with_a_vgpu_profile_is_never_rebound(mock_exec):
+    w = _vfio_worker(profile="8Q")
+    error = w._ensure_vfio_device("pci_0000_e6_00_0")
+    w.h._apply_via_cli.assert_not_called()
+    assert "its profile is '8Q', so it is not rebound" in error
+
+
+@patch(_EXEC, return_value=_out(""))
+def test_an_unreadable_probe_is_a_check_error(mock_exec):
+    w = _vfio_worker()
+    error = w._ensure_vfio_device("pci_0000_e6_00_0")
+    assert error.startswith("Could not check GPU 0000:e6:00.0 driver on hyp-test")
+    w.h._apply_via_cli.assert_not_called()
+
+
+@patch(_EXEC, side_effect=TimeoutError("ssh timed out"))
+def test_an_ssh_failure_is_a_check_error_not_a_driver_error(mock_exec):
+    w = _vfio_worker()
+    error = w._ensure_vfio_device("pci_0000_e6_00_0")
+    assert error == "Could not check GPU 0000:e6:00.0 driver on hyp-test: ssh timed out"
+
+
+@patch(_EXEC, return_value=_out("DRIVER=vfio-pci\nNODE=failed\n"))
+def test_a_missing_vfio_node_fails_the_start(mock_exec):
+    w = _vfio_worker()
+    assert "/dev/vfio could not be prepared" in w._ensure_vfio_device(
+        "pci_0000_e6_00_0"
+    )
+
+
+def _run_locally(hostname, cmds, port=22):
+    proc = subprocess.run(["sh", "-c", cmds[0]], capture_output=True, text=True)
+    return [{"out": proc.stdout, "err": proc.stderr}]
+
+
+@patch(_EXEC, side_effect=_run_locally)
+def test_the_probe_script_runs_under_posix_sh(mock_exec):
+    w = _vfio_worker()
+    driver, node_ready, _ = w._probe_vfio_device("ffff:ff:1f.7")
+    assert (driver, node_ready) == ("missing", False)
+
+
+@patch(_EXEC, return_value=_out("DRIVER=missing\n"))
+def test_a_card_absent_from_sysfs_is_reported_and_not_rebound(mock_exec):
+    w = _vfio_worker()
+    assert w._ensure_vfio_device("pci_0000_e6_00_0") == (
+        "GPU 0000:e6:00.0 is not present on hyp-test"
+    )
+    w.h._apply_via_cli.assert_not_called()
