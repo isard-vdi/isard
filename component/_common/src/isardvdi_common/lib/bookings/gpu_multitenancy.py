@@ -123,6 +123,46 @@ def filter_gpu_plans_by_category(plans, payload):
     return filtered
 
 
+def gpu_card_owners():
+    """Map of every physical GPU card id to its owner category (or ``None``)."""
+    with _Rdb._rdb_context():
+        cards = list(r.table("gpus").pluck("id", "category").run(_Rdb._rdb_connection))
+    return {card["id"]: gpu_owner_category(card) for card in cards}
+
+
+def own_category_gpu_plans_first(plans, payload):
+    """Put the plans on cards delegated to the requester's category first."""
+    if not plans or not payload or payload.get("role_id") == "admin":
+        return plans
+    if not any(plan.get("item_type") == "gpus" for plan in plans):
+        return plans
+    category_id = payload.get("category_id")
+    owners = gpu_card_owners()
+    return sorted(
+        plans,
+        key=lambda plan: not (
+            plan.get("item_type") == "gpus"
+            and owners.get(plan.get("item_id")) == category_id
+        ),
+    )
+
+
+def bookings_on_visible_plans(bookings, hidden_plan_ids):
+    """Keep only the units each booking holds on plans outside ``hidden_plan_ids``."""
+    if not hidden_plan_ids:
+        return bookings
+    kept = []
+    for booking in bookings:
+        plans = booking.get("plans") or []
+        visible = [plan for plan in plans if plan.get("plan_id") not in hidden_plan_ids]
+        if len(visible) == len(plans):
+            kept.append(booking)
+        elif visible:
+            units = sum(plan.get("units_booked") or 0 for plan in visible)
+            kept.append({**booking, "units": units or booking["units"]})
+    return kept
+
+
 def filter_reservables_by_category(reservables, payload, keep_ids=None):
     """Keep only reservables enabled on at least one GPU card visible to the
     requester's category (Phase 2 visibility).

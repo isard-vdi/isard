@@ -34,6 +34,10 @@ from isardvdi_common.helpers.error_factory import Error
 from isardvdi_common.helpers.helpers import Helpers
 from isardvdi_common.helpers.resource_lock import resource_lock
 from isardvdi_common.helpers.scheduler import Scheduler as SchedulerHelper
+from isardvdi_common.lib.bookings.gpu_multitenancy import (
+    filter_gpu_plans_by_category,
+    own_category_gpu_plans_first,
+)
 from isardvdi_common.lib.bookings.reservables import Reservables as ReservablesProccess
 from isardvdi_common.lib.bookings.reservables import attach_vgpu_hypervisor_groups
 from isardvdi_common.lib.bookings.reservables_planner_compute import (
@@ -869,7 +873,13 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
                 continue
             # Get overlapped and keep non overlapped
             for subitem in v:
-                all_plans = ReservablesPlannerCompute.get_subitems_planning([subitem])
+                all_plans = own_category_gpu_plans_first(
+                    filter_gpu_plans_by_category(
+                        ReservablesPlannerCompute.get_subitems_planning([subitem]),
+                        payload,
+                    ),
+                    payload,
+                )
                 plans[subitem] = ReservablesPlannerCompute.get_same_plans_for_booking(
                     all_plans,
                     subitem,
