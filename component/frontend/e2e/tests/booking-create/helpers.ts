@@ -1,5 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 
+import { dragArea } from '../bookings/helpers'
+
 export { USE, openBooking, bookingCards } from '../bookings/helpers'
 
 /** The date and time inputs read the local clock; the tests pin the browser to UTC. */
@@ -18,8 +20,9 @@ export const submit = (dialog: Locator): Promise<void> =>
 
 /**
  * Drags over the calendar from one time to another. The vertical scale is read from `reference`,
- * a card that spans `span` in the lane the drag happens in. The page is scrolled until both ends
- * of the drag are inside the viewport, because the mouse cannot leave it.
+ * a card that spans `span` in the lane the drag happens in. The calendar, or the page when the
+ * calendar does not scroll on its own, is scrolled until both ends of the drag are inside the band
+ * `dragArea` gives, because the mouse cannot leave it.
  */
 export async function dragOver(
   page: Page,
@@ -27,8 +30,6 @@ export async function dragOver(
   span: { start: Date; end: Date },
   drag: { from: Date; to: Date }
 ): Promise<void> {
-  const viewport = page.viewportSize()
-  if (!viewport) throw new Error('the page has no viewport')
   await expect(reference).toBeVisible()
 
   const measure = async () => {
@@ -39,17 +40,18 @@ export async function dragOver(
       box.y + ((date.getTime() - span.start.getTime()) / 60_000) * pixelsPerMinute
     return { x: box.x + box.width / 2, from: y(drag.from), to: y(drag.to), top: box.y }
   }
-  const inside = (y: number) => y >= 8 && y <= viewport.height - 8
+  const area = await dragArea(reference)
+  const inside = (y: number) => y >= area.top + 8 && y <= area.bottom - 8
 
   let now = await measure()
   for (let attempt = 0; attempt < 5 && !(inside(now.from) && inside(now.to)); attempt++) {
     const before = now.top
-    await page.mouse.move(now.x, viewport.height / 2)
-    await page.mouse.wheel(0, (now.from + now.to) / 2 - viewport.height / 2)
+    await page.mouse.move(now.x, area.middle)
+    await page.mouse.wheel(0, (now.from + now.to) / 2 - area.middle)
     await expect.poll(async () => (await measure()).top).not.toBe(before)
     now = await measure()
   }
-  if (!(inside(now.from) && inside(now.to))) throw new Error('the drag does not fit the viewport')
+  if (!(inside(now.from) && inside(now.to))) throw new Error('the drag does not fit the calendar')
 
   await page.mouse.move(now.x, now.from)
   await page.mouse.down()
