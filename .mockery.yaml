@@ -40,6 +40,9 @@ packages:
       Interface:
         config:
           mockname: "Mock{{ .PackageName | camelcase }}"
+  gitlab.com/isard/isardvdi/orchestrator/orchestrator/director:
+    interfaces:
+      Director: {}
   gitlab.com/isard/isardvdi/pkg/gen/oas/apiv4:
     interfaces:
       Invoker: {}

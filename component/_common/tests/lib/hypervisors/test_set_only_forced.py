@@ -54,16 +54,34 @@ class TestSetHyperOnlyForced:
         stub_rdb["mock_table"].assert_any_call("hypervisors")
         get.assert_any_call("hyp-1")
         update_call = get.return_value.update.call_args_list[-1]
-        assert update_call.args[0] == {"only_forced": True}
+        assert update_call.args[0] == {
+            "only_forced": True,
+            "only_forced_by_orchestrator": True,
+        }
 
-    def test_sets_only_forced_false(self, stub_rdb):
+    def test_clears_an_orchestrator_only_forced(self, stub_rdb):
+        get = stub_rdb["mock_table"].return_value.get
+        get.return_value.run.return_value = {
+            "id": "hyp-1",
+            "only_forced": True,
+            "only_forced_by_orchestrator": True,
+        }
+
+        stub_rdb["Processed"].set_hyper_only_forced("hyp-1", False)
+
+        update_call = get.return_value.update.call_args_list[-1]
+        assert update_call.args[0] == {
+            "only_forced": False,
+            "only_forced_by_orchestrator": False,
+        }
+
+    def test_keeps_a_manual_only_forced(self, stub_rdb):
         get = stub_rdb["mock_table"].return_value.get
         get.return_value.run.return_value = {"id": "hyp-1", "only_forced": True}
 
         stub_rdb["Processed"].set_hyper_only_forced("hyp-1", False)
 
-        update_call = get.return_value.update.call_args_list[-1]
-        assert update_call.args[0] == {"only_forced": False}
+        assert get.return_value.update.call_args_list == []
 
     def test_raises_not_found_when_missing(self, stub_rdb):
         get = stub_rdb["mock_table"].return_value.get

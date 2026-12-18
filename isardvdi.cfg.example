@@ -434,6 +434,12 @@ HAPROXY_LOGGING=.
 ##       behaviour is somewhat dynamic, based on memory available.
 #GPU_ONLY_MEM=0
 
+## Minutes ahead of a GPU booking that the orchestrator powers its hosts on,
+## and minutes after a booking that it may power them off. Raise the power-on
+## value for bare-metal hosts that take several minutes to boot and come Online.
+#BOOKINGS_GPU_POWER_ON_MINUTES=30
+#BOOKINGS_GPU_POWER_OFF_MINUTES=60
+
 # ------ ENGINE BALANCERS ---------------------------------------------------
 ## Available balancers: round_robin, available_ram, available_ram_percent,
 ##                      less_cpu, less_cpu_till_low_ram,

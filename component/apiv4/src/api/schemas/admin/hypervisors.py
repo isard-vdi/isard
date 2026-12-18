@@ -192,6 +192,7 @@ class OrchestratorHypervisorGPU(BaseModel):
     brand: str
     model: str
     profile: str
+    category: Optional[str] = None
 
 
 class OrchestratorResourceLoad(BaseModel):

@@ -466,6 +466,111 @@ func TestChamaleonNeedToScaleHypervisors(t *testing.T) {
 				Ids: []string{"destroy 1", "destroy 2", "destroy 3"},
 			},
 		},
+		"should not destroy a dead row hypervisor if its bookings have no end time": {
+			AvailHypers: []*operationsv1.ListHypervisorsResponseHypervisor{},
+			Hypers: []*apiv4.OrchestratorHypervisor{{
+				ID:                  "keep",
+				Status:              apiv4.HypervisorStatusOnline,
+				OnlyForced:          false,
+				OrchestratorManaged: true,
+				DestroyTime:         apiv4.NewNilDateTime(time.Now().Add(1 * time.Hour)),
+				BookingsEndTime:     apiv4.NilDateTime{Null: true},
+				DesktopsStarted:     23,
+				Gpus: []apiv4.OrchestratorHypervisorGPU{{
+					Brand:      "NVIDIA",
+					Model:      "A10",
+					Profile:    "4Q",
+					TotalUnits: 10,
+					UsedUnits:  1,
+					FreeUnits:  9,
+				}},
+			}},
+			PrepareAPI: func(api *apiv4.MockInvoker) {
+				bookings := apiv4.GetGpuBookingsForecastOKApplicationJSON([]apiv4.GpuForecastProfile{})
+				api.On("GetGpuBookingsForecast", mock.AnythingOfType("*context.cancelCtx")).Return(&bookings, nil)
+			},
+		},
+		"should not destroy a dead row hypervisor if its gpu is delegated to a category": {
+			AvailHypers: []*operationsv1.ListHypervisorsResponseHypervisor{},
+			Hypers: []*apiv4.OrchestratorHypervisor{{
+				ID:                  "delegated",
+				Status:              apiv4.HypervisorStatusOnline,
+				OrchestratorManaged: true,
+				DestroyTime:         apiv4.NewNilDateTime(time.Now().Add(-1 * time.Hour)),
+				Gpus: []apiv4.OrchestratorHypervisorGPU{{
+					Brand:      "NVIDIA",
+					Model:      "A10",
+					Profile:    "4Q",
+					TotalUnits: 10,
+					UsedUnits:  1,
+					FreeUnits:  9,
+					Category:   apiv4.NewOptNilString("cat-1"),
+				}},
+			}},
+			PrepareAPI: func(api *apiv4.MockInvoker) {
+				bookings := apiv4.GetGpuBookingsForecastOKApplicationJSON([]apiv4.GpuForecastProfile{})
+				api.On("GetGpuBookingsForecast", mock.AnythingOfType("*context.cancelCtx")).Return(&bookings, nil)
+			},
+		},
+		"should not sentence a hypervisor if its gpu is delegated to a category": {
+			AvailHypers: []*operationsv1.ListHypervisorsResponseHypervisor{},
+			Hypers: []*apiv4.OrchestratorHypervisor{{
+				ID:                  "to keep",
+				Status:              apiv4.HypervisorStatusOnline,
+				OrchestratorManaged: true,
+				Gpus: []apiv4.OrchestratorHypervisorGPU{{
+					Brand:      "NVIDIA",
+					Model:      "A10",
+					Profile:    "4Q",
+					TotalUnits: 6,
+					FreeUnits:  5,
+				}},
+			}, {
+				ID:                  "delegated-big",
+				Status:              apiv4.HypervisorStatusOnline,
+				OrchestratorManaged: true,
+				Gpus: []apiv4.OrchestratorHypervisorGPU{{
+					Brand:      "NVIDIA",
+					Model:      "A10",
+					Profile:    "4Q",
+					TotalUnits: 6,
+					Category:   apiv4.NewOptNilString("cat-1"),
+				}, {
+					Brand:      "NVIDIA",
+					Model:      "A10",
+					Profile:    "4Q",
+					TotalUnits: 6,
+				}, {
+					Brand:      "NVIDIA",
+					Model:      "A10",
+					Profile:    "4Q",
+					TotalUnits: 6,
+				}, {
+					Brand:      "NVIDIA",
+					Model:      "A10",
+					Profile:    "4Q",
+					TotalUnits: 6,
+				}},
+			}},
+			PrepareAPI: func(api *apiv4.MockInvoker) {
+				bookings := apiv4.GetGpuBookingsForecastOKApplicationJSON([]apiv4.GpuForecastProfile{{
+					Brand:   "NVIDIA",
+					Model:   "A10",
+					Profile: "4Q",
+					Now: apiv4.GpuForecastUnit{
+						Units: 4,
+					},
+					ToCreate: apiv4.GpuForecastUnit{
+						Units: 4,
+					},
+					ToDestroy: apiv4.GpuForecastUnit{
+						Units: 4,
+					},
+				}})
+				api.On("GetGpuBookingsForecast", mock.AnythingOfType("*context.cancelCtx")).Return(&bookings, nil)
+			},
+			ExpectedAddDeadRow: []string{"to keep"},
+		},
 		"if the available hypervisors are not enough, it should still create the maximum hypervisors": {
 			AvailHypers: []*operationsv1.ListHypervisorsResponseHypervisor{{
 				Id:           "NOT BIG HUMONGUS AMONGUS",

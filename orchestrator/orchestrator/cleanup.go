@@ -21,6 +21,12 @@ func (o *Orchestrator) cleanup(ctx context.Context, api []*apiv4.OrchestratorHyp
 
 		// Check if the hypervisor is a zombie
 		if !found && h.OrchestratorManaged && h.Status != apiv4.HypervisorStatusOnline {
+			if o.dryRun {
+				o.log.Info().Bool("DRY_RUN", true).Str("id", h.ID).Msg("kill zombie hypervisor")
+
+				continue
+			}
+
 			// If it's a zombie, add it to the dead row!
 			res, err := o.apiCli.AdminHypervisorDelete(ctx, apiv4.AdminHypervisorDeleteParams{HyperID: h.ID})
 			if err != nil {

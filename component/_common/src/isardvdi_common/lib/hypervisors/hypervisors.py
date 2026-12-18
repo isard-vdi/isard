@@ -380,6 +380,15 @@ class HypervisorsProcessed(RethinkSharedConnection):
         if not len(cards):
             return data
 
+        with cls._rdb_context():
+            category_by_device = {
+                gpu["physical_device"]: gpu.get("category")
+                for gpu in r.table("gpus")
+                .filter(lambda gpu: gpu["physical_device"].ne(None))
+                .pluck("physical_device", "category")
+                .run(cls._rdb_connection)
+            }
+
         hypervisor_gpu_desktops_started = []
         for card in cards:
             active_profile = card.get("vgpu_profile")
@@ -406,6 +415,7 @@ class HypervisorsProcessed(RethinkSharedConnection):
                     "brand": card["brand"],
                     "model": card["model"],
                     "profile": active_profile,
+                    "category": category_by_device.get(card["id"]),
                 }
             )
             hypervisor_gpu_desktops_started += card_desktops_started
@@ -2688,9 +2698,13 @@ class HypervisorsProcessed(RethinkSharedConnection):
                 "not_found", "Hypervisor with ID " + hyper_id + " does not exist."
             )
 
+        # The orchestrator only clears an only_forced it set itself
+        if not only_forced and not hypervisor.get("only_forced_by_orchestrator"):
+            return
+
         with cls._rdb_context():
             r.table("hypervisors").get(hyper_id).update(
-                {"only_forced": only_forced}
+                {"only_forced": only_forced, "only_forced_by_orchestrator": only_forced}
             ).run(cls._rdb_connection)
 
     @classmethod
