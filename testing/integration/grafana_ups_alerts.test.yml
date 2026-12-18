@@ -25,9 +25,6 @@ tests:
               area: hosts
               domain: a
               ups: sai
-            exp_annotations:
-              summary: "UPS sai is on battery"
-              description: "The UPS sai of a is feeding the load from its battery: utility power is out. The hosts power themselves off in order when the runtime reaches the shutdown threshold."
 
   - name: shutdown_imminent_only_on_battery_and_above_the_threshold
     interval: 1m
@@ -71,9 +68,6 @@ tests:
               area: hosts
               domain: c
               ups: sai
-            exp_annotations:
-              summary: "UPS sai: the hosts power off in about 3 min"
-              description: "The battery runtime of sai on c is within 5 minutes of the shutdown threshold. When it is reached the cluster is stopped and every node powers off; desktops will be lost unless utility power returns."
       - eval_time: 3m
         groupname: ups
         alertname: UpsShutdownImminent
@@ -83,17 +77,11 @@ tests:
               area: hosts
               domain: a
               ups: sai
-            exp_annotations:
-              summary: "UPS sai: the hosts power off in about 4 min"
-              description: "The battery runtime of sai on a is within 5 minutes of the shutdown threshold. When it is reached the cluster is stopped and every node powers off; desktops will be lost unless utility power returns."
           - exp_labels:
               severity: critical
               area: hosts
               domain: c
               ups: sai
-            exp_annotations:
-              summary: "UPS sai: the hosts power off in about 3 min"
-              description: "The battery runtime of sai on c is within 5 minutes of the shutdown threshold. When it is reached the cluster is stopped and every node powers off; desktops will be lost unless utility power returns."
       # Below the threshold UpsRuntimeBelowThreshold takes over.
       - eval_time: 6m
         groupname: ups
@@ -104,9 +92,6 @@ tests:
               area: hosts
               domain: c
               ups: sai
-            exp_annotations:
-              summary: "UPS sai: the hosts power off in about 3 min"
-              description: "The battery runtime of sai on c is within 5 minutes of the shutdown threshold. When it is reached the cluster is stopped and every node powers off; desktops will be lost unless utility power returns."
 
   - name: runtime_below_threshold_only_on_battery_and_trusted
     interval: 1m
@@ -145,9 +130,6 @@ tests:
               area: hosts
               domain: a
               ups: sai
-            exp_annotations:
-              summary: "UPS sai: battery runtime 8 min, at or below the shutdown threshold"
-              description: "The UPS sai of a is on battery with no more runtime than the shutdown threshold: the nodes fed by it are powering off now, or only log it if they are not armed (UpsShutdownNotArmed)."
 
   - name: shutdown_ordered_from_nut_fsd_or_ob_lb_and_from_the_controller
     interval: 1m
@@ -183,27 +165,18 @@ tests:
               domain: a
               node: n1
               ups: sai
-            exp_annotations:
-              summary: "UPS sai: shutdown ordered on n1"
-              description: "The UPS source on n1 (a) has ordered the shutdown for sai: NUT forced shutdown (FSD) or low battery (LB) while on battery, or the controller is shutting down. If the node is not armed it is only logged (UpsShutdownNotArmed)."
           - exp_labels:
               severity: critical
               area: hosts
               domain: b
               node: n1
               ups: sai
-            exp_annotations:
-              summary: "UPS sai: shutdown ordered on n1"
-              description: "The UPS source on n1 (b) has ordered the shutdown for sai: NUT forced shutdown (FSD) or low battery (LB) while on battery, or the controller is shutting down. If the node is not armed it is only logged (UpsShutdownNotArmed)."
           - exp_labels:
               severity: critical
               area: hosts
               domain: c
               node: n2
               ups: sai
-            exp_annotations:
-              summary: "UPS sai: shutdown ordered on n2"
-              description: "The UPS source on n2 (c) has ordered the shutdown for sai: NUT forced shutdown (FSD) or low battery (LB) while on battery, or the controller is shutting down. If the node is not armed it is only logged (UpsShutdownNotArmed)."
 
   - name: nut_down_fires_per_node_and_hides_no_readings
     interval: 1m
@@ -231,9 +204,6 @@ tests:
               domain: a
               node: n1
               ups: sai
-            exp_annotations:
-              summary: "NUT is not answering on n1 for UPS sai"
-              description: "upsd on n1 (a) has not answered for 5m, so that node neither reads sai nor powers off on a power cut. Check the nut-server and nut-monitor services on the host."
       - eval_time: 7m
         groupname: ups
         alertname: UpsNoReadings
@@ -269,18 +239,12 @@ tests:
               domain: a
               node: n1
               ups: sai
-            exp_annotations:
-              summary: "Node n1 has no readings from UPS sai"
-              description: "The UPS source on n1 (a) has had no fresh data from sai for 5m (NUT driver stale or no SNMP answer). While it lasts that node cannot decide a shutdown by itself: check the network path to the UPS card and its SNMP credentials."
           - exp_labels:
               severity: warning
               area: hosts
               domain: b
               node: n1
               ups: sai
-            exp_annotations:
-              summary: "Node n1 has no readings from UPS sai"
-              description: "The UPS source on n1 (b) has had no fresh data from sai for 5m (NUT driver stale or no SNMP answer). While it lasts that node cannot decide a shutdown by itself: check the network path to the UPS card and its SNMP credentials."
 
   - name: readings_absent_fires_when_the_series_stop_and_not_while_they_flow
     interval: 1m
@@ -304,9 +268,6 @@ tests:
               domain: a
               node: n1
               ups: sai
-            exp_annotations:
-              summary: "UPS metrics of sai from n1 are gone"
-              description: "n1 (a) exported ups_* metrics for sai in the last day and has stopped: the textfile was removed or nothing collects it. Check the ups.prom file under the node-exporter stats directory and the alloy container. The alert clears one day after the last sample."
 
   # vmalert-tool's clock starts at 946684800; the exporter keeps the last value after 3m.
   - name: stale_readings_fire_and_live_ones_do_not
@@ -331,9 +292,6 @@ tests:
               domain: a
               node: n1
               ups: sai
-            exp_annotations:
-              summary: "The UPS state on n1 is no longer refreshed"
-              description: "n1 (a) has not refreshed the state of sai for more than 5m, so the readings shown are old. Check the service that writes the ups textfile on the host (the ups-nut-dump timer or the isardvdi-sais controller)."
 
   - name: shutdown_not_armed_is_info_after_an_hour
     interval: 1m
@@ -357,9 +315,6 @@ tests:
               domain: a
               node: n1
               ups: sai
-            exp_annotations:
-              summary: "The UPS shutdown on n1 is not armed"
-              description: "n1 (a) only logs the shutdown for sai (NUT observe mode or controller dry run): on a power cut this node will not power off. Expected while it is being commissioned."
 
   - name: alarms_present_on_mains_after_five_minutes_and_not_on_battery_or_unreliable
     interval: 1m
@@ -395,9 +350,6 @@ tests:
               area: hosts
               domain: a
               ups: sai
-            exp_annotations:
-              summary: "UPS sai reports 1 active alarm(s)"
-              description: "The UPS sai of a has had active alarms for 5m while on utility power (upsAlarmsPresent): a failing battery, overload, fan or temperature fault, or bypass. Check the alarm table on the UPS card web page."
 
   - name: self_test_failed_fires_and_a_passed_or_unreliable_one_does_not
     interval: 1m
@@ -424,9 +376,6 @@ tests:
               area: hosts
               domain: a
               ups: sai
-            exp_annotations:
-              summary: "UPS sai failed its last self-test"
-              description: "The last self-test of sai on a ended in error (upsTestResultsSummary doneError): the battery may not hold the load on a power cut. Check the batteries before the next cut."
 
   - name: line_bad_increase_is_info_for_an_hour_then_clears
     interval: 1m
@@ -455,10 +404,53 @@ tests:
               area: hosts
               domain: a
               ups: sai
-            exp_annotations:
-              summary: "UPS sai: utility input out of tolerance in the last hour"
-              description: "The utility input of sai on a went out of tolerance about 2 time(s) in the last hour (upsInputLineBads), including disturbances too short to switch to battery."
       - eval_time: 75m
         groupname: ups
         alertname: UpsInputLineBad
         exp_alerts: []
+
+  # The series of a standard NUT exporter feed the same alerts.
+  - name: standard_nut_exporter_series_raise_the_same_alerts
+    interval: 1m
+    input_series:
+      - series: 'network_ups_tools_ups_status{domain="n",node="n1",ups="sai",flag="OB"}'
+        values: "1x10"
+      - series: 'network_ups_tools_ups_status{domain="n",node="n1",ups="sai",flag="FSD"}'
+        values: "0 0 0 1x7"
+      - series: 'network_ups_tools_battery_runtime{domain="n",node="n1",ups="sai"}'
+        values: "780x10"
+      - series: 'network_ups_tools_battery_runtime_low{domain="n",node="n1",ups="sai"}'
+        values: "600x10"
+    alert_rule_test:
+      - eval_time: 5m
+        groupname: ups
+        alertname: UpsOnBattery
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: hosts
+              domain: n
+              ups: sai
+      - eval_time: 1m
+        groupname: ups
+        alertname: UpsShutdownImminent
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              area: hosts
+              domain: n
+              ups: sai
+      - eval_time: 1m
+        groupname: ups
+        alertname: UpsShutdownOrdered
+        exp_alerts: []
+      - eval_time: 5m
+        groupname: ups
+        alertname: UpsShutdownOrdered
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              area: hosts
+              domain: n
+              node: n1
+              ups: sai

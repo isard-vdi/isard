@@ -170,7 +170,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_battery_minutes_remaining{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"minutes_remaining\",domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_battery_minutes_remaining{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_battery_runtime{domain=~\"$domain\",ups=~\"$ups\"} / 60)) unless on (ups) max by (ups) (ups_value_unreliable{object=\"minutes_remaining\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -243,7 +243,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_shutdown_threshold_minutes{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_shutdown_threshold_minutes{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_battery_runtime_low{domain=~\"$domain\",ups=~\"$ups\"} / 60))",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -308,7 +308,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_battery_charge_percent{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"charge_percent\",domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_battery_charge_percent{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_battery_charge{domain=~\"$domain\",ups=~\"$ups\"})) unless on (ups) max by (ups) (ups_value_unreliable{object=\"charge_percent\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -381,7 +381,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_load_percent{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"load_percent\",domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_load_percent{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_ups_load{domain=~\"$domain\",ups=~\"$ups\"})) unless on (ups) max by (ups) (ups_value_unreliable{object=\"load_percent\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -454,7 +454,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_input_voltage{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"input_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_input_voltage{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_input_voltage{domain=~\"$domain\",ups=~\"$ups\"})) unless on (ups) max by (ups) (ups_value_unreliable{object=\"input_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -693,7 +693,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_battery_minutes_remaining{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"minutes_remaining\",domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_battery_minutes_remaining{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_battery_runtime{domain=~\"$domain\",ups=~\"$ups\"} / 60)) unless on (ups) max by (ups) (ups_value_unreliable{object=\"minutes_remaining\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}} runtime",
           "refId": "A",
           "range": true
@@ -703,7 +703,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_shutdown_threshold_minutes{domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_shutdown_threshold_minutes{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_battery_runtime_low{domain=~\"$domain\",ups=~\"$ups\"} / 60))",
           "legendFormat": "{{ups}} shutdown threshold",
           "refId": "C",
           "range": true
@@ -903,7 +903,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_battery_charge_percent{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"charge_percent\",domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_battery_charge_percent{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_battery_charge{domain=~\"$domain\",ups=~\"$ups\"})) unless on (ups) max by (ups) (ups_value_unreliable{object=\"charge_percent\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}} charge",
           "refId": "A",
           "range": true
@@ -913,7 +913,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_load_percent{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"load_percent\",domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_load_percent{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_ups_load{domain=~\"$domain\",ups=~\"$ups\"})) unless on (ups) max by (ups) (ups_value_unreliable{object=\"load_percent\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}} load",
           "refId": "B",
           "range": true
@@ -979,7 +979,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_input_voltage{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"input_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_input_voltage{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_input_voltage{domain=~\"$domain\",ups=~\"$ups\"})) unless on (ups) max by (ups) (ups_value_unreliable{object=\"input_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "range": true
@@ -1195,65 +1195,33 @@
     },
     {
       "id": 14,
-      "type": "table",
+      "type": "alertlist",
       "title": "Firing UPS alerts",
-      "description": "UpsOnBattery, UpsShutdownImminent, UpsRuntimeBelowThreshold, UpsShutdownOrdered, UpsNutDown, UpsNoReadings, UpsReadingsAbsent, UpsReadingsStale, UpsShutdownNotArmed, UpsAlarmsPresent, UpsSelfTestFailed and UpsInputLineBad from vmalert (docker/vmalert/rules/ups.rules.yml).",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "PBFA97CFB590B2093"
-      },
+      "description": "Grafana UPS alerts (docker/grafana/alerting/ups.yaml) firing or pending. Empty when Telegram is not configured, because the rules then do not ship.",
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 12,
         "y": 21
       },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PBFA97CFB590B2093"
-          },
-          "expr": "ALERTS{alertstate=\"firing\",alertname=~\"Ups.*\",domain=~\"$domain\"}",
-          "legendFormat": "",
-          "refId": "A",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {},
-        "overrides": []
-      },
       "options": {
-        "showHeader": true,
-        "cellHeight": "sm"
-      },
-      "transformations": [
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true,
-              "Value": true,
-              "__name__": true,
-              "alertstate": true,
-              "source": true,
-              "job": true,
-              "instance": true
-            },
-            "indexByName": {
-              "alertname": 0,
-              "severity": 1,
-              "ups": 2,
-              "node": 3,
-              "domain": 4
-            },
-            "renameByName": {}
-          }
+        "viewMode": "list",
+        "groupMode": "default",
+        "groupBy": [],
+        "maxItems": 20,
+        "sortOrder": 1,
+        "dashboardAlerts": false,
+        "alertName": "Ups",
+        "alertInstanceLabelFilter": "{domain=~\"$domain\"}",
+        "showInstances": true,
+        "stateFilter": {
+          "firing": true,
+          "pending": true,
+          "noData": false,
+          "normal": false,
+          "error": true
         }
-      ]
+      }
     },
     {
       "id": 15,
@@ -1276,7 +1244,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_input_frequency_hertz{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"input_frequency\",domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_input_frequency_hertz{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_input_frequency{domain=~\"$domain\",ups=~\"$ups\"})) unless on (ups) max by (ups) (ups_value_unreliable{object=\"input_frequency\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -1350,7 +1318,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_output_voltage{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"output_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_output_voltage{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_output_voltage{domain=~\"$domain\",ups=~\"$ups\"})) unless on (ups) max by (ups) (ups_value_unreliable{object=\"output_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -1423,7 +1391,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_output_current_amperes{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"output_current\",domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_output_current_amperes{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_output_current{domain=~\"$domain\",ups=~\"$ups\"})) unless on (ups) max by (ups) (ups_value_unreliable{object=\"output_current\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -1489,7 +1457,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_battery_voltage{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"battery_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_battery_voltage{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_battery_voltage{domain=~\"$domain\",ups=~\"$ups\"})) unless on (ups) max by (ups) (ups_value_unreliable{object=\"battery_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}}",
           "refId": "A",
           "instant": true,
@@ -1864,7 +1832,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_input_voltage{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"input_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_input_voltage{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_input_voltage{domain=~\"$domain\",ups=~\"$ups\"})) unless on (ups) max by (ups) (ups_value_unreliable{object=\"input_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}} input",
           "refId": "A",
           "range": true
@@ -1874,7 +1842,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_output_voltage{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"output_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_output_voltage{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_output_voltage{domain=~\"$domain\",ups=~\"$ups\"})) unless on (ups) max by (ups) (ups_value_unreliable{object=\"output_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}} output",
           "refId": "B",
           "range": true
@@ -1939,7 +1907,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_input_frequency_hertz{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"input_frequency\",domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_input_frequency_hertz{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_input_frequency{domain=~\"$domain\",ups=~\"$ups\"})) unless on (ups) max by (ups) (ups_value_unreliable{object=\"input_frequency\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}} input",
           "refId": "A",
           "range": true
@@ -1949,7 +1917,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_output_frequency_hertz{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"output_frequency\",domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_output_frequency_hertz{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_output_frequency{domain=~\"$domain\",ups=~\"$ups\"})) unless on (ups) max by (ups) (ups_value_unreliable{object=\"output_frequency\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}} output",
           "refId": "B",
           "range": true
@@ -2013,7 +1981,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_output_current_amperes{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"output_current\",domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_output_current_amperes{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_output_current{domain=~\"$domain\",ups=~\"$ups\"})) unless on (ups) max by (ups) (ups_value_unreliable{object=\"output_current\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}} output current",
           "refId": "A",
           "range": true
@@ -2023,7 +1991,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "max by (ups) (ups_battery_voltage{domain=~\"$domain\",ups=~\"$ups\"}) unless on (ups) max by (ups) (ups_value_unreliable{object=\"battery_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
+          "expr": "max by (ups) ((ups_battery_voltage{domain=~\"$domain\",ups=~\"$ups\"} or network_ups_tools_battery_voltage{domain=~\"$domain\",ups=~\"$ups\"})) unless on (ups) max by (ups) (ups_value_unreliable{object=\"battery_voltage\",domain=~\"$domain\",ups=~\"$ups\"})",
           "legendFormat": "{{ups}} battery voltage",
           "refId": "B",
           "range": true
@@ -2348,10 +2316,10 @@
           "uid": "PBFA97CFB590B2093"
         },
         "query": {
-          "query": "label_values(ups_snmp_up, domain)",
+          "query": "label_values({__name__=~\"ups_snmp_up|network_ups_tools_device_info\"}, domain)",
           "refId": "domain"
         },
-        "definition": "label_values(ups_snmp_up, domain)",
+        "definition": "label_values({__name__=~\"ups_snmp_up|network_ups_tools_device_info\"}, domain)",
         "refresh": 2,
         "sort": 1,
         "multi": true,
@@ -2378,10 +2346,10 @@
           "uid": "PBFA97CFB590B2093"
         },
         "query": {
-          "query": "label_values(ups_snmp_up{domain=~\"$domain\"}, ups)",
+          "query": "label_values({__name__=~\"ups_snmp_up|network_ups_tools_device_info\"}{domain=~\"$domain\"}, ups)",
           "refId": "ups"
         },
-        "definition": "label_values(ups_snmp_up{domain=~\"$domain\"}, ups)",
+        "definition": "label_values({__name__=~\"ups_snmp_up|network_ups_tools_device_info\"}{domain=~\"$domain\"}, ups)",
         "refresh": 2,
         "sort": 1,
         "multi": true,

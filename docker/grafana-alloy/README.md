@@ -113,8 +113,10 @@ source is NUT: a periodic dump of `upsc` that keeps the UPS-MIB names and adds
 without the `ups_nut_*` ones. `ups_value_unreliable{object,reason}` marks the
 values a card reports wrongly; the dashboard hides them and no alert uses
 them. Their consumers are the "UPS / SAI" dashboard
-(`docker/grafana/dashboards/Hypervisors/ups.json`) and
-`docker/vmalert/rules/ups.rules.yml`. Nothing appears on installs without a UPS
+(`docker/grafana/dashboards/Hypervisors/ups.json`) and the Grafana alerts in
+`docker/grafana/alerting/ups.yaml`. A standard NUT exporter works too: the
+alerts also read `network_ups_tools_ups_status{flag}`, `network_ups_tools_battery_runtime`
+and `network_ups_tools_battery_runtime_low`. Nothing appears on installs without a UPS
 source. A file the agent stopped refreshing keeps being exported with its
 last values, so a producer should carry its own timestamp gauge
 (`ups_last_poll_timestamp_seconds` here) for a staleness alert.
