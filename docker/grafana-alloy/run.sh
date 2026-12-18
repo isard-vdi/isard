@@ -74,6 +74,18 @@ else
 	rm -f /etc/alloy/central.alloy
 fi
 
+# The nightly block of central.alloy sends only while this reads open: one hourly read a day
+central_night() {
+	if [ "$(date +%H)" = "03" ]; then echo open; else echo closed; fi
+}
+central_night > /tmp/central-night
+if [ -f /etc/alloy/central.alloy ]; then
+	# Both edges flip one second after the hour, so the open span is exactly one read period
+	while sleep $((3601 - $(date +%s) % 3600)); do
+		central_night > /tmp/central-night.new && mv -f /tmp/central-night.new /tmp/central-night
+	done &
+fi
+
 if [ "$PYROSCOPE_EBPF" = "true" ]; then
 	cp /usr/local/etc/alloy/profiling.alloy /etc/alloy/profiling.alloy
 fi
