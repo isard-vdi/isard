@@ -667,7 +667,13 @@ class hyp(object):
         return True
 
     def _apply_via_cli(
-        self, gpu_id, pci_info, new_profile, mig_profile_id=None, mig_count=None
+        self,
+        gpu_id,
+        pci_info,
+        new_profile,
+        mig_profile_id=None,
+        mig_count=None,
+        deliberate=True,
     ):
         """Invoke the hypervisor's local gpu_apply over SSH for ONE card and
         return the parsed report dict, or None on any invocation/parse failure
@@ -707,9 +713,10 @@ class hyp(object):
             "/.venv/bin/isardvdi-hypervisor-gpu-apply "
             f"--pci-bdf {shlex.quote(pci_bdf)} "
             f"--target-profile {shlex.quote(new_profile)} "
-            f"--mdevs-reset-at {shlex.quote(reset_at)} "
-            "--deliberate"
+            f"--mdevs-reset-at {shlex.quote(reset_at)}"
         )
+        if deliberate:
+            cmd += " --deliberate"
         if mig_profile_id is not None:
             cmd += f" --mig-profile-id {shlex.quote(str(mig_profile_id))}"
             if mig_count:

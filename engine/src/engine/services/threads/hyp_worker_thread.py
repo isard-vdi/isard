@@ -1540,43 +1540,90 @@ class HypWorkerThread(threading.Thread):
 
         return etree.tostring(root, encoding="unicode", pretty_print=True)
 
-    def _ensure_vfio_device(self, pci_bus_id):
-        """Ensure /dev/vfio/<group> exists for PCI passthrough.
+    def _probe_vfio_device(self, bdf):
+        """Return (driver, node_ready, raw_output); driver is None when the output is unreadable."""
+        cmd = (
+            f"d=/sys/bus/pci/devices/{bdf}; "
+            '[ -e "$d" ] || { echo DRIVER=missing; exit 0; }; '
+            'if [ -L "$d/driver" ]; then drv=$(basename "$(readlink "$d/driver")"); '
+            "else drv=none; fi; "
+            'echo "DRIVER=$drv"; '
+            '[ "$drv" = vfio-pci ] || exit 0; '
+            'g=$(basename "$(readlink "$d/iommu_group")"); '
+            'if [ ! -e "/dev/vfio/$g" ]; then '
+            'dev=$(cat "/sys/class/vfio/$g/dev") && '
+            'mknod "/dev/vfio/$g" c "${dev%%:*}" "${dev##*:}" && '
+            'chmod 0666 "/dev/vfio/$g" || { echo NODE=failed; exit 0; }; fi; '
+            "echo NODE=ready"
+        )
+        result = execute_commands(self.hostname, [cmd], port=self.h.port)
+        out = (result[0].get("out") or "").strip()
+        err = (result[0].get("err") or "").strip()
+        fields = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+        return (
+            fields.get("DRIVER"),
+            fields.get("NODE") == "ready",
+            f"{out} {err}".strip(),
+        )
 
-        The Docker bind mount /dev/vfio:/dev/vfio may not see device nodes
-        created by the kernel after container start. This creates the node
-        via mknod if missing. Also verifies vfio-pci is actually bound.
-        """
-        # Convert pci_bus_id "pci_0000_41_00_0" to BDF "0000:41:00.0"
+    def _rebind_passthrough_card(self, pci_bus_id, bdf, driver):
+        """Bind an idle passthrough card back to vfio-pci; return None or why it was not done."""
+        pci_info = (getattr(self.h, "info_nvidia", None) or {}).get(pci_bus_id) or {}
+        profile = pci_info.get("vgpu_profile")
+        if profile != "passthrough":
+            return (
+                f"GPU {bdf} is bound to {driver}, not vfio-pci, and its profile is "
+                f"{profile!r}, so it is not rebound"
+            )
+        if not pci_info.get("path"):
+            return f"GPU {bdf} is bound to {driver}, not vfio-pci, and has no path info"
+        # Never deliberate: the hypervisor leaves a card with any live consumer untouched.
+        report = self.h._apply_via_cli(
+            f"{self.hyp_id}-{pci_bus_id}", pci_info, "passthrough", deliberate=False
+        )
+        result = (report or {}).get("result")
+        if result not in ("applied", "noop"):
+            reason = (report or {}).get("error") or result or "no report"
+            return (
+                f"GPU {bdf} is bound to {driver}, not vfio-pci, and could not be "
+                f"rebound: {reason}"
+            )
+        logs.workers.warning(
+            f"GPU {bdf} on {self.hyp_id} was bound to {driver}; rebound to vfio-pci "
+            "before starting"
+        )
+        return None
+
+    def _ensure_vfio_device(self, pci_bus_id):
+        """Return None when the card is ready for passthrough, else the failure detail."""
         parts = pci_bus_id.replace("pci_", "").split("_")
         bdf = f"{parts[0]}:{parts[1]}:{parts[2]}.{parts[3]}"
         try:
-            cmds = [
-                f"DRIVER=$(basename $(readlink /sys/bus/pci/devices/{bdf}/driver 2>/dev/null) 2>/dev/null) && "
-                f'if [ "$DRIVER" != "vfio-pci" ]; then '
-                f'echo "ERROR: {bdf} bound to $DRIVER, not vfio-pci"; exit 1; fi && '
-                f"IOMMU_GROUP=$(basename $(readlink /sys/bus/pci/devices/{bdf}/iommu_group)) && "
-                f"if [ ! -e /dev/vfio/$IOMMU_GROUP ]; then "
-                f"DEV=$(cat /sys/class/vfio/$IOMMU_GROUP/dev) && "
-                f"MAJOR=${{DEV%%:*}} && MINOR=${{DEV##*:}} && "
-                f"mknod /dev/vfio/$IOMMU_GROUP c $MAJOR $MINOR && "
-                f"chmod 0666 /dev/vfio/$IOMMU_GROUP && "
-                f'echo "Created /dev/vfio/$IOMMU_GROUP"; '
-                f"else "
-                f'echo "/dev/vfio/$IOMMU_GROUP already exists"; '
-                f"fi",
-            ]
-            result = execute_commands(self.hostname, cmds, port=self.h.port)
-            out = result[0].get("out", "").strip()
-            err = result[0].get("err", "").strip()
-            if "ERROR:" in out or "ERROR:" in err:
-                logs.workers.error(f"VFIO driver check failed for {bdf}: {out} {err}")
-                return False
-            logs.workers.info(f"VFIO device check for {bdf}: {out}")
+            driver, node_ready, out = self._probe_vfio_device(bdf)
+            if driver not in (None, "missing", "vfio-pci"):
+                error = self._rebind_passthrough_card(pci_bus_id, bdf, driver)
+                if error:
+                    logs.workers.error(error)
+                    return error
+                driver, node_ready, out = self._probe_vfio_device(bdf)
         except Exception as e:
-            logs.workers.warning(f"Could not ensure VFIO device for {bdf}: {e}")
-            return False
-        return True
+            error = f"Could not check GPU {bdf} driver on {self.hyp_id}: {e}"
+            logs.workers.error(error)
+            return error
+        if driver is None:
+            error = f"Could not check GPU {bdf} driver on {self.hyp_id}: {out!r}"
+        elif driver == "missing":
+            error = f"GPU {bdf} is not present on {self.hyp_id}"
+        elif driver != "vfio-pci":
+            error = f"GPU {bdf} is bound to {driver}, not vfio-pci"
+        elif not node_ready:
+            error = (
+                f"GPU {bdf} is bound to vfio-pci but /dev/vfio could not be prepared"
+            )
+        else:
+            return None
+        logs.workers.error(error)
+        return error
 
     def _handle_start_domain(self, action, action_time, intervals):
         """Handle start_domain action"""
@@ -1603,12 +1650,14 @@ class HypWorkerThread(threading.Thread):
                 else []
             )
         for pci_bus_id in pci_bus_ids:
-            if not self._ensure_vfio_device(pci_bus_id):
+            error = self._ensure_vfio_device(pci_bus_id)
+            if error:
+                stamp = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
                 update_domain_status(
                     "Failed",
                     action["id_domain"],
                     hyp_id=self.hyp_id,
-                    detail="GPU not bound to vfio-pci driver",
+                    detail=f"{error} ({stamp})",
                 )
                 return
 
