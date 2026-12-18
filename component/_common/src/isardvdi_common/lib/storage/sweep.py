@@ -23,6 +23,8 @@ SWEEP_DEFAULTS = {
     # until an admin turns it on, and at most max_bases of them a pass.
     "dig_bases_with_children": False,
     "max_bases": 2,
+    # days a prepared copy of a base may wait for its descendants to stop
+    "pending_change_max_days": 7,
     # a desktop start refused by its disks runs their quick fixes and shows the user the rest
     "desktop_disk_repairs": False,
 }
@@ -35,8 +37,8 @@ SWEEP_PENDING_ACTION = {
     "repair_leaks": "repair_leaks",
 }
 
-#: How many times an action reads the whole file: a verified dig hashes it before and after.
-SWEEP_READ_PASSES = {"dig_holes": 3}
+#: Passes an action makes over the allocation: two digests plus at least two fallocate passes.
+SWEEP_READ_PASSES = {"dig_holes": 4}
 
 #: Actions whose candidates must have no child; the value counts deleted children too.
 SWEEP_SKIPS_PARENTS = {

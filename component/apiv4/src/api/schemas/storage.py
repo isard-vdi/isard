@@ -88,7 +88,7 @@ class StorageDigHolesBatchRequest(BaseModel):
     )
     verify: bool = Field(
         default=False,
-        description="Hash each disk before and after the dig and leave it damaged on a mismatch; forced on for a base its children read",
+        description="Hash each disk before and after the dig and leave it damaged on a mismatch; a base its children read is changed on a verified copy instead",
     )
 
 
@@ -106,6 +106,13 @@ class StorageDigHolesBatchResponse(BaseModel):
 
     queued: int
     results: list[StorageDigHolesBatchResult]
+
+
+class StorageBaseChangeApplyResponse(BaseModel):
+    """The swap task, or the desktops a forced apply asked to stop first."""
+
+    task_id: Optional[str] = None
+    stopping: Optional[list[str]] = None
 
 
 class StorageBatchResult(BaseModel):
@@ -151,6 +158,7 @@ class StorageSweepConfigResponse(BaseModel):
     check_max_age_days: int
     dig_bases_with_children: bool = False
     max_bases: int = 2
+    pending_change_max_days: int = 7
     desktop_disk_repairs: bool = False
 
 
@@ -175,6 +183,10 @@ class StorageSweepConfigRequest(BaseModel):
     )
     max_bases: Optional[int] = Field(
         None, description="Bases with descendants one pass may dig"
+    )
+    pending_change_max_days: Optional[int] = Field(
+        None,
+        description="Days a base's prepared copy may wait for its descendants to stop before it is discarded",
     )
     desktop_disk_repairs: Optional[bool] = Field(
         None,

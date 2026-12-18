@@ -871,11 +871,13 @@ async def test_run_drains_once_then_invokes_passes_then_sleeps():
         patch.object(reconcile, "_reconcile_stuck_domains", new=_fake_domains),
         patch.object(reconcile, "_reconcile_stuck_media", new=_fake_media),
         patch.object(reconcile, "_assert_core_empty", new=AsyncMock()),
+        patch.object(reconcile.Storage, "settle_base_changes") as settle,
         patch.object(reconcile.asyncio, "sleep", new=_sleep_then_stop),
     ):
         with pytest.raises(_Stop):
             await reconcile.run(AsyncMock(), interval_s=1)
 
+    settle.assert_called_once_with(reconcile.SYSTEM_USER)
     assert calls["drain"] == 1
     assert calls["orphan"] == 1
     assert calls["stuck"] == 1

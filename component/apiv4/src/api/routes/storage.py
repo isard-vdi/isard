@@ -30,6 +30,7 @@ from api.schemas.common import (
 )
 from api.schemas.storage import (
     Qcow2GeometryResponse,
+    StorageBaseChangeApplyResponse,
     StorageBatchAcceptedResponse,
     StorageBatchIdsRequest,
     StorageBatchResponse,
@@ -672,10 +673,12 @@ async def batch_sparsify_storages_by_status(request: Request, status: str):
     description=(
         "Creates a task that punches holes where whole blocks of the disk file are "
         "zeros (fallocate --dig-holes). The content does not change. With "
-        "verify=true the task also compares a sha256 of the content before and "
-        "after, reading the file twice, and a disk that reads back differently is "
-        "left damaged for review. Only the leaf disk of a stopped desktop or of a "
-        "template is dug; it is parked in maintenance for the task. Refused with "
+        "verify=true the task also compares a digest of the content before and "
+        "after, and a disk that reads back differently is left damaged for review. "
+        "The leaf disk of a stopped desktop or of a template is dug in place, parked "
+        "in maintenance for the task. A base other disks read is never written: its "
+        "dug copy is prepared and verified beside it while its descendants keep "
+        "running, and waits as the swap_base pending action. Refused with "
         "428 and the reason: not ready (storage_not_ready), read-only and not a "
         "template's (storage_read_only), used by no domain "
         "(storage_not_used_by_any_domain), open by a running desktop "
@@ -712,6 +715,87 @@ async def dig_holes_storage(
             request,
             "internal_server",
             "Failed to give back the zero blocks of the storage",
+            traceback.format_exc(),
+        )
+
+
+@admin_router.put(
+    "/item/storage/{storage_id}/base-change/apply",
+    tags=[tag],
+    response_model=StorageBaseChangeApplyResponse,
+    summary="Swap a base's prepared copy in",
+    description=(
+        "Renames the verified copy of a base (its swap_base pending action) over "
+        "the base, with the base and every disk reading it, by database and by "
+        "qcow2 header, parked for the seconds it takes. Refused with 428, and left "
+        "pending, while any of their domains is not Stopped or Failed "
+        "(storage_descendants_not_stopped), while a disk reads it without a row "
+        "(storage_unknown_dependents) or when there is no copy "
+        "(storage_no_base_change). An expired copy is discarded "
+        "(storage_base_change_expired). With force=true the running desktops are "
+        "stopped first and their ids returned; the swap follows once they stop."
+    ),
+    responses={
+        404: {"model": ErrorResponse},
+        428: {"model": ErrorResponse},
+        500: {"model": ErrorResponse},
+    },
+)
+async def apply_base_change_storage(
+    request: Request, storage_id: str, force: bool = False
+):
+    try:
+        result = await asyncio.to_thread(
+            StorageService.apply_base_change,
+            request.token_payload,
+            storage_id,
+            force=force,
+        )
+        return JSONResponse(
+            content=StorageBaseChangeApplyResponse(**result).model_dump(mode="json"),
+            status_code=200,
+        )
+    except Error:
+        raise
+    except Exception:
+        raise await Error.create(
+            request,
+            "internal_server",
+            "Failed to swap the prepared copy in",
+            traceback.format_exc(),
+        )
+
+
+@admin_router.delete(
+    "/item/storage/{storage_id}/base-change",
+    tags=[tag],
+    response_model=StorageBaseChangeApplyResponse,
+    summary="Discard a base's prepared copy",
+    description="Deletes the prepared copy of a base and drops its swap_base pending action.",
+    responses={
+        404: {"model": ErrorResponse},
+        428: {"model": ErrorResponse},
+        500: {"model": ErrorResponse},
+    },
+)
+async def discard_base_change_storage(request: Request, storage_id: str):
+    try:
+        task_id = await asyncio.to_thread(
+            StorageService.discard_base_change, request.token_payload, storage_id
+        )
+        return JSONResponse(
+            content=StorageBaseChangeApplyResponse(task_id=task_id).model_dump(
+                mode="json"
+            ),
+            status_code=200,
+        )
+    except Error:
+        raise
+    except Exception:
+        raise await Error.create(
+            request,
+            "internal_server",
+            "Failed to discard the prepared copy",
             traceback.format_exc(),
         )
 

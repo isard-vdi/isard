@@ -696,3 +696,34 @@ def test_a_batch_by_status_answers_202_with_the_count(
     assert response.status_code == 202
     assert response.json() == {"status": "ready", "accepted": 2}
     assert captured == {"status": "ready"}
+
+
+def test_apply_base_change_answers_the_swap_or_the_stops(monkeypatch, test_client):
+    calls = []
+
+    def fake(payload, storage_id, force=False):
+        calls.append((storage_id, force))
+        return {"stopping": ["d1"]} if force else {"task_id": "t-swap"}
+
+    monkeypatch.setattr(
+        "api.services.storage.StorageService.apply_base_change", staticmethod(fake)
+    )
+    url = "/item/storage/b1/base-change/apply"
+    response = test_client(url=url, method="PUT", jwt=MockJWT())
+    assert response.status_code == 200
+    assert response.json() == {"task_id": "t-swap", "stopping": None}
+    response = test_client(url=f"{url}?force=true", method="PUT", jwt=MockJWT())
+    assert response.json() == {"task_id": None, "stopping": ["d1"]}
+    assert calls == [("b1", False), ("b1", True)]
+
+
+def test_discard_base_change(monkeypatch, test_client):
+    monkeypatch.setattr(
+        "api.services.storage.StorageService.discard_base_change",
+        staticmethod(lambda payload, storage_id: f"t-del-{storage_id}"),
+    )
+    response = test_client(
+        url="/item/storage/b1/base-change", method="DELETE", jwt=MockJWT()
+    )
+    assert response.status_code == 200
+    assert response.json()["task_id"] == "t-del-b1"

@@ -116,6 +116,7 @@ _MAINTENANCE_ACTIONS = frozenset(
     {
         "sparsify",
         "dig_holes",
+        "prepare_base_change",
         "zero_scan",
         "convert",
         "disconnect",

@@ -56,6 +56,7 @@ LONG_ACTIONS = frozenset(
         "convert",
         "sparsify",
         "dig_holes",
+        "prepare_base_change",
         "zero_scan",
         "move",
         "create",

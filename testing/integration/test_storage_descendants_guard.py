@@ -185,25 +185,34 @@ def descendant_desktop(conn, parent_and_child, test_namespace) -> Iterator[str]:
         r.table("domains").get(domain_id).delete().run(conn)
 
 
-def test_a_base_is_dug_only_once_every_descendant_is_stopped(
+def _swap_mark(conn, storage_id):
+    return (_row(conn, storage_id).get("pending_actions") or {}).get("swap_base")
+
+
+def test_a_base_is_swapped_only_once_every_descendant_is_stopped(
     admin_client: IsardClient, conn, parent_and_child, descendant_desktop
 ):
-    """On main: the dig is accepted while a descendant runs, and the zeros figure stays stale."""
+    """A dig of a base prepares its copy while a descendant runs; the swap waits until it stops."""
     parent, _ = parent_and_child
     url = f"/api/v4/item/storage/{parent}/dig-holes/priority/low"
+    apply = f"/api/v4/item/storage/{parent}/base-change/apply"
 
     resp = admin_client.raw("PUT", url)
+    assert resp.status_code == 200, _said(resp)
+    task = _wait_task(admin_client, resp.json()["task_id"])
+    assert task["status"] == "finished", task
+    poll_for(
+        lambda: _swap_mark(conn, parent),
+        accept=bool,
+        timeout=TASK_TIMEOUT,
+        interval=2.0,
+        message=f"storage {parent} has no prepared copy",
+    )
+    assert _row(conn, parent)["status"] == "ready", _row(conn, parent)
+    resp = admin_client.raw("PUT", apply)
     assert resp.status_code == 428, f"wanted 428, got {_said(resp)}"
     assert _code(resp) == "storage_descendants_not_stopped", _said(resp)
-    batch = admin_client.put(
-        "/api/v4/items/storage/dig-holes", json_body={"ids": [parent]}
-    )
-    assert batch["queued"] == 0, batch
-    assert batch["results"][0]["task_id"] is None, batch
-    assert (
-        batch["results"][0]["description_code"] == "storage_descendants_not_stopped"
-    ), batch
-    assert _row(conn, parent)["status"] == "ready", _row(conn, parent)
+    assert _swap_mark(conn, parent), "a refused swap keeps the copy pending"
 
     r.table("domains").get(descendant_desktop).update({"status": "Stopped"}).run(conn)
     stale_at = 1_000_000_000
@@ -222,7 +231,7 @@ def test_a_base_is_dug_only_once_every_descendant_is_stopped(
         }
     ).run(conn)
     resp = poll_for(
-        lambda: admin_client.raw("PUT", url),
+        lambda: admin_client.raw("PUT", apply),
         accept=lambda x: _code(x) != "storage_pending_task",
         timeout=TASK_TIMEOUT,
         interval=2.0,
@@ -231,15 +240,15 @@ def test_a_base_is_dug_only_once_every_descendant_is_stopped(
     assert resp.status_code == 200, f"all descendants stopped: {_said(resp)}"
     task = _wait_task(admin_client, resp.json()["task_id"])
     assert task["status"] == "finished", task
-    assert task["result"]["verified"] is True, task
 
     row = poll_for(
         lambda: _row(conn, parent),
         accept=lambda s: s.get("status") == "ready"
+        and not (s.get("pending_actions") or {}).get("swap_base")
         and ((s.get("health") or {}).get("checks") or {}).get("zeros", {}).get("at", 0)
         > stale_at,
         timeout=TASK_TIMEOUT,
         interval=2.0,
-        message=f"storage {parent} kept the zeros figure from before the dig",
+        message=f"storage {parent} kept the zeros figure from before the swap",
     )
     assert row["health"]["checks"]["zeros"]["reclaimable_bytes"] == 0, row["health"]

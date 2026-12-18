@@ -476,6 +476,30 @@ def _ask(client, method, path, body=None):
     )
 
 
+def _discard_prepared(client, conn, storage_id):
+    """Drop a prepared copy so the next operation finds the base as it was."""
+    poll_for(
+        lambda: (
+            r.table("storage").get(storage_id).run(conn).get("pending_actions") or {}
+        ),
+        accept=lambda p: "swap_base" in p,
+        timeout=TASK_TIMEOUT,
+        interval=2.0,
+        message=f"{storage_id}: no prepared copy",
+    )
+    resp = client.raw("DELETE", f"/api/v4/item/storage/{storage_id}/base-change")
+    assert resp.status_code == 200, resp.text
+    poll_for(
+        lambda: (
+            r.table("storage").get(storage_id).run(conn).get("pending_actions") or {}
+        ),
+        accept=lambda p: "swap_base" not in p,
+        timeout=TASK_TIMEOUT,
+        interval=2.0,
+        message=f"{storage_id}: the prepared copy was not discarded",
+    )
+
+
 @pytest.mark.slow
 def test_no_operation_on_a_template_breaks_its_descendants(
     admin_client: IsardClient, test_namespace: str
@@ -538,16 +562,16 @@ def test_no_operation_on_a_template_breaks_its_descendants(
 
     operations = [
         (
-            "dig-holes",
-            "refused:storage_descendants_not_stopped",
+            "dig-holes (prepares a copy)",
+            "accepted",
             None,
             "PUT",
             f"{url}/dig-holes/priority/default?verify=true",
             None,
         ),
         (
-            "punch unwritten (dig)",
-            "refused:storage_descendants_not_stopped",
+            "punch unwritten (dig on the copy)",
+            "accepted",
             unwritten_tail,
             "PUT",
             f"{url}/dig-holes/priority/default?verify=true",
@@ -630,7 +654,13 @@ def test_no_operation_on_a_template_breaks_its_descendants(
                 if isinstance(result, dict):
                     shown = {
                         k: result[k]
-                        for k in ("reclaimed", "unwritten_punched", "verified")
+                        for k in (
+                            "reclaimed",
+                            "unwritten_punched",
+                            "verified",
+                            "allocated",
+                            "copy_allocated",
+                        )
                         if k in result
                     }
                 else:
@@ -639,6 +669,9 @@ def test_no_operation_on_a_template_breaks_its_descendants(
                 given_back = shown.get("reclaimed", 0) + shown.get(
                     "unwritten_punched", 0
                 )
+                if "copy_allocated" in shown:
+                    given_back = shown["allocated"] - shown["copy_allocated"]
+                    _discard_prepared(admin_client, conn, base_id)
                 if prepare is unwritten_tail and given_back < 64 * MiB:
                     row.problems.append("the unwritten tail was not given back")
                 if task["status"] != "finished":

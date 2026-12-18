@@ -70,3 +70,38 @@ def no_writers(path, perms=(WRITE, RESIZE)):
         yield fd
     finally:
         os.close(fd)
+
+
+#: every permission bit QEMU knows: consistent read, write, write unchanged, resize, graph mod
+ALL_PERMS = range(5)
+
+
+class OpenByOther(RuntimeError):
+    """Another process has the image open."""
+
+
+@contextmanager
+def exclusive(paths):
+    """Hold every QEMU lock byte of ``paths``, refusing if anyone has one open; only an extra check over NFS."""
+    fds = []
+    try:
+        for path in sorted(set(paths)):
+            # a write lock needs a descriptor open for writing; nothing is written
+            fd = os.open(path, os.O_RDWR)
+            fds.append(fd)
+            for byte in [PERM_BASE + b for b in ALL_PERMS] + [
+                SHARED_BASE + b for b in ALL_PERMS
+            ]:
+                try:
+                    _flock(fd, F_OFD_SETLK, fcntl.F_WRLCK, byte)
+                except OSError as e:
+                    if e.errno in (errno.EAGAIN, errno.EACCES):
+                        raise OpenByOther(f"{path} is open by another process") from e
+                    # no lock service here: the parked database rows are the barrier
+                    if e.errno in (errno.ENOLCK, errno.EOPNOTSUPP):
+                        break
+                    raise
+        yield
+    finally:
+        for fd in fds:
+            os.close(fd)

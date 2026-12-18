@@ -223,3 +223,43 @@ def test_a_real_punch_frees_the_preallocation_and_reads_the_same(tmp_path):
     assert zeros.punch_unwritten(path) == 8 * MIB
     assert blocks - os.stat(path).st_blocks == 8 * MIB // 512
     assert open(path, "rb").read() == before
+
+
+def _sparse(path, *parts):
+    """Write ``(offset, bytes)`` parts into a file of holes."""
+    with open(path, "wb") as f:
+        for offset, data in parts:
+            f.seek(offset)
+            f.write(data)
+    return str(path)
+
+
+def test_without_a_hole_map_the_zeros_cannot_be_known(monkeypatch, tmp_path):
+    """NFS before 4.2 has no FIEMAP and reports the whole file as data, holes too."""
+    path = _sparse(tmp_path / "d", (0, b"\xab" * MIB), (63 * MIB, b"\xcd" * MIB))
+
+    def no_fiemap(fd):
+        raise OSError(errno.EOPNOTSUPP, "no fiemap")
+        yield
+
+    monkeypatch.setattr(zeros, "fiemap", no_fiemap)
+    monkeypatch.setattr(
+        zeros, "_seek_data_extents", lambda fd: iter([(0, os.fstat(fd).st_size, 0)])
+    )
+    out = zeros.scan_zeros(path)
+    assert out["reclaimable_bytes"] is None
+
+
+def test_without_fiemap_a_file_without_holes_is_still_counted(monkeypatch, tmp_path):
+    path = tmp_path / "d"
+    path.write_bytes(b"\xab" * MIB + bytes(4 * MIB))
+
+    def no_fiemap(fd):
+        raise OSError(errno.EOPNOTSUPP, "no fiemap")
+        yield
+
+    monkeypatch.setattr(zeros, "fiemap", no_fiemap)
+    monkeypatch.setattr(
+        zeros, "_seek_data_extents", lambda fd: iter([(0, os.fstat(fd).st_size, 0)])
+    )
+    assert zeros.scan_zeros(str(path))["reclaimable_bytes"] >= 4 * MIB - BS

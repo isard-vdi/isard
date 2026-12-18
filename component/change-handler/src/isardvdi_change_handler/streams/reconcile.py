@@ -114,6 +114,7 @@ from .task_results_consumer import (
 )
 
 GRACE_S = 120
+SYSTEM_USER = "local-default-admin-admin"
 RECONCILE_EVERY_S = 90
 
 # Metadata finalize never enqueues on ``core``, so post-migration the queue
@@ -1049,6 +1050,7 @@ async def run(redis_manager, interval_s=RECONCILE_EVERY_S, grace_s=GRACE_S):
             await _reconcile_unclaimed_allocations(redis_manager, grace_s=grace_s)
             await _reconcile_stuck_domains(redis_manager, grace_s=grace_s)
             await _reconcile_stuck_media(redis_manager, grace_s=grace_s)
+            await asyncio.to_thread(Storage.settle_base_changes, SYSTEM_USER)
             await _assert_core_empty()
         except Exception:
             log.exception("reconcile: pass raised")

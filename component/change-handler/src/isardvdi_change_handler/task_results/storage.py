@@ -681,6 +681,132 @@ def handle_dig_holes_result(task, storage_id, since=None):
         return
 
 
+def _dependency(task, name):
+    return next((d for d in task.dependencies if d.task == name), None)
+
+
+def handle_base_change_prepared(task, storage_id, change):
+    """Record a verified copy as the base's pending change; a dig the filesystem cannot punch stops asking."""
+    if not Storage.exists(storage_id):
+        return
+    dependency = _dependency(task, "prepare_base_change")
+    if task.depending_status == "finished":
+        result = getattr(dependency, "result", None)
+        if isinstance(result, dict) and result.get("copy_path"):
+            Storage.flag_pending(
+                storage_id,
+                "swap_base",
+                "prepare_base_change",
+                {
+                    key: result.get(key)
+                    for key in (
+                        "change",
+                        "copy_path",
+                        "original",
+                        "copy",
+                        "method",
+                        "allocated",
+                        "copy_allocated",
+                        "check",
+                        "compare",
+                    )
+                },
+                since=int(time()),
+            )
+        return
+    error = str(getattr(dependency, "exc_info", "") or "")
+    if change == "dig_holes" and DIG_HOLES_UNSUPPORTED in error:
+        Storage.clear_pending(storage_id, "dig_holes")
+        actual_size = (getattr(Storage(storage_id), "qemu-img-info", None) or {}).get(
+            "actual-size"
+        )
+        Storage.write_zeros(storage_id, actual_size, result="unsupported")
+        return
+    log.warning(
+        "base change %s of %s was not prepared (%s): the base was only read",
+        change,
+        storage_id,
+        error.strip().splitlines()[-1:] or task.depending_status,
+    )
+    # a worker killed mid-copy cleaned nothing up
+    Storage(storage_id).discard_base_change(
+        task.user_id, blocking=False, older_than=time()
+    )
+
+
+def handle_base_change_swapped(
+    task,
+    storage_id,
+    change,
+    previous_status,
+    base_domains,
+    parked_storages,
+    parked_domains,
+    parked_at,
+):
+    """Release everything a swap parked, each row to the status it had, and settle the pending change."""
+    Storage._unpark_descendants(parked_storages, parked_domains)
+    parked_s = round(time() - parked_at, 3)
+    if not Storage.exists(storage_id):
+        return
+    base = Storage(storage_id)
+    for domain in base.domains:
+        if domain.id in base_domains and domain.status == "Maintenance":
+            domain.current_action = None
+            domain.status = "Stopped"
+    dependency = _dependency(task, "swap_base")
+    result = getattr(dependency, "result", None)
+    if task.depending_status != "finished" or not isinstance(result, dict):
+        Storage.update_document_if(
+            storage_id,
+            {"status": previous_status},
+            field="status",
+            values=("maintenance",),
+        )
+        error = str(getattr(dependency, "exc_info", "") or "")
+        log.warning(
+            "base change %s of %s not swapped, chain parked %ss: %s",
+            change,
+            storage_id,
+            parked_s,
+            error.strip().splitlines()[-1:] or task.depending_status,
+        )
+        if disk_actions.BASE_CHANGE_STALE in error:
+            # this swap's own chain is still pending; the delete only touches the copy
+            base.discard_base_change(task.user_id, blocking=False)
+        return
+    update = {"status": "ready"}
+    if change != "dig_holes":
+        update["damage_reason"] = None
+    Storage.update_document_if(
+        storage_id, update, field="status", values=("maintenance",)
+    )
+    base.status_logs = list(base.status_logs or []) + [
+        {
+            "time": int(time()),
+            "status": "ready",
+            "note": f"{change} swapped in on a verified copy; chain parked {parked_s}s",
+        }
+    ]
+    for mark in ("swap_base", change if change == "dig_holes" else "repair_leaks"):
+        Storage.clear_pending(storage_id, mark)
+    if change == "dig_holes":
+        Storage.apply_dig_result(storage_id, result.get("after"))
+    if result.get("unopenable"):
+        Storage.flag_pending(
+            storage_id,
+            "review_damage",
+            "swap_base",
+            {"unopenable": result["unopenable"][:20]},
+        )
+    log.info(
+        "base change %s of %s swapped in, chain parked %ss",
+        change,
+        storage_id,
+        parked_s,
+    )
+
+
 async def handle_storage_update(redis_manager, task, observer=False, **storage_dict):
     """Port of core_worker.task.storage_update.
 

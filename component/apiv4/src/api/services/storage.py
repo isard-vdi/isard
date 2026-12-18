@@ -636,12 +636,25 @@ class StorageService:
                 secondary_priority="high",
                 retry=retry,
                 verify=verify,
-                require_descendants_stopped=True,
             )
         except Error:
             raise
         except Exception as e:
             raise Error(*e.args)
+
+    @staticmethod
+    def apply_base_change(payload: dict, storage_id: str, force: bool = False) -> dict:
+        """Swap a base's verified copy in, once every disk reading it is parked."""
+        return get_storage(payload, storage_id).apply_base_change(
+            payload.get("user_id"), force=force
+        )
+
+    @staticmethod
+    def discard_base_change(payload: dict, storage_id: str) -> str | None:
+        """Delete a base's prepared copy; the base was never written."""
+        return get_storage(payload, storage_id).discard_base_change(
+            payload.get("user_id")
+        )
 
     @staticmethod
     def batch_dig_holes(
@@ -655,7 +668,6 @@ class StorageService:
                 priority="low",
                 secondary_priority="high",
                 verify=verify,
-                require_descendants_stopped=True,
             ),
         )
 
@@ -803,6 +815,11 @@ class StorageService:
                 if value < 0:
                     raise Error("bad_request", f"{key} must be >= 0")
                 clean[key] = value
+        if "pending_change_max_days" in data:
+            value = int(data["pending_change_max_days"])
+            if value < 1:
+                raise Error("bad_request", "pending_change_max_days must be >= 1")
+            clean["pending_change_max_days"] = value
         Config.update_storage_sweep(clean)
         return StorageService.get_sweep_config()
 
@@ -831,6 +848,10 @@ class StorageService:
             )
         }
         summary = {"actions": {}}
+        if config.get("dig_bases_with_children"):
+            summary["actions"]["swap_base"] = Storage.settle_base_changes(
+                payload.get("user_id"), swap=True
+            )
         enabled = [a for a in sweep_order() if config.get(a)]
         for action in enabled:
             if StorageService._sweep_exhausted(budget):

@@ -385,19 +385,37 @@ def test_dig_holes_hands_verify_to_the_worker():
     }
 
 
-@pytest.mark.parametrize("children, verified", [(["c1"], True), ([], False)])
-def test_a_dig_of_a_base_its_descendants_read_is_always_verified(children, verified):
+def test_a_dig_of_a_base_its_descendants_read_only_prepares_a_copy():
     template = MagicMock(id="t1", kind="template", status="Stopped")
     with (
         patch.object(
             Storage,
             "get_children",
-            classmethod(lambda cls, ids, include_deleted=False: children),
+            classmethod(lambda cls, ids, include_deleted=False: ["c1"]),
         ),
         patch.object(Storage, "perms", ["r"], create=True),
+        patch.object(Storage, "prepare_base_change", return_value="p1") as prepare,
+    ):
+        s, result, create, park = _dig([template], verify=False)
+    assert result == "p1"
+    assert prepare.call_args.args == ("u1", "dig_holes")
+    park.assert_not_called()
+    create.assert_not_called()
+
+
+def test_a_template_disk_nothing_reads_is_dug_in_place():
+    template = MagicMock(id="t1", kind="template", status="Stopped")
+    with (
+        patch.object(
+            Storage,
+            "get_children",
+            classmethod(lambda cls, ids, include_deleted=False: []),
+        ),
+        patch.object(Storage, "perms", ["r"], create=True),
+        patch.object(Storage, "_blocks_on_header_dependents", return_value=False),
     ):
         s, _, create, _ = _dig([template], verify=False)
-    assert create.call_args.kwargs["job_kwargs"]["kwargs"]["verify"] is verified
+    assert create.call_args.kwargs["task"] == "dig_holes"
 
 
 def test_a_dig_the_registry_refuses_queues_nothing():
