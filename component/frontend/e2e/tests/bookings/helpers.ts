@@ -38,9 +38,12 @@ export const noPlanCards = (page: Page): Locator =>
 export const fullCards = (page: Page): Locator =>
   backgroundCards(page).filter({ hasText: 'Fully booked' })
 
-/** A card is read as its parts joined by spaces: `Title 09:00 AM – 11:00 AM`. */
+/**
+ * A card is read as the lines of its text joined by spaces: `Title 09:00 AM – 11:00 AM`.
+ * They are read one by one: the text of their wrapper runs them together.
+ */
 export const cardText = async (card: Locator): Promise<string> =>
-  (await card.locator(':scope > *').allTextContents())
+  (await card.locator(':scope > [data-slot="scheduler-event-text"] > *').allTextContents())
     .map((part) => part.trim())
     .filter(Boolean)
     .join(' ')
