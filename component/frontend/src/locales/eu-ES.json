@@ -3165,12 +3165,16 @@
             "success": "Erreserba ezabatu da"
           },
           "back": "Atzera",
-          "cancel": "Utzi"
+          "cancel": "Utzi",
+          "id": "Erreserbaren IDa"
         },
         "confirm": {
           "change-title": "Erreserba hau aldatu nahi duzu?",
           "change-dates": "Erreserba {start}(e)tik {end}(e)ra arte izango da.",
           "change": "Aldatu erreserba"
+        },
+        "debug-options": {
+          "copy-id": "Kopiatu erreserbaren IDa"
         }
       },
       "errors": {

@@ -53,6 +53,8 @@ export interface SchedulerContext {
   startEventDrag: (event: SchedulerEvent, kind: SchedulerChangeKind | null, e: PointerEvent) => void
   /** Whether a click is the end of a drag, and must not open the event. */
   consumeEventClick: () => boolean
+  /** An event's context menu is open: no card takes the pointer, so a click only closes it. */
+  menuOpen: Ref<boolean>
 
   now: Ref<Date>
 

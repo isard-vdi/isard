@@ -11,6 +11,7 @@ import {
   computeRange,
   toDate,
   type SchedulerEvent,
+  type SchedulerEventMenuItem,
   type SchedulerView
 } from '@/components/scheduler'
 import { Button } from '@/components/ui/button'
@@ -22,6 +23,7 @@ import { bookingLoadError } from '@/lib/booking/load-error'
 import { domainKindStyle } from '@/lib/domainKind'
 import { bookingItemColor } from '@/lib/booking/item-color'
 import type { BookingEventDraft } from '@/lib/booking/schema'
+import { copyToClipboard } from '@/lib/utils'
 import { useBookingMutations } from '@/composables/useBookingMutations'
 import { useBookingSummary, type SummaryEvent } from '@/composables/useBookingSummary'
 
@@ -67,8 +69,18 @@ const filterTags = computed(() =>
 const setShown = (ids: string[]) => {
   hidden.value = allItems.value.map((item) => item.id).filter((id) => !ids.includes(id))
 }
+// Silent, as the other Copy ID menus.
+const bookingIdMenu = (bookingId: string): SchedulerEventMenuItem[] => [
+  {
+    label: t('components.bookings.item.debug-options.copy-id'),
+    onSelect: () => copyToClipboard(bookingId)
+  }
+]
+// Every booking here opens its details, so every one offers its id.
 const events = computed(() =>
-  allEvents.value.filter((event) => !hidden.value.includes(event.itemId ?? ''))
+  allEvents.value
+    .filter((event) => !hidden.value.includes(event.itemId ?? ''))
+    .map((event) => ({ ...event, menu: bookingIdMenu(event.id) }))
 )
 
 const { deleteEvent } = useBookingMutations()
@@ -193,6 +205,7 @@ const itemKind = computed(() =>
     <BookingEventModal
       :open="selected !== null"
       mode="details"
+      :booking-id="selected?.event.id"
       :draft="
         selected?.draft ?? {
           title: '',

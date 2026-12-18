@@ -3083,12 +3083,16 @@
             "success": "S'ha esborrat la reserva"
           },
           "back": "Enrere",
-          "cancel": "Cancel·la"
+          "cancel": "Cancel·la",
+          "id": "ID de la reserva"
         },
         "confirm": {
           "change-title": "Vols canviar aquesta reserva?",
           "change-dates": "La reserva anirà del {start} al {end}.",
           "change": "Canvia la reserva"
+        },
+        "debug-options": {
+          "copy-id": "Copia l'ID de la reserva"
         }
       },
       "errors": {

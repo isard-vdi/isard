@@ -2317,12 +2317,16 @@
             "success": "Se ha borrado la reserva"
           },
           "back": "Atrás",
-          "cancel": "Cancelar"
+          "cancel": "Cancelar",
+          "id": "ID de la reserva"
         },
         "confirm": {
           "change-title": "¿Quieres cambiar esta reserva?",
           "change-dates": "La reserva irá del {start} al {end}.",
           "change": "Cambiar reserva"
+        },
+        "debug-options": {
+          "copy-id": "Copiar ID de la reserva"
         }
       },
       "errors": {

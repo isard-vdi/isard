@@ -17,6 +17,12 @@ export interface SchedulerFade {
   wholeClass?: string
 }
 
+/** An entry of the menu a right click on an event opens. */
+export interface SchedulerEventMenuItem {
+  label: string
+  onSelect: () => void
+}
+
 export interface SchedulerEvent {
   id: string
   start: Date | string
@@ -33,6 +39,8 @@ export interface SchedulerEvent {
   resizable?: SchedulerEdge[]
   /** Icon shown on hover and keyboard focus, to hint at what a click does. */
   hoverIcon?: string
+  /** Opened by a right click, or a long press on touch; none leaves the browser's own menu. */
+  menu?: SchedulerEventMenuItem[]
   /** Only in the views with a time axis. */
   fade?: SchedulerFade
   class?: HTMLAttributes['class']

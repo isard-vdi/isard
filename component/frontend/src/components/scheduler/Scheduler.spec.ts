@@ -394,6 +394,93 @@ describe('SchedulerEvent', () => {
     await w.find('[data-slot="scheduler-event"]').trigger('keydown', { key: 'Enter' })
     expect(w.emitted('eventClick')).toBeTruthy()
   })
+
+  describe('context menu', () => {
+    const openMenu = async (shown: TSchedulerEvent) => {
+      const w = mount(Scheduler, {
+        props: { events: [shown] },
+        slots: { default: () => h(SchedulerEvent, { event: shown }) },
+        attachTo: document.body
+      })
+      const menuEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+      w.find('[data-slot="scheduler-event"]').element.dispatchEvent(menuEvent)
+      await flushPromises()
+      const items = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+      return { w, items, browserMenu: !menuEvent.defaultPrevented }
+    }
+
+    it('opens the entries of the event on a right click, and runs the one chosen', async () => {
+      const onSelect = vi.fn()
+      const { w, items, browserMenu } = await openMenu({
+        ...event,
+        menu: [{ label: 'Copy ID', onSelect }]
+      })
+
+      expect(browserMenu).toBe(false)
+      expect(items.map((item) => item.textContent?.trim())).toEqual(['Copy ID'])
+      items[0].click()
+      expect(onSelect).toHaveBeenCalledOnce()
+      w.unmount()
+    })
+
+    // The menu's trigger forces pointer-events: auto, which would let a background card catch the
+    // drags meant for its slot, and every card the clicks meant to close an open menu.
+    it.each([
+      ['with entries', { ...event, menu: [{ label: 'Copy ID', onSelect: vi.fn() }] }],
+      ['in the background', { ...event, background: true }]
+    ])('leaves the pointer events of a card %s to its class', (_, shown) => {
+      const w = mount(Scheduler, {
+        props: { events: [shown] },
+        slots: { default: () => h(SchedulerEvent, { event: shown }) }
+      })
+
+      const card = w.find('[data-slot="scheduler-event"]').element as HTMLElement
+      expect(card.style.pointerEvents).toBe('')
+    })
+
+    it('keeps the pointer off every card while a menu is open, the background ones too', async () => {
+      const withMenu = { ...event, menu: [{ label: 'Copy ID', onSelect: vi.fn() }] }
+      const background = { ...event, id: 'bg', background: true, class: 'pointer-events-auto' }
+      const w = mount(Scheduler, {
+        props: { events: [withMenu, background] },
+        slots: {
+          default: () => [
+            h(SchedulerEvent, { event: withMenu }),
+            h(SchedulerEvent, { event: background })
+          ]
+        },
+        attachTo: document.body
+      })
+      const cards = () =>
+        w
+          .findAll('[data-slot="scheduler-event"]')
+          .map((card) => (card.element as HTMLElement).style.pointerEvents)
+
+      await w.find('[data-slot="scheduler-event"]').trigger('contextmenu')
+      await flushPromises()
+      expect(cards()).toEqual(['none', 'none'])
+
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flushPromises()
+      expect(document.querySelector('[data-slot="scheduler-event-menu"]')).toBeNull()
+      expect(cards()).toEqual(['', ''])
+      w.unmount()
+    })
+
+    it.each([
+      ['without entries', { ...event }],
+      [
+        'in the background',
+        { ...event, background: true, menu: [{ label: 'Copy ID', onSelect: vi.fn() }] }
+      ]
+    ])('leaves the browser menu to an event %s', async (_, shown) => {
+      const { w, items, browserMenu } = await openMenu(shown)
+
+      expect(items).toHaveLength(0)
+      expect(browserMenu).toBe(true)
+      w.unmount()
+    })
+  })
 })
 
 describe('SchedulerSplitHeader', () => {

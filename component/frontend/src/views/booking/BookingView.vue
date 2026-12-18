@@ -22,6 +22,7 @@ import {
   type SchedulerDayMark,
   type SchedulerEvent,
   type SchedulerEventChange,
+  type SchedulerEventMenuItem,
   type SchedulerTimeRules,
   type SchedulerView
 } from '@/components/scheduler'
@@ -212,6 +213,14 @@ const editable = (booking: BookingSchedulerEvent, at: Date) =>
 
 const pending = ref<{ bookingId: string; start: Date; end: Date } | null>(null)
 
+// Silent, as the other Copy ID menus.
+const bookingIdMenu = (bookingId: string): SchedulerEventMenuItem[] => [
+  {
+    label: t('components.bookings.item.debug-options.copy-id'),
+    onSelect: () => copyToClipboard(bookingId)
+  }
+]
+
 const visibleEvents = computed<BookingSchedulerEvent[]>(() =>
   [
     ...events.value.map((event) => fadeWindow(event, new Date(bookableFrom.value))),
@@ -219,10 +228,13 @@ const visibleEvents = computed<BookingSchedulerEvent[]>(() =>
   ]
     .filter((event) => layers[event.layer])
     .map((event): BookingSchedulerEvent => {
-      if (!editable(event, new Date(currentMinute.value))) return event
+      // Only the bookings that open the details, where Ctrl+Alt+I shows the id too.
+      if (event.layer !== 'bookings' || !canManage(event)) return event
+      const managed = { ...event, menu: bookingIdMenu(event.id) }
+      if (!editable(event, new Date(currentMinute.value))) return managed
       const moved = pending.value?.bookingId === event.id ? pending.value : null
       return {
-        ...event,
+        ...managed,
         hoverIcon: BOOKING_EDIT_ICON,
         ...(moved && { start: moved.start, end: moved.end }),
         movable: true,
@@ -786,6 +798,7 @@ const submitBooking = (value: BookingEventDraft) => {
       :mode="detail.mode"
       :locked="detail.mode === 'details'"
       :draft="detail.draft"
+      :booking-id="detail.bookingId"
       :step="detail.step"
       :submitting="updateEvent.isPending.value"
       :deleting="deleteEvent.isPending.value"

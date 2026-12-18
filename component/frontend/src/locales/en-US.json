@@ -3150,12 +3150,16 @@
             "success": "Booking deleted"
           },
           "back": "Back",
-          "cancel": "Cancel"
+          "cancel": "Cancel",
+          "id": "Booking ID"
         },
         "confirm": {
           "change-title": "Change this booking?",
           "change-dates": "The booking will run from {start} to {end}.",
           "change": "Change booking"
+        },
+        "debug-options": {
+          "copy-id": "Copy booking ID"
         }
       },
       "errors": {

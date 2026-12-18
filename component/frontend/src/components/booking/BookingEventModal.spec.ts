@@ -19,7 +19,8 @@ const draft: BookingEventDraft = {
 async function mountModal(props: Partial<InstanceType<typeof BookingEventModal>['$props']> = {}) {
   const wrapper = mount(BookingEventModal, {
     props: { open: true, draft, ...props },
-    global: { plugins: [i18n] },
+    // Its tooltip needs the provider the app wraps everything in.
+    global: { plugins: [i18n], stubs: { CopyIcon: true } },
     attachTo: document.body
   })
   await flushPromises()
@@ -202,6 +203,55 @@ describe('BookingEventModal', () => {
     cancel.click()
 
     expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  describe('booking id', () => {
+    const idRow = () => document.querySelector('[data-slot="booking-id"]')
+    const pressShortcut = async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'I', ctrlKey: true, altKey: true }))
+      await flushPromises()
+    }
+
+    it('shows on Ctrl+Alt+I, hides on pressing it again', async () => {
+      await mountModal({ mode: 'details', bookingId: 'bk1' })
+      expect(idRow()).toBeNull()
+
+      await pressShortcut()
+      expect(idRow()?.textContent).toContain('bk1')
+
+      await pressShortcut()
+      expect(idRow()).toBeNull()
+    })
+
+    it('is hidden again when the modal opens next', async () => {
+      const wrapper = await mountModal({ mode: 'edit', bookingId: 'bk1' })
+      await pressShortcut()
+      expect(idRow()).not.toBeNull()
+
+      await wrapper.setProps({ open: false })
+      await wrapper.setProps({ open: true })
+      await flushPromises()
+
+      expect(idRow()).toBeNull()
+    })
+
+    it('has nothing to show when creating', async () => {
+      await mountModal()
+
+      await pressShortcut()
+
+      expect(idRow()).toBeNull()
+    })
+
+    it('ignores the shortcut while closed', async () => {
+      const wrapper = await mountModal({ mode: 'details', bookingId: 'bk1', open: false })
+
+      await pressShortcut()
+      await wrapper.setProps({ open: true })
+      await flushPromises()
+
+      expect(idRow()).toBeNull()
+    })
   })
 
   describe('details mode', () => {

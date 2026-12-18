@@ -193,6 +193,7 @@ function goToday() {
 
 // Drag-create state
 const dragRange = ref<SchedulerDragRange | null>(null)
+const menuOpen = ref(false)
 
 // Emit triggers (called by subcomponents via context)
 function emitEventClick(event: SchedulerEvent, e: MouseEvent) {
@@ -245,6 +246,7 @@ provideSchedulerContext({
   interacting: eventDrag.interacting,
   startEventDrag: eventDrag.start,
   consumeEventClick: eventDrag.consumeClick,
+  menuOpen,
   now,
   emitEventClick,
   emitCellClick,

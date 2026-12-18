@@ -158,7 +158,8 @@ async function mountView(type: 'desktop' | 'deployment' = 'desktop', id = 'd1') 
   const wrapper = mount(BookingView, {
     global: {
       plugins: [i18n, [VueQueryPlugin, { queryClient }]],
-      stubs: { RouterLink: RouterLinkStub }
+      // Its tooltip needs the provider the app wraps everything in.
+      stubs: { RouterLink: RouterLinkStub, CopyIcon: true }
     },
     attachTo: document.body
   })
@@ -1526,6 +1527,55 @@ describe('BookingView', () => {
 
       expect(eventTexts(wrapper, ':not([data-background])')).toHaveLength(1)
       expect(editIcons(wrapper)).toHaveLength(0)
+    })
+
+    const bookingMenu = async (wrapper: Wrapper) => {
+      await wrapper
+        .find('[data-slot="scheduler-event"]:not([data-background])')
+        .trigger('contextmenu')
+      await flushPromises()
+      return Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).map(
+        (item) => item
+      )
+    }
+
+    it.each([
+      ['an upcoming booking', booking],
+      [
+        'a booking that has started',
+        { ...booking, start: '2026-06-15T07:00+0000', end: '2026-06-15T09:00+0000' }
+      ]
+    ])('copies the id of %s from its context menu', async (_, served) => {
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+      serve({ desktopBookings: [served, morning, noon] })
+      const wrapper = await mountView()
+
+      const items = await bookingMenu(wrapper)
+      expect(items.map((item) => item.textContent?.trim())).toEqual(['Copy booking ID'])
+      items[0].click()
+      await flushPromises()
+
+      expect(writeText).toHaveBeenCalledWith('bk1')
+      vi.unstubAllGlobals()
+    })
+
+    it('offers no context menu on a booking of another user', async () => {
+      serve({ desktopBookings: [{ ...booking, user_id: 'someone-else' }, morning, noon] })
+      const wrapper = await mountView()
+
+      expect(await bookingMenu(wrapper)).toHaveLength(0)
+    })
+
+    it('shows the id of the booking in its details on Ctrl+Alt+I', async () => {
+      const wrapper = await mountView()
+      await clickBooking(wrapper)
+      expect(openDialog().querySelector('[data-slot="booking-id"]')).toBeNull()
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', ctrlKey: true, altKey: true }))
+      await flushPromises()
+
+      expect(openDialog().querySelector('[data-slot="booking-id"]')?.textContent).toContain('bk1')
     })
 
     it('deletes the booking, closes the modal and reloads the calendar', async () => {
