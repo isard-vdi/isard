@@ -18,13 +18,16 @@ def _fake_df(bindir, percent):
     df.chmod(df.stat().st_mode | stat.S_IXUSR)
 
 
-def _run(tmp_path, percent, target_exists=True, min_free=None):
+def _run(tmp_path, percent, target_exists=True, min_free=None, mounted=True):
     bindir = tmp_path / "bin"
     bindir.mkdir()
     _fake_df(bindir, percent)
     target = tmp_path / "backup"
     if target_exists:
         target.mkdir()
+    mountinfo = tmp_path / "mountinfo"
+    point = target if mounted else tmp_path / "elsewhere"
+    mountinfo.write_text(f"36 35 9:1 / {point} rw,relatime - ext4 /dev/md1 rw\n")
     env = {
         **os.environ,
         "PATH": f"{bindir}:{os.environ['PATH']}",
@@ -32,6 +35,7 @@ def _run(tmp_path, percent, target_exists=True, min_free=None):
         # BACKUP_DIR is the HOST path and must NOT be what the job checks.
         "BACKUP_DIR": str(tmp_path / "does-not-exist-host-path"),
         "LOG_FILE": str(tmp_path / "log"),
+        "MOUNTINFO_FILE": str(mountinfo),
     }
     if min_free is not None:
         env["BACKUP_MIN_FREE_PERCENT"] = str(min_free)
@@ -76,3 +80,9 @@ def test_status_never_written_only_to_logfile(tmp_path):
     logged = log.read_text() if log.exists() else ""
     # Even if it also logs, the counted copy must be on stdout.
     assert _has_col0(r.stdout, "Fatal: "), (r.stdout, logged)
+
+
+def test_target_that_is_not_a_mount_point_is_fatal(tmp_path):
+    r = _run(tmp_path, percent=40, min_free=10, mounted=False)
+    assert _has_col0(r.stdout, "Fatal: "), r.stdout
+    assert r.returncode != 0

@@ -13,6 +13,11 @@ if [ ! -d "$BACKUP_TARGET" ]; then
     exit 1
 fi
 
+if ! awk -v t="$BACKUP_TARGET" '$5 == t {found=1} END {exit !found}' "${MOUNTINFO_FILE:-/proc/self/mountinfo}"; then
+    echo "Fatal: Preflight: $BACKUP_TARGET is not a mount point at $(ts); repositories would be written to the container filesystem"
+    exit 1
+fi
+
 used=$(df -P "$BACKUP_TARGET" | awk 'NR==2 {gsub("%","",$5); print $5}')
 if [ -z "$used" ]; then
     echo "Warning: Preflight: could not read usage for $BACKUP_TARGET at $(ts); proceeding"

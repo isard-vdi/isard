@@ -12,6 +12,11 @@
 # Default budget: 10 attempts × 30s = 5 minutes before giving up.
 # Exits 0 on success (or if already mounted), exits 1 after exhausting retries.
 
+if [ "$BACKUP_NFS_ENABLED" != "true" ]; then
+    echo "Info: NFS mount skipped: BACKUP_NFS_ENABLED is not true, /backup is the local bind"
+    exit 0
+fi
+
 retries="${BACKUP_NFS_MOUNT_RETRIES:-10}"
 backoff="${BACKUP_NFS_MOUNT_BACKOFF_SECONDS:-30}"
 target="$BACKUP_NFS_SERVER:$BACKUP_NFS_FOLDER"

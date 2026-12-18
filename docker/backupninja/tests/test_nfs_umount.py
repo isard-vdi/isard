@@ -1,4 +1,4 @@
-"""nfs_umount.sh must not unmount /backup while a borg is running."""
+"""nfs_umount.sh must not unmount /backup while a borg runs or when NFS is disabled."""
 
 import os
 import pathlib
@@ -13,7 +13,7 @@ def _exe(path, body):
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
 
 
-def _run(tmp_path, *, borg_running):
+def _run(tmp_path, *, borg_running, nfs_enabled=True):
     bindir = tmp_path / "bin"
     bindir.mkdir()
     called = tmp_path / "umount-called"
@@ -26,6 +26,7 @@ def _run(tmp_path, *, borg_running):
             "PATH": f"{bindir}:{os.environ['PATH']}",
             "BACKUP_NFS_SERVER": "nfs.invalid",
             "BACKUP_NFS_FOLDER": "/export/none",
+            "BACKUP_NFS_ENABLED": "true" if nfs_enabled else "false",
         },
         capture_output=True,
         text=True,
@@ -48,3 +49,10 @@ def test_skips_umount_while_borg_running(tmp_path):
 def test_umounts_when_no_borg(tmp_path):
     _, called = _run(tmp_path, borg_running=False)
     assert called
+
+
+def test_keeps_local_bind_when_nfs_disabled(tmp_path):
+    r, called = _run(tmp_path, borg_running=False, nfs_enabled=False)
+    assert not called
+    assert r.returncode == 0
+    assert _info(r.stdout)
