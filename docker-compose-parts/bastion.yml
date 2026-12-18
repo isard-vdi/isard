@@ -1,6 +1,7 @@
 services:
   isard-bastion:
     container_name: isard-bastion
+    restart: unless-stopped
     image: ${DOCKER_IMAGE_PREFIX}bastion:${DOCKER_IMAGE_TAG:-latest}
     logging:
       driver: "json-file"
