@@ -226,3 +226,41 @@ def test_apply_via_cli_passes_deliberate_only_when_asked(deliberate):
     cmd = mock_exec.call_args.args[1][0]
     assert "--pci-bdf 0000:3b:00.0" in cmd
     assert ("--deliberate" in cmd) is deliberate
+
+
+def _passthrough_hyp():
+    h = _build_hyp()
+    pci_id = "pci_0000_3b_00_0"
+    h.info_nvidia[pci_id] = {
+        "path": "/sys/bus/pci/devices/0000:3b:00.0",
+        "vgpu_profile": "passthrough",
+        "types": {},
+    }
+    h.mdevs[pci_id] = {"passthrough": {"u1": {"created": True}}}
+    h.get_mdevs_with_domains = MagicMock(side_effect=AssertionError("quiesced"))
+    h._ingest_cli_report = MagicMock(return_value=True)
+    return h, "hyp-test-" + pci_id
+
+
+@pytest.mark.parametrize("result", ["noop", "applied"])
+@patch("engine.models.hyp.update_table_field")
+def test_reapplying_passthrough_never_stops_desktops(mock_update_field, result):
+    h, gpu_id = _passthrough_hyp()
+    h._apply_via_cli = MagicMock(return_value={"result": result})
+    assert h.change_vgpu_profile(gpu_id, "passthrough") is None
+    assert h._apply_via_cli.call_args.kwargs["deliberate"] is False
+    h._ingest_cli_report.assert_called_once()
+
+
+@patch("engine.models.hyp.update_table_field")
+def test_reapplying_passthrough_on_a_busy_card_is_refused(mock_update_field):
+    h, gpu_id = _passthrough_hyp()
+    h._apply_via_cli = MagicMock(return_value={"result": "skipped_busy"})
+    assert h.change_vgpu_profile(gpu_id, "passthrough") is False
+    h._ingest_cli_report.assert_not_called()
+    mock_update_field.assert_any_call(
+        "vgpus",
+        gpu_id,
+        "last_apply_error",
+        "card in use; passthrough was not re-applied",
+    )
