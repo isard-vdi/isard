@@ -10,6 +10,7 @@ Metrics, logs and profiling collector. `run.sh` copies the always-on files into
 | `faro.alloy` | `FARO_ENABLED=true` |
 | `debug.alloy` | `LOG_LEVEL=debug` |
 | `journal.alloy` | always, unless `HOST_JOURNAL_LOGS=false` |
+| `cluster.alloy` | `HA_CLUSTER_EXPORTER_ENABLED=true`: scrapes the `ha_cluster_exporter` of the host, port 9664 |
 | `central.alloy` | `CENTRAL_SENDER` (build.sh: `CENTRAL_METRICS_URL` set and the `monitor` part composed) and the token file |
 
 Alloy has no conditionals in its config language, so this copy-per-key pattern in
@@ -137,11 +138,22 @@ server board measured for this, the five chips (CPU package, both NVMe, both NIC
 ASICs) yielded seventeen temperature inputs and **zero fan inputs**. A virtual
 machine has none of it, so expect silence there and readings only on bare metal.
 
-For fan RPM the alternative is an out-of-band `ipmi-exporter`, deliberately not
-implemented here: it needs `ipmitool` (or FreeIPMI) plus per-host BMC credentials,
-which this stack has no channel for, so it belongs to whatever manages the hosts.
-The two are complementary rather than alternatives — the same host can feed both,
-the in-band collectors from `/sys` and the exporter from the BMC.
+## Disks, BMC and GPU
+
+`run.sh` runs `hw-stats.sh` in the background, unless `HW_STATS_ENABLED=false`. It
+writes `isardvdi_hw_{smart,ipmi,gpu}.prom` into the textfile directory, with the
+names of `smartctl_exporter`, `ipmi_exporter` and `nvidia_gpu_exporter`, and
+writes nothing for hardware the host does not have.
+
+| Probe | Every | Runs when | Command |
+|---|---|---|---|
+| `smart` | hour | `smartctl --scan` lists disks | `smartctl -i -H -A`, never waking a disk in standby |
+| `ipmi` | 5 minutes | `/dev/ipmi0` exists | FreeIPMI in-band through the kernel driver, no BMC credentials |
+| `gpu` | minute | the NVIDIA driver is already loaded | the host's own `nvidia-smi`, through `/rootfs` |
+
+The arguments are fixed and nothing received from the network reaches them. A
+probe that gets no answer removes its file, so no old value stays behind; a BMC
+that does not answer reports `ipmi_up 0`.
 
 Setting the BMC fan profile is a host operation, not a monitoring one; on
 Supermicro boards it is `ipmitool raw 0x30 0x45 0x01 0x02` for the optimized

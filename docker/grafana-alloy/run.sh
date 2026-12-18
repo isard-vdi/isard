@@ -86,6 +86,27 @@ if [ -f /etc/alloy/central.alloy ]; then
 	done &
 fi
 
+# One loop each: a BMC or a GPU that hangs must not stop the others
+hw_stats_loop() {
+	while true; do
+		/usr/local/etc/alloy/hw-stats.sh "$1"
+		sleep "$2"
+	done
+}
+if [ "$HW_STATS_ENABLED" != "false" ]; then
+	hw_stats_loop smart 3600 &
+	hw_stats_loop ipmi 300 &
+	hw_stats_loop gpu 60 &
+else
+	rm -f /var/lib/node-exporter/isardvdi_hw_*.prom
+fi
+
+if [ "$HA_CLUSTER_EXPORTER_ENABLED" = "true" ]; then
+	cp /usr/local/etc/alloy/cluster.alloy /etc/alloy/cluster.alloy
+else
+	rm -f /etc/alloy/cluster.alloy
+fi
+
 if [ "$PYROSCOPE_EBPF" = "true" ]; then
 	cp /usr/local/etc/alloy/profiling.alloy /etc/alloy/profiling.alloy
 fi

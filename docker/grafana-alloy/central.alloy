@@ -46,7 +46,7 @@ central_block "every_minute" {
 		// Lanes of the whole pool only: any other category is the id of an organisation
 		"{__name__=~\"isardvdi_storage_governor_(backlog|oldest_queued_age_seconds|stranded_lane)\",category=\"_pool\"}",
 		"{__name__=\"haproxy_frontend_http_responses_total\"}",
-		"{__name__=~\"ha_cluster_(pacemaker_(nodes|resources|fail_count)|corosync_quorate|drbd_(resources|connections|connections_sync))\"}",
+		"{__name__=~\"ha_cluster_(pacemaker_(nodes|resources|fail_count|stonith_enabled)|corosync_quorate|drbd_(resources|connections|connections_sync))\"}",
 		"{__name__=~\"ups_(nut_up|nut_low_battery|nut_forced_shutdown|snmp_up|on_battery|battery_minutes_remaining|last_poll_timestamp_seconds)\"}",
 	]
 }
@@ -64,7 +64,7 @@ central_block "every_five_minutes" {
 		"{__name__=~\"node_md_(state|disks|disks_required)\"}",
 		"{__name__=~\"node_timex_(offset_seconds|sync_status)\"}",
 		"{__name__=~\"ipmi_(up|sensor_state|fan_speed_(rpm|state)|temperature_(celsius|state)|voltage_state|power_(watts|state)|sel_logs_count)\"}",
-		"{__name__=~\"nvidia_smi_(utilization_gpu_ratio|memory_used_bytes|temperature_gpu)\"}",
+		"{__name__=~\"nvidia_smi_(utilization_gpu_ratio|memory_used_bytes|temperature_gpu|ecc_errors_uncorrected_volatile_total)\"}",
 		"{__name__=~\"probe_success|probe_ssl_earliest_cert_expiry\",job=~\"certificates|certificates_verify\"}",
 		"ALERTS{alertstate=\"firing\"}",
 		"{__name__=~\"isardvdi_storage_reconcile\"}",
