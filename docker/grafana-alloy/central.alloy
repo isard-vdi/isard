@@ -129,6 +129,15 @@ prometheus.relabel "central_contract" {
 		replacement   = ""
 	}
 
+	// name is free administrator text on these two
+	rule {
+		action        = "replace"
+		source_labels = ["__name__"]
+		regex         = "isardvdi_isardvdi_api_(qos_profile_uses|network_lab_opt)"
+		target_label  = "name"
+		replacement   = ""
+	}
+
 	// group could name a group of users: only the redis consumer group passes
 	rule {
 		action        = "replace"
