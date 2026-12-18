@@ -90,7 +90,9 @@ const TIME_VIEW_CLASS = `overflow-visible ${SCROLL_CLASS} calendar-fit:[--schedu
   >
     <div ref="toolbar" class="sticky top-16 z-20 bg-base-white">
       <div class="@container py-2">
-        <div class="flex flex-wrap items-center justify-between gap-2">
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 @7xl:grid @7xl:grid-cols-[1fr_auto_1fr]"
+        >
           <div class="flex items-center gap-2">
             <SchedulerPrevButton
               class="hover:bg-gray-warm-200"
@@ -103,13 +105,11 @@ const TIME_VIEW_CLASS = `overflow-visible ${SCROLL_CLASS} calendar-fit:[--schedu
             />
             <SchedulerHeading class="ml-1" />
           </div>
-          <!-- Wide toolbar: between the date and the view switcher. Narrow: a row of its own below them. -->
-          <div
-            class="order-last flex basis-full justify-start @4xl:order-none @4xl:flex-1 @4xl:basis-auto @4xl:justify-center"
-          >
+          <!-- Wide toolbar: in the middle column. Narrow: a row of its own below the others. -->
+          <div class="order-last flex basis-full justify-start @7xl:order-none @7xl:justify-center">
             <slot name="toolbar" />
           </div>
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2 @7xl:flex-nowrap @7xl:justify-self-end">
             <SchedulerViewSwitcher
               :labels="viewLabels"
               :aria-label="t('components.calendar.views-label')"
