@@ -38,6 +38,7 @@ from cachetools import cached
 from cachetools.keys import hashkey
 from fastapi import Request
 from isardvdi_common.helpers.alloweds import Alloweds
+from isardvdi_common.helpers.caches import Caches
 from isardvdi_common.helpers.desktop_events import DesktopEvents
 from isardvdi_common.helpers.desktop_nonpersistent_events import (
     DesktopNonpersistentEvents,
@@ -997,10 +998,13 @@ class DesktopService:
         CommonDesktops.clean_missing_reservables(desktop_id)
         payload = Helpers.gen_payload_from_user(user_id=user_id)
         if Helpers.owns_deployment_desktop_id(payload=payload, desktop_id=desktop_id):
-            desktop = Quotas.deployment_desktop_start(user_id, desktop_id)
+            Quotas.deployment_desktop_start(user_id, desktop_id)
         else:
-            desktop = Quotas.desktop_start(user_id, desktop_id)
-        desktop = CommonDesktops._parse_desktop_booking(desktop)
+            Quotas.desktop_start(user_id, desktop_id)
+        # The quota checks cache the document they return for 5 s, a booking made since included.
+        desktop = CommonDesktops._parse_desktop_booking(
+            Caches.get_document("domains", desktop_id)
+        )
         if desktop["needs_booking"]:
             # If the user is neither admin or manager check that we are in a booking
             if (

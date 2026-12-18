@@ -74,6 +74,7 @@ def start(monkeypatch):
         f"{module}.Helpers.owns_deployment_desktop_id", lambda **k: False
     )
     monkeypatch.setattr(f"{module}.Quotas.desktop_start", lambda u, d: {})
+    monkeypatch.setattr(f"{module}.Caches.get_document", lambda t, i: {})
     monkeypatch.setattr(
         f"{module}.CommonDesktops._parse_desktop_booking",
         lambda d: {"needs_booking": False},

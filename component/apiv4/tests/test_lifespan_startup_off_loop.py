@@ -106,12 +106,13 @@ def _patch_db(monkeypatch, outcomes):
             raise ReqlDriverError(outcomes[0])
         yield
 
-    monkeypatch.setattr(api.Maintenance._rethink, "_rdb_context", rdb_context)
+    # Patching the shared instance would leave the real context on it after undo.
     monkeypatch.setattr(
-        api.Maintenance._rethink,
-        "_rdb_connection",
-        SimpleNamespace(db="isard"),
-        raising=False,
+        api.Maintenance,
+        "_rethink",
+        SimpleNamespace(
+            _rdb_context=rdb_context, _rdb_connection=SimpleNamespace(db="isard")
+        ),
     )
     monkeypatch.setattr("rethinkdb.r", query)
     sleeps = []

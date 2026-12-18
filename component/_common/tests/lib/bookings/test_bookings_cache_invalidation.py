@@ -183,3 +183,81 @@ class TestBookingsCacheInvalidation:
             "the booking just created is invisible to the start gate: the TTL "
             "cache was not invalidated by add()"
         )
+
+    def test_a_booking_starting_now_drops_the_cached_desktop(self, world, monkeypatch):
+        """The start gate reads booking_id from the cached domain document."""
+        from isardvdi_common.helpers.caches import Caches
+
+        desktop_id = "desk-" + uuid.uuid4().hex[:8]
+        profile = "NVIDIA-TESTCARD-4Q"
+        monkeypatch.setattr(
+            mod.BookingsHelper,
+            "_get_reservables",
+            staticmethod(lambda item_type, item_id: ({"vgpus": [profile]}, 1, "d")),
+        )
+        monkeypatch.setattr(
+            mod.BookingsProcessed,
+            "get_user_priority",
+            classmethod(
+                lambda cls, payload, item_type, item_id: {
+                    "max_items": 10,
+                    "priority": {profile: 50},
+                }
+            ),
+        )
+        monkeypatch.setattr(
+            mod.BookingsProcessed,
+            "get_total_user_bookings_count",
+            classmethod(lambda cls, user_id: 0),
+        )
+        monkeypatch.setattr(
+            mod.BookingsProcessed,
+            "get_start_now_max_minutes",
+            classmethod(lambda cls, *a: 600),
+        )
+        monkeypatch.setattr(
+            mod.ReservablesPlannerProccess,
+            "new_booking_plans",
+            staticmethod(
+                lambda payload, booking: {
+                    profile: [
+                        {
+                            "id": "plan-1",
+                            "item_id": "card-1",
+                            "subitem_id": profile,
+                            "units_booked": 1,
+                        }
+                    ]
+                }
+            ),
+        )
+        monkeypatch.setattr(
+            mod.SchedulerHelper, "bookings_schedule", staticmethod(lambda *a, **k: None)
+        )
+        monkeypatch.setattr(
+            mod.BookingsProcessed,
+            "_assert_no_item_overlap",
+            classmethod(lambda cls, *a, **kw: None),
+            raising=False,
+        )
+        monkeypatch.setattr(
+            mod.Helpers,
+            "owns_domain_id",
+            classmethod(lambda cls, payload, domain_id: None),
+        )
+        dropped = []
+        monkeypatch.setattr(
+            Caches,
+            "invalidate_cache",
+            classmethod(lambda cls, table, item_id: dropped.append((table, item_id))),
+        )
+        start = datetime.now(pytz.utc)
+        mod.BookingsProcessed.add(
+            {"user_id": "u-1", "role_id": "user", "category_id": "default"},
+            start.strftime("%Y-%m-%dT%H:%M%z"),
+            (start + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M%z"),
+            "desktop",
+            desktop_id,
+            now=True,
+        )
+        assert ("domains", desktop_id) in dropped
