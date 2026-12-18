@@ -219,12 +219,11 @@ const visibleEvents = computed<BookingSchedulerEvent[]>(() =>
   ]
     .filter((event) => layers[event.layer])
     .map((event): BookingSchedulerEvent => {
-      if (event.layer !== 'bookings' || !canManage(event)) return event
-      const managed = { ...event, hoverIcon: BOOKING_EDIT_ICON }
-      if (!editable(event, new Date(currentMinute.value))) return managed
+      if (!editable(event, new Date(currentMinute.value))) return event
       const moved = pending.value?.bookingId === event.id ? pending.value : null
       return {
-        ...managed,
+        ...event,
+        hoverIcon: BOOKING_EDIT_ICON,
         ...(moved && { start: moved.start, end: moved.end }),
         movable: true,
         resizable: ['start', 'end']

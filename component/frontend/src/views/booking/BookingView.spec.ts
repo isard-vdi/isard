@@ -1495,6 +1495,20 @@ describe('BookingView', () => {
       expect(editIcons(wrapper)).toHaveLength(0)
     })
 
+    it('gives no edit hint on a booking that has started', async () => {
+      serve({
+        desktopBookings: [
+          { ...booking, start: '2026-06-15T07:00+0000', end: '2026-06-15T09:00+0000' },
+          morning,
+          noon
+        ]
+      })
+      const wrapper = await mountView()
+
+      expect(eventTexts(wrapper, ':not([data-background])')).toHaveLength(1)
+      expect(editIcons(wrapper)).toHaveLength(0)
+    })
+
     it('deletes the booking, closes the modal and reloads the calendar', async () => {
       const wrapper = await mountView()
       await clickBooking(wrapper)

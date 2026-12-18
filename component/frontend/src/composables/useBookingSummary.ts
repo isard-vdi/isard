@@ -7,7 +7,7 @@ import {
 } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
 import { toSchedulerEvents, type BookingSchedulerEvent } from '@/lib/booking/adapter'
 import { bookingItemColor, type BookingItemColor } from '@/lib/booking/item-color'
-import { BOOKING_EDIT_ICON, type BookingItemType } from '@/lib/booking/constants'
+import type { BookingItemType } from '@/lib/booking/constants'
 import type { Role } from '@/lib/auth'
 import { useAuthStore } from '@/stores/auth'
 import type { DateRange } from './useBookingCalendar'
@@ -79,7 +79,6 @@ export function useBookingSummary(range: MaybeRefOrGetter<DateRange>) {
           itemName,
           bookingTitle: event.title,
           manageable,
-          hoverIcon: manageable ? BOOKING_EDIT_ICON : undefined,
           title: itemName,
           class: bookingItemColor(event.itemId!).card
         }
