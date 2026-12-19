@@ -22,7 +22,14 @@ import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/badge'
 import { DesktopStatusEnum } from '@/gen/oas/apiv4'
-import { userDesktops, visibilityStateFromCounts, visibleCount } from '@/lib/deployment-visibility'
+import {
+  userDesktops,
+  visibilityKey,
+  visibilityStateFromCounts,
+  visibilityStyle,
+  visibleCount,
+  VISIBILITY_LABELS
+} from '@/lib/deployment-visibility'
 import { useMediaQuery } from '@vueuse/core'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
@@ -32,7 +39,7 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem
 } from '@/components/ui/dropdown-menu'
-import { formatRelativeTime } from '@/lib/utils'
+import { cn, formatRelativeTime } from '@/lib/utils'
 import { RecreateModal } from '@/components/deployments/actions/recreate-modal'
 import { DeleteModal } from '@/components/deployments/actions/delete-modal'
 import { DownloadCsvModal } from '@/components/deployments/actions/download-csv-modal'
@@ -94,23 +101,15 @@ const visibilityBadgeClass = computed(() => {
     info?.existing_desktops ?? 0,
     !!info?.tag_visible
   )
-  if (state === 'indeterminate') {
-    return {
-      color: 'lightyellow',
-      content: t('views.deployments.visibility.mixed'),
-      icon: 'minus',
-      shape: 'square',
-      class: 'gap-2 whitespace-nowrap'
-    } as const
-  }
+  const key = visibilityKey(state)
+  const style = visibilityStyle(key)
   return {
-    color: state ? 'blue' : 'gray',
-    content: state
-      ? t('views.deployments.visibility.visible')
-      : t('views.deployments.visibility.hidden'),
-    icon: state ? 'eye' : 'eye-off',
+    color: style.color,
+    icon: style.icon,
+    iconColor: style.iconColor,
+    content: t(VISIBILITY_LABELS[key]),
     shape: 'square',
-    class: 'gap-2 whitespace-nowrap'
+    class: cn('gap-2 whitespace-nowrap', style.badgeClass)
   } as const
 })
 

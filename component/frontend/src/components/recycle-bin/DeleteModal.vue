@@ -14,6 +14,7 @@ interface Props {
   open?: boolean
   recycleBinId: string
   itemName?: string | null
+  desktopNames?: string[]
   onSuccess?: () => void
 }
 
@@ -46,6 +47,18 @@ const entryNameLabel = computed(
   () => props.itemName || t('components.recycle-bin.permanent-delete-modal.unknown-item')
 )
 
+const listedDesktops = computed(() =>
+  (props.desktopNames?.length ?? 0) > 1 ? (props.desktopNames ?? []) : []
+)
+
+const modalTitle = computed(() =>
+  listedDesktops.value.length
+    ? t('components.recycle-bin.permanent-delete-modal.title-desktops', {
+        count: listedDesktops.value.length
+      })
+    : t('components.recycle-bin.permanent-delete-modal.title', { name: entryNameLabel.value })
+)
+
 const confirmDelete = () => {
   if (!props.recycleBinId) return
   deleteEntry({ path: { recycle_bin_id: props.recycleBinId } })
@@ -63,10 +76,19 @@ const handleClose = () => {
     level="danger"
     size="md"
     :loading="deleteIsPending"
-    :title="t('components.recycle-bin.permanent-delete-modal.title', { name: entryNameLabel })"
+    :title="modalTitle"
     :description="t('components.recycle-bin.permanent-delete-modal.description')"
     @close="handleClose"
   >
+    <template v-if="listedDesktops.length" #description>
+      <p class="mt-3">{{ t('components.recycle-bin.permanent-delete-modal.desktops-list') }}</p>
+      <ul
+        class="mt-2 max-h-48 overflow-y-auto list-disc pl-5 text-left"
+        data-testid="desktops-list"
+      >
+        <li v-for="(name, index) in listedDesktops" :key="`${index}-${name}`">{{ name }}</li>
+      </ul>
+    </template>
     <template #footer>
       <Button hierarchy="link-gray" :disabled="deleteIsPending" @click="handleClose">
         {{ t('components.recycle-bin.permanent-delete-modal.cancel') }}

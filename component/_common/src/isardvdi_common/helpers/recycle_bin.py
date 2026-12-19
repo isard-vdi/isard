@@ -1206,12 +1206,29 @@ class Helpers(RethinkSharedConnection):
                             r.row["groups"].count()
                         ),
                         "users": r.row["users_count"].default(r.row["users"].count()),
+                        "desktop_names": cls._desktop_names_expr(),
                         "last": r.row["last_log"].default(r.row["logs"][-1]),
                     }
                 )
                 .without("logs", "tasks")
                 .run(cls._rdb_connection)
             )
+
+    @staticmethod
+    def _desktop_names_expr():
+        """Desktop names of a bulk entry, empty for every other entry type.
+
+        Bulk entries have no ``item_name``, so the list, the detail and the
+        websocket payloads (``get_count``) all carry the names the UI uses to
+        tell one bulk entry from another (at most one delete batch each).
+        """
+        return r.branch(
+            r.row["item_type"].eq("bulk"),
+            r.row["desktops"]
+            .default([])
+            .map(lambda desktop: desktop["name"].default(desktop["id"])),
+            [],
+        )
 
     @classmethod
     def clear_get_count_cache(cls):
@@ -1270,6 +1287,7 @@ class Helpers(RethinkSharedConnection):
             ),
             "groups": r.row["groups_count"].default(r.row["groups"].count()),
             "users": r.row["users_count"].default(r.row["users"].count()),
+            "desktop_names": cls._desktop_names_expr(),
             "last": r.row["last_log"].default(r.row["logs"][-1]),
         }
         query = query.merge(count_query).without("logs", "tasks")

@@ -284,6 +284,9 @@
         "immediately": "Items in the recycle bin will be permanently deleted immediately."
       },
       "empty-recycle-bin": "Empty recycle bin",
+      "bulk-name": "Bulk deletion",
+      "bulk-name-more": "{names} and {count} more",
+      "bulk-tooltip-title": "{count} desktops",
       "columns": {
         "name": "Name",
         "size": "Size",
@@ -651,11 +654,13 @@
       "data-table": {
         "headers": {
           "visibility": "Visibility",
-          "name": "Deployment",
+          "name": "Name",
           "description": "Description",
           "started-desktops": "Started",
-          "visible-desktops": "Visible",
           "total-users": "Users"
+        },
+        "debug-options": {
+          "copy-id": "Copy Deployment ID"
         }
       },
       "table-title": "Click on a deployment to view and manage details",
@@ -666,6 +671,7 @@
         "status": {
           "started": "Started",
           "visible": "Visible",
+          "partial": "Partially visible",
           "hidden": "Hidden",
           "label": "Status"
         }
@@ -693,7 +699,8 @@
       "visibility": {
         "visible": "Visible",
         "hidden": "Hidden",
-        "mixed": "Partially visible"
+        "mixed": "Partially visible",
+        "tooltip": "{state} · {visible} of {total} desktops visible"
       },
       "actions": {
         "go-to-direct-viewer": "Go to direct viewer"
@@ -1265,7 +1272,9 @@
         "description": "This action cannot be undone.",
         "cancel": "Cancel",
         "confirm": "Delete",
-        "unknown-item": "this item"
+        "unknown-item": "this item",
+        "title-desktops": "Delete permanently {count} desktops",
+        "desktops-list": "These desktops will be deleted:"
       },
       "restore-modal": {
         "title": "Restore {name}",
@@ -1273,6 +1282,8 @@
         "cancel": "Cancel",
         "confirm": "Restore",
         "unknown-item": "this item",
+        "title-desktops": "Restore {count} desktops",
+        "desktops-list": "These desktops will be restored:",
         "errors": {
           "generic": "An error occurred while restoring the item. Please try again.",
           "unable_to_restore_user": "Cannot restore. User \"{user}\" has been deleted.",

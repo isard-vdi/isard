@@ -248,6 +248,9 @@
         "immediately": "Zakarrontziko elementuak berehala ezabatuko dira behin betiko."
       },
       "empty-recycle-bin": "Hustu zakarrontzia",
+      "bulk-name": "Ezabatze anitza",
+      "bulk-name-more": "{names} eta beste {count}",
+      "bulk-tooltip-title": "{count} mahaigain",
       "columns": {
         "name": "Izena",
         "size": "Tamaina",
@@ -675,11 +678,13 @@
       "data-table": {
         "headers": {
           "visibility": "Ikusgaitasuna",
-          "name": "Hedapena",
+          "name": "Izena",
           "description": "Deskribapena",
           "started-desktops": "Piztuta daudenak",
-          "visible-desktops": "Ikusgai",
           "total-users": "Erabiltzaileak"
+        },
+        "debug-options": {
+          "copy-id": "Kopiatu hedapenaren IDa"
         }
       },
       "table-title": "Klikatu hedapen batean xehetasunak ikusteko eta kudeatzeko",
@@ -690,6 +695,7 @@
         "status": {
           "started": "Abiarazitakoak",
           "visible": "Ikusgai",
+          "partial": "Partzialki ikusgai daudenak",
           "hidden": "Ezkutuan daudenak",
           "label": "Egoera"
         }
@@ -717,7 +723,8 @@
       "visibility": {
         "visible": "Ikusgai",
         "hidden": "Ezkutuan",
-        "mixed": "Partzialki ikusgai"
+        "mixed": "Partzialki ikusgai",
+        "tooltip": "{state} · {total} mahaigainetatik {visible} ikusgai"
       },
       "actions": {
         "go-to-direct-viewer": "Zuzenean ikustailerera joan"
@@ -2741,7 +2748,9 @@
         "description": "Ekintza hau ezin da desegin.",
         "cancel": "Ezeztatu",
         "confirm": "Ezabatu",
-        "unknown-item": "elementu hau"
+        "unknown-item": "elementu hau",
+        "title-desktops": "Ezabatu {count} mahaigain betiko",
+        "desktops-list": "Mahaigain hauek ezabatuko dira:"
       },
       "restore-modal": {
         "title": "{name} berreskuratu",
@@ -2749,6 +2758,8 @@
         "cancel": "Ezeztatu",
         "confirm": "Berreskuratu",
         "unknown-item": "elementu hau",
+        "title-desktops": "{count} mahaigain berreskuratu",
+        "desktops-list": "Mahaigain hauek berreskuratuko dira:",
         "errors": {
           "generic": "Errore bat gertatu da elementua leheneratzean. Saiatu berriro.",
           "unable_to_restore_user": "Ezin da berreskuratu. \"{user}\" erabiltzailea ezabatua izan da.",

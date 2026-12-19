@@ -196,6 +196,7 @@ export interface WsRecycleBinAddPayload {
   categories: number
   groups: number
   users: number
+  desktop_names?: string[]
   items_in_bin?: number
   [key: string]: unknown
 }

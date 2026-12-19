@@ -8,6 +8,12 @@ import { DataTable } from '@/components/data-table'
 import { AvatarLabel } from '@/components/avatar-label'
 import { Button } from '@/components/ui/button'
 import { formatRelativeTime, formatBytes } from '@/lib/utils'
+import {
+  BULK_NAME_VISIBLE,
+  getRecycleBinBulkDesktopNames,
+  getRecycleBinItemIcon,
+  getRecycleBinItemName
+} from '@/lib/recycle-bin'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { toggleVariants } from '@/components/ui/toggle'
 import { Badge } from '@/components/badge'
@@ -46,6 +52,9 @@ const {
   enabled: computed(() => Boolean(recycleBinId.value))
 })
 
+const entryName = computed(() => getRecycleBinItemName(entry.value, t))
+const bulkDesktopNames = computed(() => getRecycleBinBulkDesktopNames(entry.value))
+
 const showRestoreModal = ref(false)
 const showDeleteModal = ref(false)
 
@@ -65,25 +74,6 @@ const handleDelete = () => {
 const handleDeleteSuccess = () => {
   showDeleteModal.value = false
   router.push({ name: 'recycle-bin' })
-}
-
-function getItemTypeIcon(itemType: string) {
-  switch (itemType) {
-    case 'desktop':
-    case 'desktops':
-      return 'monitor-02'
-    case 'deployment':
-    case 'deployments':
-      return 'layout-alt-04'
-    case 'template':
-    case 'templates':
-      return 'colors'
-    case 'storage':
-    case 'storages':
-      return 'save-02'
-    default:
-      return 'colors'
-  }
 }
 
 function goToRecycleBinEntry(row: any) {
@@ -426,8 +416,19 @@ const RECYCLE_BIN_ENTRY_SEARCH_INPUT_ID = 'recycle-bin-entry-search'
 
         <div class="space-y-2 grid">
           <h2 class="text-lg font-semibold text-warning-900 flex items-center gap-2">
-            <Icon :name="getItemTypeIcon(entry?.item_type || '')" size="md" />
-            {{ entry?.item_name }}
+            <Icon :name="getRecycleBinItemIcon(entry ?? '')" size="md" />
+            <Tooltip v-if="bulkDesktopNames.length > BULK_NAME_VISIBLE">
+              <TooltipTrigger as-child>
+                <span>{{ entryName }}</span>
+              </TooltipTrigger>
+              <TooltipContent
+                :title="
+                  t('views.recycle-bin.bulk-tooltip-title', { count: bulkDesktopNames.length })
+                "
+                :subtitle="bulkDesktopNames.join(', ')"
+              />
+            </Tooltip>
+            <template v-else>{{ entryName }}</template>
           </h2>
         </div>
 
@@ -458,7 +459,7 @@ const RECYCLE_BIN_ENTRY_SEARCH_INPUT_ID = 'recycle-bin-entry-search'
                 :value="tab.key"
                 :class="toggleVariants({ variant: 'desktops-all', size: 'default' })"
               >
-                <Icon :name="getItemTypeIcon(tab.key)" stroke-color="currentColor" />
+                <Icon :name="getRecycleBinItemIcon(tab.key)" stroke-color="currentColor" />
                 {{ t(`views.recycle-bin.entry.tabs.${tab.key}`, { count: tab.items.length }) }}
               </TabsTrigger>
             </TabsList>
@@ -572,7 +573,8 @@ const RECYCLE_BIN_ENTRY_SEARCH_INPUT_ID = 'recycle-bin-entry-search'
       <DeleteModal
         v-model:open="showDeleteModal"
         :recycle-bin-id="recycleBinId"
-        :item-name="entry?.item_name"
+        :item-name="entryName"
+        :desktop-names="bulkDesktopNames"
         :on-success="handleDeleteSuccess"
       />
     </template>
@@ -582,7 +584,8 @@ const RECYCLE_BIN_ENTRY_SEARCH_INPUT_ID = 'recycle-bin-entry-search'
   <RestoreModal
     v-model:open="showRestoreModal"
     :recycle-bin-id="recycleBinId"
-    :item-name="entry?.item_name"
+    :item-name="entryName"
+    :desktop-names="bulkDesktopNames"
     :on-success="handleRestoreSuccess"
   />
 </template>
