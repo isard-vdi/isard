@@ -38,9 +38,39 @@ export const noPlanCards = (page: Page): Locator =>
 export const fullCards = (page: Page): Locator =>
   backgroundCards(page).filter({ hasText: 'Fully booked' })
 
-/** A card is read as its parts joined by spaces: `Title 09:00 AM – 11:00 AM`. */
+/**
+ * The band of the viewport where a drag over the calendar of `locator` can happen. When the
+ * calendar has room it scrolls on its own: the band is then its box, below its sticky headers.
+ * Otherwise the page scrolls, and the band is the whole viewport. `middle` is where to turn the
+ * wheel so that it scrolls the right one.
+ */
+export async function dragArea(
+  locator: Locator
+): Promise<{ top: number; bottom: number; middle: number }> {
+  return locator.evaluate((element) => {
+    let top = 0
+    let bottom = window.innerHeight
+    for (let node = element.parentElement; node; node = node.parentElement) {
+      if (!/auto|scroll/.test(getComputedStyle(node).overflowY)) continue
+      if (node.scrollHeight <= node.clientHeight) continue
+      const box = node.getBoundingClientRect()
+      top = Math.max(top, box.top)
+      bottom = Math.min(bottom, box.bottom)
+      for (const child of Array.from(node.children))
+        if (getComputedStyle(child).position === 'sticky')
+          top = Math.max(top, child.getBoundingClientRect().bottom)
+      break
+    }
+    return { top, bottom, middle: (top + bottom) / 2 }
+  })
+}
+
+/**
+ * A card is read as the lines of its text joined by spaces: `Title 09:00 AM – 11:00 AM`.
+ * They are read one by one: the text of their wrapper runs them together.
+ */
 export const cardText = async (card: Locator): Promise<string> =>
-  (await card.locator(':scope > *').allTextContents())
+  (await card.locator(':scope > [data-slot="scheduler-event-text"] > *').allTextContents())
     .map((part) => part.trim())
     .filter(Boolean)
     .join(' ')

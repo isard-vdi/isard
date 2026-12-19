@@ -51,6 +51,8 @@ const emit = defineEmits<{
   'update:anchor': [anchor: Date]
   eventClick: [payload: { event: SchedulerEvent; originalEvent: MouseEvent }]
   cellClick: [payload: { date: Date; splitId?: string }]
+  /** A click on a time where nothing can start, in the day and week views. */
+  lockedClick: [payload: { date: Date }]
   dragCreate: [payload: SchedulerCreatePayload]
   eventChange: [payload: SchedulerEventChange]
 }>()
@@ -97,7 +99,8 @@ const events = computed(() => {
 
 const hasEvents = computed(() => events.value.length > 0)
 
-const now = useNow({ interval: 60_000 })
+// Its time is on screen: a longer interval would leave it a minute behind the clock.
+const now = useNow({ interval: 10_000 })
 
 const splits = computed(() => props.splits.filter((s) => !s.hidden))
 const hourRange = computed(() => props.hourRange)
@@ -128,6 +131,8 @@ const formatHour = (h: number): string => {
 }
 const formatDayLabel = (d: Date): string =>
   formatter.custom(d, { weekday: 'short', day: 'numeric' })
+const formatFullDay = (d: Date): string =>
+  formatter.custom(d, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 const formatTime = (d: Date): string => formatter.custom(d, { hour: '2-digit', minute: '2-digit' })
 const formatEventRange = (start: Date, end: Date): string => {
   if (isSameDay(start, end)) return `${formatTime(start)} – ${formatTime(end)}`
@@ -153,12 +158,7 @@ const weekdays = computed<string[]>(() => {
 const headingValue = computed(() => {
   locale.value
   if (view.value === 'day') {
-    return formatter.custom(anchor.value, {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric'
-    })
+    return formatFullDay(anchor.value)
   }
   if (view.value === 'week') {
     const { start } = range.value
@@ -193,6 +193,7 @@ function goToday() {
 
 // Drag-create state
 const dragRange = ref<SchedulerDragRange | null>(null)
+const menuOpen = ref(false)
 
 // Emit triggers (called by subcomponents via context)
 function emitEventClick(event: SchedulerEvent, e: MouseEvent) {
@@ -200,6 +201,9 @@ function emitEventClick(event: SchedulerEvent, e: MouseEvent) {
 }
 function emitCellClick(date: Date, splitId?: string) {
   emit('cellClick', { date, splitId })
+}
+function emitLockedClick(date: Date) {
+  emit('lockedClick', { date })
 }
 function emitDragCreate(payload: SchedulerCreatePayload) {
   emit('dragCreate', payload)
@@ -228,6 +232,7 @@ provideSchedulerContext({
   headingValue,
   formatHour,
   formatDayLabel,
+  formatFullDay,
   formatTime,
   formatEventRange,
   weekdays,
@@ -241,9 +246,11 @@ provideSchedulerContext({
   interacting: eventDrag.interacting,
   startEventDrag: eventDrag.start,
   consumeEventClick: eventDrag.consumeClick,
+  menuOpen,
   now,
   emitEventClick,
   emitCellClick,
+  emitLockedClick,
   emitDragCreate,
   cellId,
   ariaLabel

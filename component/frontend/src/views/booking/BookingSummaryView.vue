@@ -11,6 +11,7 @@ import {
   computeRange,
   toDate,
   type SchedulerEvent,
+  type SchedulerEventMenuItem,
   type SchedulerView
 } from '@/components/scheduler'
 import { Button } from '@/components/ui/button'
@@ -22,6 +23,7 @@ import { bookingLoadError } from '@/lib/booking/load-error'
 import { domainKindStyle } from '@/lib/domainKind'
 import { bookingItemColor } from '@/lib/booking/item-color'
 import type { BookingEventDraft } from '@/lib/booking/schema'
+import { copyToClipboard } from '@/lib/utils'
 import { useBookingMutations } from '@/composables/useBookingMutations'
 import { useBookingSummary, type SummaryEvent } from '@/composables/useBookingSummary'
 
@@ -67,8 +69,18 @@ const filterTags = computed(() =>
 const setShown = (ids: string[]) => {
   hidden.value = allItems.value.map((item) => item.id).filter((id) => !ids.includes(id))
 }
+// Silent, as the other Copy ID menus.
+const bookingIdMenu = (bookingId: string): SchedulerEventMenuItem[] => [
+  {
+    label: t('components.bookings.item.debug-options.copy-id'),
+    onSelect: () => copyToClipboard(bookingId)
+  }
+]
+// Every booking here opens its details, so every one offers its id.
 const events = computed(() =>
-  allEvents.value.filter((event) => !hidden.value.includes(event.itemId ?? ''))
+  allEvents.value
+    .filter((event) => !hidden.value.includes(event.itemId ?? ''))
+    .map((event) => ({ ...event, menu: bookingIdMenu(event.id) }))
 )
 
 const { deleteEvent } = useBookingMutations()
@@ -122,7 +134,9 @@ const itemKind = computed(() =>
 </script>
 
 <template>
-  <PageContainer>
+  <!-- Down to 1rem from the bottom of the viewport: all of it less that, the page header (4rem) and
+       the layout's top padding (2rem), over most of its bottom one (6rem). -->
+  <PageContainer class="calendar-fit:-mb-20 calendar-fit:max-h-[calc(100svh-7rem)]">
     <div
       v-if="isPending"
       data-slot="booking-summary-loading"
@@ -133,7 +147,7 @@ const itemKind = computed(() =>
     </div>
     <div
       v-else
-      class="flex flex-col gap-4 rounded-lg border border-gray-warm-300 bg-base-white px-8 py-4"
+      class="flex flex-col gap-4 rounded-lg border border-gray-warm-300 bg-base-white px-8 py-4 calendar-fit:min-h-0 calendar-fit:flex-1 calendar-fit:pb-8"
     >
       <div
         v-if="isError"
@@ -191,6 +205,7 @@ const itemKind = computed(() =>
     <BookingEventModal
       :open="selected !== null"
       mode="details"
+      :booking-id="selected?.event.id"
       :draft="
         selected?.draft ?? {
           title: '',

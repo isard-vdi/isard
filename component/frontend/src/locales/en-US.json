@@ -3099,22 +3099,38 @@
           "availability": "Availability",
           "bookings": "Bookings"
         },
+        "type": {
+          "desktop": "Desktop",
+          "deployment": "Deployment",
+          "users": "{count} user | {count} users"
+        },
         "status-bar": {
           "buttons": {
             "add-booking": "Add booking"
           },
-          "forbid-time": "Advance time needed",
-          "max-time": "Maximum booking time",
-          "max-items": "Maximum bookings",
-          "minutes": "{count} min"
+          "forbid-time": "Book at least {time} before the start time.",
+          "max-time": "Each booking can last up to {time}.",
+          "max-items": "You can have up to {count} upcoming booking across all your desktops and deployments. | You can have up to {count} upcoming bookings across all your desktops and deployments.",
+          "days": "{count} day | {count} days",
+          "hours": "{count} h",
+          "minutes": "{count} min",
+          "short": {
+            "forbid-time": "Book {time} in advance",
+            "max-time": "Max. {time}",
+            "max-items": "Max. {count} booking | Max. {count} bookings"
+          }
         },
         "no-gpu-profile": {
           "title": "Nothing to book",
           "desktop": "This desktop has no GPU profile, so it can't be booked.",
           "deployment": "This deployment has no GPU profile, so it can't be booked."
         },
-        "nothing-bookable": "Nothing can be booked on these dates.",
-        "all-booked": "Everything is booked on these dates.",
+        "locked": {
+          "past": "This time has already passed.",
+          "full": "All the places are taken at this time.",
+          "no-plan": "There is no availability at this time.",
+          "advance": "Book at least {time} in advance."
+        },
         "modal": {
           "title": "Title",
           "title-placeholder": "Enter a title",
@@ -3145,12 +3161,16 @@
             "success": "Booking deleted"
           },
           "back": "Back",
-          "cancel": "Cancel"
+          "cancel": "Cancel",
+          "id": "Booking ID"
         },
         "confirm": {
           "change-title": "Change this booking?",
           "change-dates": "The booking will run from {start} to {end}.",
           "change": "Change booking"
+        },
+        "debug-options": {
+          "copy-id": "Copy booking ID"
         }
       },
       "errors": {

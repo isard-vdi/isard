@@ -8,7 +8,7 @@ import { USE, windowCards, backgroundCards, bookingCards, openBooking } from './
 test.use(USE)
 
 test.describe('Desktop bookings: layers and views', () => {
-  test('9. The availability and bookings layers toggle, and the month view lists only bookings', async ({
+  test('9. The availability and bookings layers toggle, and the month view marks the bookable days', async ({
     page,
     world,
     sessionAs,
@@ -46,14 +46,19 @@ test.describe('Desktop bookings: layers and views', () => {
     await expect(backgroundCards(page).first()).toBeVisible()
     await bookings.click()
 
-    const monthRequest = page.waitForRequest(
-      (request) => /get-desktop/.test(request.url()) && request.url().includes('returnType=event')
-    )
+    const monthRequest = page.waitForRequest((request) => /get-desktop/.test(request.url()))
     await page.getByRole('button', { name: 'Month' }).click()
     await monthRequest
     await expect(bookingCards(page).first()).toBeVisible()
     await expect(backgroundCards(page)).toHaveCount(0)
-    await expect(page.locator('[data-slot="booking-nothing-bookable"]')).toHaveCount(0)
+    const dayNumber = (label: string) =>
+      page.locator('[data-slot="scheduler-month-day-number"]').filter({ hasText: label })
+    await expect(dayNumber('Available')).toHaveCount(1)
+    await expect(page.locator('[data-slot="scheduler-month-day-number"]:enabled')).toHaveCount(1)
+    await dayNumber('Available').click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toBeHidden()
 
     // Back to the week: its availability comes from the cache, so there is no new request.
     await page.getByRole('button', { name: 'Week' }).click()

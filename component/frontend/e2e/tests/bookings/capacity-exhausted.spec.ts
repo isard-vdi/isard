@@ -48,9 +48,6 @@ test.describe('Desktop bookings: capacity', () => {
     await signIn(owner)
     await openBooking(page, 'desktop', desktop, base)
 
-    await expect(page.locator('[data-slot="booking-nothing-bookable"]')).toHaveText(
-      'Everything is booked on these dates.'
-    )
     await expect(fullCards(page).first()).toBeVisible()
     await expect(windowCards(page, 'Available')).toHaveCount(0)
   })

@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, useId, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useEventListener } from '@vueuse/core'
 import { useForm } from '@tanstack/vue-form'
 import { CircleAlert, TriangleAlert } from 'lucide-vue-next'
 
+import { CopyIcon } from '@/components/icon'
 import { Modal } from '@/components/modal'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -21,6 +23,8 @@ import {
 interface Props {
   open: boolean
   draft: BookingEventDraft
+  /** The booking shown, whose id Ctrl+Alt+I reveals. None when creating. */
+  bookingId?: string
   mode?: 'create' | 'edit' | 'details'
   /** The booking can no longer change, so the details say it can only be deleted. */
   locked?: boolean
@@ -37,6 +41,7 @@ interface Props {
 const {
   open,
   draft,
+  bookingId = '',
   mode = 'create',
   locked = false,
   deletable = true,
@@ -79,6 +84,19 @@ watch(
     if (isOpen) form.reset({ ...draft })
   },
   { immediate: true }
+)
+
+// Ctrl+Alt+I shows the booking's id, to debug, as in the other modals. Hidden again on closing.
+const showId = ref(false)
+useEventListener(window, 'keydown', (event: KeyboardEvent) => {
+  if (!open || !bookingId) return
+  if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'i') showId.value = !showId.value
+})
+watch(
+  () => open,
+  (isOpen) => {
+    if (!isOpen) showId.value = false
+  }
 )
 
 const values = form.useStore((state) => state.values)
@@ -162,6 +180,21 @@ const fields: { name: FieldName; type: 'text' | 'date' | 'time'; required: boole
     :description="description"
     @close="emit('close')"
   >
+    <div
+      v-if="showId && bookingId && !step"
+      data-slot="booking-id"
+      class="flex min-w-0 items-center gap-1.5 pb-2"
+    >
+      <span class="shrink-0 text-[10px] font-bold uppercase tracking-wide text-brand-700">
+        {{ t('components.bookings.item.modal.id') }}
+      </span>
+      <div
+        class="flex w-fit min-w-0 items-center gap-2.5 rounded-lg border border-gray-warm-200 bg-gray-warm-100 px-2 py-1 shadow-xs"
+      >
+        <span class="min-w-0 truncate text-sm">{{ bookingId }}</span>
+        <CopyIcon :value="bookingId" size="md" stroke-color="gray-warm-600" />
+      </div>
+    </div>
     <slot name="details" />
     <form
       v-show="!step"

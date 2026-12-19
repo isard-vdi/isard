@@ -383,6 +383,8 @@ test.describe('Change a booking', () => {
     })
     const span = { start: at(base, 0, 18), end: at(base, 0, 19) }
     await world.booking(owner, 'desktop', desktop, span.start, span.end, 'Overnight')
+    // The drag spans ten hours, more than the calendar shows at once on the default window.
+    await page.setViewportSize({ width: 1280, height: 1000 })
 
     await signIn(owner)
     await openBooking(page, 'desktop', desktop, base)

@@ -59,6 +59,9 @@ export function isSameDay(a: Date, b: Date): boolean {
   )
 }
 
+/** Look of today's label in every view. */
+export const TODAY_CLASS = 'rounded-sm bg-brand-700 px-2 font-semibold text-base-white'
+
 export function eachDayOfInterval(start: Date, end: Date): Date[] {
   const out: Date[] = []
   const cursor = startOfDay(start)
@@ -153,6 +156,8 @@ export function layoutSegments(segments: DaySegment[]): PlacedSegment[] {
 }
 
 const OVERLAP_SHARE = 1.7
+// Leaves room for the hover guide between the background events and the rest.
+const FOREGROUND_Z = 10
 
 /** Position of a placed segment in its day column; later columns overlap earlier ones. */
 export function segmentStyle(segment: PlacedSegment, day: Date, hourRange: [number, number]) {
@@ -169,7 +174,7 @@ export function segmentStyle(segment: PlacedSegment, day: Date, hourRange: [numb
     height: `${Math.max(2, ((bottom - top) / total) * 100)}%`,
     left: `calc(${left}% + 0.25rem)`,
     width: `calc(${width}% - 0.5rem)`,
-    zIndex: segment.column + 1
+    zIndex: segment.column + (segment.event.background ? 1 : FOREGROUND_Z)
   }
 }
 
@@ -195,10 +200,7 @@ export function computeRange(
     const start = startOfWeek(anchor, weekStartsOn)
     return { start, end: addDays(start, 7) }
   }
-  // month: from start-of-week containing day 1 to start-of-week after last day's week
-  const monthStart = startOfMonth(anchor)
-  const monthEnd = endOfMonth(anchor)
-  const start = startOfWeek(monthStart, weekStartsOn)
-  const end = addDays(startOfWeek(monthEnd, weekStartsOn), 7)
-  return { start, end }
+  // month: the six weeks its grid always shows, from the one containing day 1
+  const start = startOfWeek(startOfMonth(anchor), weekStartsOn)
+  return { start, end: addDays(start, 42) }
 }

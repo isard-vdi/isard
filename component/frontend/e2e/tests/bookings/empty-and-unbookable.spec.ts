@@ -16,7 +16,7 @@ const rule = (userId: string) => ({
 })
 
 test.describe('Desktop bookings: nothing to book', () => {
-  test('3. GPU without any plan says that nothing can be booked', async ({
+  test('3. GPU without any plan shows the dates as unavailable', async ({
     page,
     world,
     sessionAs,
@@ -32,9 +32,6 @@ test.describe('Desktop bookings: nothing to book', () => {
     await signIn(owner)
     await openBooking(page, 'desktop', desktop)
 
-    await expect(page.locator('[data-slot="booking-nothing-bookable"]')).toHaveText(
-      'Nothing can be booked on these dates.'
-    )
     await expect(noPlanCards(page).first()).toBeVisible()
   })
 
@@ -53,7 +50,6 @@ test.describe('Desktop bookings: nothing to book', () => {
     const state = page.locator('[data-slot="booking-no-gpu-profile"]')
     await expect(state).toContainText('Nothing to book')
     await expect(state).toContainText("This desktop has no GPU profile, so it can't be booked.")
-    await expect(page.locator('[data-slot="booking-nothing-bookable"]')).toHaveCount(0)
   })
 
   test('5. Profile that the role is not allowed to use shows the no-GPU-profile state', async ({

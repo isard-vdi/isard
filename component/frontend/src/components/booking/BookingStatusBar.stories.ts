@@ -20,15 +20,7 @@ type Story = StoryObj<typeof meta>
 
 export const Default: Story = {
   args: {
-    priority: { forbidTime: 15, maxTime: 120, maxItems: 2 },
-    showAddBooking: true
-  }
-}
-
-export const WithoutAddButton: Story = {
-  args: {
-    priority: { forbidTime: 0, maxTime: 60, maxItems: 1 },
-    showAddBooking: false
+    priority: { forbidTime: 15, maxTime: 120, maxItems: 2 }
   }
 }
 
@@ -39,10 +31,16 @@ const inTwoDays = (hours: number) => {
   return date.toISOString()
 }
 
+export const Unlimited: Story = {
+  args: {
+    priority: { forbidTime: 0, maxTime: 999999, maxItems: 999999 },
+    nextBooking: { needsBooking: true }
+  }
+}
+
 export const WithNextBooking: Story = {
   args: {
     priority: { forbidTime: 15, maxTime: 120, maxItems: 2 },
-    nextBooking: { needsBooking: true, start: inTwoDays(10), end: inTwoDays(12) },
-    showAddBooking: false
+    nextBooking: { needsBooking: true, start: inTwoDays(10), end: inTwoDays(12) }
   }
 }

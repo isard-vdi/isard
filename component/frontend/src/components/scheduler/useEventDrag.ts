@@ -9,10 +9,19 @@ import type {
   SchedulerView
 } from './types'
 
-const DRAG_THRESHOLD = 4
+/** Pixels the pointer moves before a press counts as a drag. */
+export const DRAG_THRESHOLD = 4
 const MINUTE = 60_000
 const LANE = '[data-slot="scheduler-week-lane"], [data-slot="scheduler-day-column"]'
 const WEEK_DAY = '[data-slot="scheduler-week-day"]'
+
+/** A day column of the week view: where it starts, how wide a day is and its place in the week. */
+export interface DayColumn {
+  left: number
+  width: number
+  index: number
+  count: number
+}
 
 interface DragState {
   event: SchedulerEvent
@@ -22,7 +31,7 @@ interface DragState {
   originY: number
   minutesPerPixel: number
   /** The day column pressed; absent where a drag cannot change the day. */
-  day: { left: number; width: number; index: number; count: number } | null
+  day: DayColumn | null
   start: Date
   end: Date
   moved: boolean
@@ -46,12 +55,20 @@ function snapToGrid(date: Date, snap: number): Date {
   return day
 }
 
-function measureDay(target: HTMLElement): DragState['day'] {
+/** The day column of the week view `target` is in, if any. */
+export function measureDay(target: HTMLElement): DayColumn | null {
   const day = target.closest<HTMLElement>(WEEK_DAY)
   if (!day?.parentElement) return null
   const days = Array.from(day.parentElement.querySelectorAll<HTMLElement>(`:scope > ${WEEK_DAY}`))
   const { left, width } = day.getBoundingClientRect()
   return { left, width, index: days.indexOf(day), count: days.length }
+}
+
+/** Days from the column pressed to the one under the pointer, which stays inside the week. */
+export function dayOffset(day: DayColumn | null, clientX: number): number {
+  if (!day?.width) return 0
+  const days = Math.floor((clientX - day.left) / day.width)
+  return Math.min(Math.max(days, -day.index), day.count - 1 - day.index)
 }
 
 /**
@@ -93,14 +110,6 @@ export function useEventDrag(options: Options) {
     ;(e.currentTarget as HTMLElement | null)?.setPointerCapture?.(e.pointerId)
   }
 
-  /** Days from the column pressed to the one under the pointer, which stays inside the week. */
-  function dayOffset(drag: DragState, clientX: number): number {
-    const day = drag.day
-    if (!day?.width) return 0
-    const days = Math.floor((clientX - day.left) / day.width)
-    return Math.min(Math.max(days, -day.index), day.count - 1 - day.index)
-  }
-
   function onPointerMove(e: PointerEvent) {
     if (!state || e.pointerId !== state.pointerId) return
     const dx = e.clientX - state.originX
@@ -112,7 +121,7 @@ export function useEventDrag(options: Options) {
     const snap = toValue(options.snapToMinutes)
     const minutes = dy * state.minutesPerPixel
     const shortest = Math.min(snap * MINUTE, state.end.getTime() - state.start.getTime())
-    const days = dayOffset(state, e.clientX)
+    const days = dayOffset(state.day, e.clientX)
     let start = state.start
     let end = state.end
     if (state.kind === 'move') {

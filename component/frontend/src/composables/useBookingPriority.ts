@@ -31,5 +31,12 @@ export function useBookingPriority(
 
   const itemName = computed(() => (query.data.value as { name?: string } | undefined)?.name ?? '')
 
-  return { ...query, priority, itemName }
+  // The priority is given per GPU profile the item reserves, so its keys are those profiles.
+  const gpuProfiles = computed(() =>
+    Object.keys(
+      (query.data.value as { priority?: Record<string, number> } | undefined)?.priority ?? {}
+    )
+  )
+
+  return { ...query, priority, itemName, gpuProfiles }
 }

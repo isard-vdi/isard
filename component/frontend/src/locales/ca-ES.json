@@ -3032,22 +3032,38 @@
           "availability": "Disponibilitat",
           "bookings": "Reserves"
         },
+        "type": {
+          "desktop": "Escriptori",
+          "deployment": "Desplegament",
+          "users": "{count} usuari | {count} usuaris"
+        },
         "status-bar": {
           "buttons": {
             "add-booking": "Afegeix una reserva"
           },
-          "forbid-time": "Temps d'antelació necessari",
-          "max-time": "Temps màxim de reserva",
-          "max-items": "Màxim de reserves",
-          "minutes": "{count} min"
+          "forbid-time": "Reserva almenys {time} abans de l'hora d'inici.",
+          "max-time": "Cada reserva pot durar fins a {time}.",
+          "max-items": "Pots tenir fins a {count} reserva pendent entre tots els teus escriptoris i desplegaments. | Pots tenir fins a {count} reserves pendents entre tots els teus escriptoris i desplegaments.",
+          "days": "{count} dia | {count} dies",
+          "hours": "{count} h",
+          "minutes": "{count} min",
+          "short": {
+            "forbid-time": "Reserva {time} abans",
+            "max-time": "Màx. {time}",
+            "max-items": "Màx. {count} reserva | Màx. {count} reserves"
+          }
         },
         "no-gpu-profile": {
           "title": "No hi ha res per reservar",
           "desktop": "Aquest escriptori no té cap perfil de GPU i, per tant, no es pot reservar.",
           "deployment": "Aquest desplegament no té cap perfil de GPU i, per tant, no es pot reservar."
         },
-        "nothing-bookable": "No es pot reservar res en aquestes dates.",
-        "all-booked": "Tot està reservat en aquestes dates.",
+        "locked": {
+          "past": "Aquesta hora ja ha passat.",
+          "full": "Totes les places estan ocupades a aquesta hora.",
+          "no-plan": "No hi ha disponibilitat a aquesta hora.",
+          "advance": "Cal reservar amb almenys {time} d'antelació."
+        },
         "modal": {
           "title": "Títol",
           "title-placeholder": "Introduïu un títol",
@@ -3078,12 +3094,16 @@
             "success": "S'ha esborrat la reserva"
           },
           "back": "Enrere",
-          "cancel": "Cancel·la"
+          "cancel": "Cancel·la",
+          "id": "ID de la reserva"
         },
         "confirm": {
           "change-title": "Vols canviar aquesta reserva?",
           "change-dates": "La reserva anirà del {start} al {end}.",
           "change": "Canvia la reserva"
+        },
+        "debug-options": {
+          "copy-id": "Copia l'ID de la reserva"
         }
       },
       "errors": {

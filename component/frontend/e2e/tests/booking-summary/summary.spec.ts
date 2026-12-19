@@ -91,8 +91,6 @@ test.describe('Bookings summary', () => {
     await openBooking(page, 'desktop', desktop, base)
     await expect(bookingCards(page)).toHaveCount(2)
     expect(await edgeColor(bookingCards(page))).toBe(summaryColor)
-    const heading = page.locator('[data-slot="booking-item-swatch"]')
-    expect(await heading.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(summaryColor)
   })
 
   test('3. The filter lists each desktop and deployment with bookings, grouped', async ({

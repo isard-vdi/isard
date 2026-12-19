@@ -226,4 +226,45 @@ test.describe('Create a booking', () => {
     ).toBeVisible()
     await expect(page.locator('[data-slot="booking-overridable-warning"]')).toHaveCount(0)
   })
+
+  test('16. A drag from one day into the next opens the form with both dates and books it', async ({
+    page,
+    world,
+    sessionAs,
+    signIn
+  }) => {
+    const owner = await sessionAs('advanced')
+    const base = anchor()
+    const gpu = await world.gpuProfile({
+      rules: [{ priority: 500, forbidTime: 0, maxTime: 600, maxItems: 4, userIds: [owner.userId] }],
+      allowed: { roles: false, users: [owner.userId] }
+    })
+    await world.plan(gpu, at(base, 0, 18), at(base, 1, 6))
+    const desktop = await world.desktop(owner, 'overnight', gpu)
+    // The drag runs from 22:00 down to 02:00 in the next column: the whole day has to be on screen.
+    await page.setViewportSize({ width: 1280, height: 1400 })
+
+    await signIn(owner)
+    await openBooking(page, 'desktop', desktop, base)
+    // The window is drawn in both days: the first part runs from 18:00 to midnight.
+    await dragOver(
+      page,
+      windowCards(page, 'Available').first(),
+      { start: at(base, 0, 18), end: at(base, 1, 0) },
+      { from: at(base, 0, 22), to: at(base, 1, 2) },
+      { days: 1 }
+    )
+
+    const dialog = page.getByRole('dialog', { name: 'Add booking' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByLabel('Start date')).toHaveValue(dayOf(at(base, 0, 22)))
+    await expect(dialog.getByLabel('Start time')).toHaveValue(timeOf(at(base, 0, 22)))
+    await expect(dialog.getByLabel('End date')).toHaveValue(dayOf(at(base, 1, 2)))
+    await expect(dialog.getByLabel('End time')).toHaveValue(timeOf(at(base, 1, 2)))
+
+    await submit(dialog)
+    await expect(dialog).toHaveCount(0)
+    // One booking, drawn in both days.
+    await expect(bookingCards(page)).toHaveCount(2)
+  })
 })

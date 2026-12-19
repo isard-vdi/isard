@@ -70,14 +70,15 @@ export function useBookingSummary(range: MaybeRefOrGetter<DateRange>) {
       .filter((event) => event.layer === 'bookings' && event.itemId)
       .map((event) => {
         const itemName = names.value.get(event.itemId!) ?? event.title
+        const manageable =
+          event.itemType !== 'deployment' ||
+          manageableDeployments.value === null ||
+          manageableDeployments.value.has(event.itemId!)
         return {
           ...event,
           itemName,
           bookingTitle: event.title,
-          manageable:
-            event.itemType !== 'deployment' ||
-            manageableDeployments.value === null ||
-            manageableDeployments.value.has(event.itemId!),
+          manageable,
           title: itemName,
           class: bookingItemColor(event.itemId!).card
         }
