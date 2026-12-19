@@ -2337,7 +2337,8 @@
           "change": "Cambiar reserva"
         },
         "debug-options": {
-          "copy-id": "Copiar ID de la reserva"
+          "copy-id": "Copiar ID de la reserva",
+          "copy-item-id": "Copiar ID"
         }
       },
       "errors": {

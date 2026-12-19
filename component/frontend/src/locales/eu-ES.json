@@ -3182,7 +3182,8 @@
           "change": "Aldatu erreserba"
         },
         "debug-options": {
-          "copy-id": "Kopiatu erreserbaren IDa"
+          "copy-id": "Kopiatu erreserbaren IDa",
+          "copy-item-id": "Kopiatu IDa"
         }
       },
       "errors": {

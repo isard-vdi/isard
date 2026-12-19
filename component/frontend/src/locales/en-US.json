@@ -3167,7 +3167,8 @@
           "change": "Change booking"
         },
         "debug-options": {
-          "copy-id": "Copy booking ID"
+          "copy-id": "Copy booking ID",
+          "copy-item-id": "Copy ID"
         }
       },
       "errors": {
