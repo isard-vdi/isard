@@ -2362,13 +2362,6 @@
               "title": "Avís de dependència",
               "description": "Els escriptoris, plantilles i desplegaments següents depenen d'aquesta plantilla i s'esborraran juntament amb els seus discos.",
               "pending": "Alguns escriptoris, plantilles o desplegaments que depenen d'aquesta plantilla no són teus. Contacta amb un administrador per esborrar aquesta plantilla."
-            },
-            "datatable": {
-              "headers": {
-                "kind": "Tipus",
-                "name": "Nom",
-                "user": "Usuari"
-              }
             }
           },
           "cross-category": {
@@ -2392,9 +2385,6 @@
             "description": "S'han eliminat definitivament {count} elements."
           },
           "open-recycle-bin": "Obre la paperera"
-        },
-        "debug-options": {
-          "copy-id": "Copia l'ID"
         }
       },
       "convert-to-desktop-modal": {
@@ -2410,15 +2400,12 @@
           "description": {
             "duplicated": "Aquesta plantilla és una còpia d'una altra plantilla i no pot ser convertida a escriptori. Contacta amb un administrador.",
             "dependencies": "Aquesta plantilla té dependències i no pot ser convertida a escriptori. Contacta amb un administrador.",
-            "pending": "@:components.templates.convert-to-desktop-modal.alert.description.dependencies",
+            "pending": "Aquesta plantilla té derivats que pertanyen a altres usuaris i no es pot convertir en escriptori. Contacta amb un administrador.",
             "error": "Hi ha hagut un error comprovant les dependències d'aquesta plantilla. Torna-ho a provar mes tard o contacta amb un administrador si el problema persisteix."
           }
         },
         "cancel": "Cancel·la",
-        "confirm": "Converteix en escriptori",
-        "debug-options": {
-          "copy-id": "@:components.templates.delete-confirmation-modal.debug-options.copy-id"
-        }
+        "confirm": "Converteix en escriptori"
       },
       "quota-exceeded-modal": {
         "title": "Quota de creació de plantilles superada",
@@ -2434,6 +2421,16 @@
         "debug-options": {
           "copy-id": "Copia l'ID de la plantilla"
         }
+      },
+      "dependencies-table": {
+        "headers": {
+          "kind": "Tipus",
+          "name": "Nom",
+          "user": "Usuari"
+        },
+        "copy-id": "Copia l'ID",
+        "redacted": "i {count} element més que no és teu | i {count} elements més que no són teus",
+        "not-yours": "Aquesta plantilla té {count} derivat que pertany a un altre usuari. | Aquesta plantilla té {count} derivats que pertanyen a altres usuaris."
       }
     },
     "domain": {
@@ -3608,6 +3605,26 @@
         "vgpu_profile_not_found": "Un o més perfils de vGPU seleccionats ja no existeixen.",
         "vgpu_profiles_different_hypervisors": "Els perfils de GPU seleccionats no estan tots disponibles en un mateix host. Trieu una altra combinació.",
         "vgpu_profiles_different_models": "Tots els perfils de GPU seleccionats han de ser del mateix model de GPU per poder executar-se en un mateix host."
+      }
+    },
+    "convert-template": {
+      "errors": {
+        "generic": "No s'ha pogut convertir la plantilla en escriptori. Torna-ho a provar.",
+        "internal_server": "S'ha produït un error intern del servidor. Torna-ho a provar més tard.",
+        "not_found": "No s'ha trobat la plantilla.",
+        "precondition_required": "Ara mateix aquesta plantilla no es pot convertir en escriptori. Comprova que estigui aturada, que el disc estigui a punt i que no tingui derivats, i torna-ho a provar.",
+        "storage_invalid_status_for_move": "El disc d'aquesta plantilla no està a punt, potser està ocupat amb una altra operació. Espera que estigui a punt i torna-ho a provar.",
+        "storage_not_ready": "El disc d'aquesta plantilla encara no està a punt. Espera que estigui a punt i torna-ho a provar.",
+        "desktops_not_stopped": "El disc d'aquesta plantilla l'està fent servir un escriptori engegat. Atura'l i torna-ho a provar.",
+        "template_failed": "Aquesta plantilla està en estat fallit i no es pot convertir en escriptori. Contacta amb un administrador.",
+        "storage_not_found": "No s'ha trobat el disc d'aquesta plantilla. Contacta amb un administrador.",
+        "bad_request": "Aquesta plantilla no es pot convertir en escriptori en el seu estat actual.",
+        "validation_error": "El nom nou no és vàlid. Ha de tenir entre 4 i 50 caràcters.",
+        "storage_has_recycled_children": "Hi ha elements creats a partir d'aquesta plantilla que encara són a la paperera. Esborra'ls definitivament abans de convertir-la.",
+        "storage_has_children": "El disc d'aquesta plantilla encara té discos dependents. Elimina'ls abans de convertir-la en escriptori.",
+        "duplicate": "Aquesta plantilla és un duplicat d'una altra plantilla i no es pot convertir en escriptori.",
+        "new_desktop_name_exists": "Ja existeix un escriptori amb aquest nom. Tria un nom diferent.",
+        "no_storage_pool_available": "Els recursos del sistema no estan disponibles ara mateix. Torna-ho a provar més tard."
       }
     },
     "new-media": {

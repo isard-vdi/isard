@@ -121,6 +121,25 @@
         "confirm": "Supprimer",
         "load-error": "Impossible de charger les bureaux qui utilisent ce média ; il ne peut donc pas être supprimé pour le moment. Fermez cette fenêtre et réessayez."
       }
+    },
+    "templates": {
+      "dependencies-table": {
+        "headers": {
+          "kind": "Type",
+          "name": "Nom",
+          "user": "Utilisateur"
+        },
+        "copy-id": "Copier l'ID",
+        "redacted": "et {count} autre élément qui n'est pas à vous | et {count} autres éléments qui ne sont pas à vous",
+        "not-yours": "Ce modèle a {count} dérivé qui appartient à un autre utilisateur. | Ce modèle a {count} dérivés qui appartiennent à d'autres utilisateurs."
+      },
+      "convert-to-desktop-modal": {
+        "alert": {
+          "description": {
+            "pending": "Ce modèle a des dérivés qui appartiennent à d'autres utilisateurs et ne peut pas être converti en bureau. Veuillez contacter un administrateur."
+          }
+        }
+      }
     }
   },
   "authentication": {
@@ -134,6 +153,28 @@
         "provider_disabled": "La connexion par nom d'utilisateur et mot de passe est désactivée",
         "rate_limit_date": "Trop de tentatives de connexion. Réessayez dans {time}",
         "rate_limit": "Trop de tentatives de connexion. Réessayez plus tard"
+      }
+    }
+  },
+  "api": {
+    "convert-template": {
+      "errors": {
+        "generic": "Impossible de convertir le modèle en bureau. Veuillez réessayer.",
+        "internal_server": "Une erreur interne du serveur s'est produite. Veuillez réessayer plus tard.",
+        "not_found": "Le modèle est introuvable.",
+        "precondition_required": "Ce modèle ne peut pas être converti en bureau pour le moment. Vérifiez qu'il est arrêté, que son disque est prêt et qu'il n'a pas de dérivés, puis réessayez.",
+        "storage_invalid_status_for_move": "Le disque de ce modèle n'est pas prêt, il est peut-être occupé par une autre opération. Attendez qu'il soit prêt et réessayez.",
+        "storage_not_ready": "Le disque de ce modèle n'est pas encore prêt. Attendez qu'il soit prêt et réessayez.",
+        "desktops_not_stopped": "Le disque de ce modèle est utilisé par un bureau démarré. Arrêtez-le et réessayez.",
+        "template_failed": "Ce modèle est en échec et ne peut pas être converti en bureau. Veuillez contacter un administrateur.",
+        "storage_not_found": "Le disque de ce modèle est introuvable. Veuillez contacter un administrateur.",
+        "bad_request": "Ce modèle ne peut pas être converti en bureau dans son état actuel.",
+        "validation_error": "Le nouveau nom n'est pas valide. Il doit comporter entre 4 et 50 caractères.",
+        "storage_has_recycled_children": "Des éléments créés à partir de ce modèle sont encore dans la corbeille. Supprimez-les définitivement avant de le convertir.",
+        "storage_has_children": "Le disque de ce modèle a encore des disques dépendants. Supprimez-les avant de le convertir en bureau.",
+        "duplicate": "Ce modèle est un doublon d'un autre modèle et ne peut pas être converti en bureau.",
+        "new_desktop_name_exists": "Un bureau portant ce nom existe déjà. Veuillez choisir un autre nom.",
+        "no_storage_pool_available": "Les ressources du système ne sont pas disponibles pour le moment. Veuillez réessayer plus tard."
       }
     }
   }

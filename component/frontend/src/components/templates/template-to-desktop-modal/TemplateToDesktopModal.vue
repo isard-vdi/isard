@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 
 import { useQuery, useMutation } from '@tanstack/vue-query'
 
-import { cn, copyToClipboard } from '@/lib/utils'
+import { describeApiError } from '@/lib/api-errors'
 
 import {
   getTemplateTreeOptions,
@@ -12,39 +12,20 @@ import {
 } from '@/gen/oas/apiv4/@tanstack/vue-query.gen'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
-import { AvatarLabel } from '@/components/avatar-label'
 import { Button } from '@/components/ui/button'
-import {
-  ContextMenu,
-  ContextMenuTrigger,
-  ContextMenuContent,
-  ContextMenuItem
-} from '@/components/ui/context-menu'
-import { DataTable } from '@/components/data-table'
 import { FeaturedIconOutline } from '@/components/icon/featured-outline'
 import { Icon } from '@/components/icon'
 import { Modal } from '@/components/modal'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { InputField } from '@/components/input-field'
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-  FieldLegend,
-  FieldSeparator,
-  FieldSet,
-  FieldTitle
-} from '@/components/ui/field'
+import TemplateDependenciesTable from '../TemplateDependenciesTable.vue'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { useForm } from '@tanstack/vue-form'
 import { provideFormSchema } from '@/composables/useFormSchema'
 import * as z from 'zod'
 
-const { t, d } = useI18n()
+const { t, te } = useI18n()
 
 interface Props {
   open?: boolean
@@ -63,8 +44,7 @@ const emit = defineEmits<{
 const {
   data: templateTree,
   isPending: templateTreeIsPending,
-  isError: templateTreeIsError,
-  error: templateTreeError
+  isError: templateTreeIsError
 } = useQuery(
   getTemplateTreeOptions({
     path: { template_id: props.templateId }
@@ -85,8 +65,9 @@ const filteredDomains = computed(() => {
   })
 })
 
+const hasOwnedDerivatives = computed(() => filteredDomains.value.some((domain) => !!domain.id))
+
 const {
-  mutate: convertTemplate,
   mutateAsync: convertTemplateAsync,
   isPending: convertTemplateIsPending,
   isError: convertTemplateIsError,
@@ -97,6 +78,12 @@ const {
     emit('close')
   }
 })
+
+const convertErrorMessage = computed(() =>
+  convertTemplateIsError.value
+    ? describeApiError(convertTemplateError.value, { t, te }, 'convert-template')
+    : null
+)
 
 const convertBlocked = computed(() => {
   return (
@@ -123,8 +110,20 @@ const convertBlockedReason = computed(() => {
   return null
 })
 
+const nameLabel = t('components.templates.convert-to-desktop-modal.form.name.label')
+
+// Same bounds as the API's TemplateToDesktopRequest.name.
 const formSchema = z.object({
-  name: z.string().min(1, t('components.form.validation.required'))
+  name: z
+    .string()
+    .trim()
+    .min(1, t('components.form.validation.required', { field: nameLabel }))
+    .pipe(
+      z
+        .string()
+        .min(4, t('components.form.validation.min-length', { field: nameLabel, min: 4 }))
+        .max(50, t('components.form.validation.max-length', { field: nameLabel, max: 50 }))
+    )
 })
 
 provideFormSchema(formSchema)
@@ -133,17 +132,28 @@ const form = useForm({
     name: props.templateName
   },
   validators: {
-    onBlur: formSchema
+    onChange: formSchema,
+    onSubmit: formSchema
   },
   onSubmit: async ({ value }) => {
+    const parsed = formSchema.safeParse(value)
+    if (!parsed.success) return
     await convertTemplateAsync({
       path: { template_id: props.templateId },
       body: {
-        name: value.name
+        name: parsed.data.name
       }
     })
   }
 })
+
+const formValues = form.useStore((state) => state.values)
+const nameIsValid = computed(() => formSchema.safeParse(formValues.value).success)
+
+function submit() {
+  if (convertBlocked.value || !nameIsValid.value) return
+  form.handleSubmit()
+}
 
 function isInvalid(field) {
   return field.state.meta.isTouched && !field.state.meta.isValid
@@ -154,11 +164,18 @@ function isInvalid(field) {
   <Modal
     :open="props.open"
     level="danger"
-    :size="filteredDomains.length > 0 ? '5xl' : 'lg'"
+    :size="hasOwnedDerivatives ? '5xl' : 'lg'"
     :title="t('components.templates.convert-to-desktop-modal.title', { name: props.templateName })"
     @close="emit('close')"
   >
     <div>
+      <div v-if="convertErrorMessage" class="my-4 w-full flex justify-center">
+        <Alert variant="destructive" class="max-w-256 w-full">
+          <FeaturedIconOutline kind="outline" color="error" />
+          <AlertDescription>{{ convertErrorMessage }}</AlertDescription>
+        </Alert>
+      </div>
+
       <div
         v-if="templateTreeIsPending"
         class="w-full h-64 flex flex-col items-center justify-center"
@@ -181,88 +198,11 @@ function isInvalid(field) {
             }}</AlertDescription>
           </Alert>
         </div>
-        <!-- 
-        <DataTable
-          v-if="filteredDomains.length > 0"
-          :headers="[
-            {
-              name: t(
-                'components.templates.delete-confirmation-modal.fields.dependency.datatable.headers.kind'
-              ),
-              key: 'kind',
-              width: 'max-content',
-              sortable: true
-            },
-            {
-              name: t(
-                'components.templates.delete-confirmation-modal.fields.dependency.datatable.headers.name'
-              ),
-              key: 'name',
-              headerClass: 'w-full',
-              sortable: true
-            },
-            {
-              name: t(
-                'components.templates.delete-confirmation-modal.fields.dependency.datatable.headers.user'
-              ),
-              key: 'user',
-              width: 'minmax(var(--spacing-48), var(--spacing-80))',
-              sortable: true
-            }
-          ]"
-          :rows="filteredDomains"
-          class="mt-4"
-          :loading="false"
-          :is-clickable="false"
-        >
-          <template #cell-kind="{ row }">
-            <div class="w-full h-full flex items-center justify-start gap-4 p-2">
-              <ContextMenu>
-                <ContextMenuTrigger>
-                  <Icon v-if="!row.kind" name="asterisk-02" />
-                  <Icon v-else-if="row.kind === 'desktop'" name="monitor-02" />
-                  <Icon v-else-if="row.kind === 'template'" name="colors" />
-                  <Icon v-else-if="row.kind === 'deployment'" name="layout-alt-04" />
-                </ContextMenuTrigger>
-                <ContextMenuContent class="bg-white border border-gray-warm-300 rounded-lg">
-                  <ContextMenuItem @click="copyToClipboard(row.id)">{{
-                    t('components.templates.delete-confirmation-modal.debug-options.copy-id')
-                  }}</ContextMenuItem>
-                </ContextMenuContent>
-              </ContextMenu>
-
-              <p v-if="row.kind" class="text-sm font-medium text-gray-warm-900">
-                {{ t(`domains.${row.kind}s`, 1) }}
-              </p>
-              <p v-else class="text-sm font-medium text-gray-warm-900 font-mono">*****</p>
-            </div>
-          </template>
-
-          <template #cell-name="{ row }">
-            <p v-if="row.name" class="text-sm font-semibold text-gray-warm-900 truncate">
-              {{ row.name }}
-            </p>
-            <p v-else class="text-sm font-semibold text-gray-warm-900 truncate font-mono">*****</p>
-          </template>
-
-          <template #cell-user="{ row }">
-            <div class="flex items-center gap-2 text-gray-warm-900">
-              <template v-if="row.user">
-                <AvatarLabel :src="row.user" :name="row.user" />
-              </template>
-              <template v-else>
-                <Avatar>
-                  <AvatarFallback><Icon name="user-03" /></AvatarFallback>
-                </Avatar>
-                <span class="text-sm font-medium text-gray-warm-900 font-mono">*****</span>
-              </template>
-            </div>
-          </template>
-        </DataTable> -->
+        <TemplateDependenciesTable v-if="filteredDomains.length > 0" :items="filteredDomains" />
       </template>
 
       <div v-else class="w-full flex flex-col items-center justify-center">
-        <form class="flex flex-col gap-5 max-w-256 w-full" @submit.prevent="form.handleSubmit">
+        <form class="flex flex-col gap-5 max-w-256 w-full" @submit.prevent="submit">
           <form.Field v-slot="{ field }" name="name">
             <Field :data-invalid="isInvalid(field)">
               <FieldLabel :for="field.name">{{
@@ -297,8 +237,8 @@ function isInvalid(field) {
         v-if="!templateTreeIsPending"
         type="submit"
         hierarchy="primary"
-        :disabled="convertBlocked"
-        @click="form.handleSubmit"
+        :disabled="convertBlocked || !nameIsValid"
+        @click="submit"
       >
         <Icon
           v-if="convertTemplateIsPending"
