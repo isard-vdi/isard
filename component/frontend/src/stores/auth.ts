@@ -47,7 +47,8 @@ export const useAuthStore = defineStore('auth', () => {
         setFaroUser({
           id: newClaims.data.user_id,
           role: newClaims.data.role_id,
-          sessionId: newClaims.session_id
+          sessionId: newClaims.session_id,
+          category: newClaims.data.category_id
         })
         lastLoginIdentity.value = {
           provider: newClaims.data.provider,

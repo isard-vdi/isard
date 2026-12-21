@@ -6,10 +6,11 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { jwtDecode } from 'jwt-decode'
 import GuacamoleCommon from '@isard/guacamole-common-js'
 import type { Client, Status, Tunnel } from 'guacamole-common-js'
-import { userOwnsDesktop } from '@/gen/oas/apiv4'
+import { getUserConfig, userOwnsDesktop } from '@/gen/oas/apiv4'
 import { createClient, createConfig } from '@/gen/oas/apiv4/client'
 import { Guacamole, GuacamoleStatus, type GuacamoleViewer } from '@/components/guacamole'
 import { DesktopTimeoutModal } from '@/components/modal'
+import { ensureFaroInitialized } from '@/lib/faro-hook'
 import { RdpConnectionState } from '@/lib/guacamole/states'
 import { clearViewerToken, setViewerToken } from '@/lib/viewers'
 import { createSocket } from '@/services/socket'
@@ -229,9 +230,17 @@ const onPageHide = () => {
 
 const reload = () => window.location.reload()
 
+// The router only initialises Faro on private routes, and this viewer opens in its own tab.
+const initFaro = async () => {
+  if (!token.value || directViewer.value) return
+  const { data } = await getUserConfig({ client: viewerClient })
+  if (data?.faro) await ensureFaroInitialized(data.faro)
+}
+
 onMounted(() => {
   window.addEventListener('pagehide', onPageHide)
   startViewer()
+  void initFaro().catch(() => undefined)
 })
 
 onBeforeUnmount(() => {

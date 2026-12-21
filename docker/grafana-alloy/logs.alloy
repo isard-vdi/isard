@@ -20,7 +20,7 @@ loki.source.file "logs_varlogs_varlogs" {
 }
 
 loki.process "containers" {
-	forward_to = [loki.write.monitor.receiver]
+	forward_to = [loki.write.monitor.receiver, loki.process.viewer_latency.receiver]
 
 	stage.json {
 		expressions = {
@@ -71,6 +71,120 @@ loki.process "containers" {
 	stage.static_labels {
 		values = {
 			domain = sys.env("DOMAIN"),
+		}
+	}
+}
+
+// Viewer connection metrics from the HAProxy lines. Metrics inherit the entry
+// labels, so this runs apart from "containers" and forwards nothing to Loki.
+loki.process "viewer_latency" {
+	forward_to = []
+
+	stage.match {
+		selector = "{container_name=~\"isard-(portal|video)\"} |~ \"\\\"viewer\\\": \\\"[a-z]\""
+
+		stage.json {
+			expressions = {
+				backend       = "",
+				client_rtt_ms = "",
+				frontend      = "",
+				lost          = "",
+				retrans       = "",
+				rtt_ms        = "",
+				term          = "",
+				viewer        = "",
+			}
+		}
+
+		// Inner HTTP lines carry the RTT at connection start; the gateway has only the outer line.
+		stage.template {
+			source   = "viewer_rtt_ms"
+			template = "{{ if .client_rtt_ms }}{{ .client_rtt_ms }}{{ else if eq .backend \"be_isard-rdpgw\" }}{{ .rtt_ms }}{{ end }}"
+		}
+
+		stage.template {
+			source   = "viewer_rtt_seconds"
+			template = "{{ if .viewer_rtt_ms }}{{ divf .viewer_rtt_ms 1000 }}{{ end }}"
+		}
+
+		stage.template {
+			source   = "viewer_connection"
+			template = "{{ if .viewer_rtt_ms }}1{{ end }}"
+		}
+
+		stage.template {
+			source   = "viewer_slow"
+			template = "{{ if and .viewer_rtt_ms (gt (float64 .viewer_rtt_ms) (float64 \"" + coalesce(sys.env("VIEWER_SLOW_RTT_MS"), "120") + "\")) }}1{{ end }}"
+		}
+
+		stage.template {
+			source   = "viewer_aborted"
+			template = "{{ if and .viewer_rtt_ms .term (not (hasPrefix \"-\" .term)) }}1{{ end }}"
+		}
+
+		stage.labels {
+			values = {
+				backend  = "",
+				frontend = "",
+				viewer   = "",
+			}
+		}
+
+		stage.label_keep {
+			values = ["backend", "frontend", "viewer"]
+		}
+
+		stage.metrics {
+			metric.histogram {
+				name              = "viewer_client_rtt_seconds"
+				description       = "Client RTT of viewer connections, measured by HAProxy when the connection starts"
+				source            = "viewer_rtt_seconds"
+				buckets           = [0.02, 0.03, 0.04, 0.06, 0.08, 0.12, 0.2, 0.4, 1]
+				max_idle_duration = "24h"
+			}
+
+			metric.counter {
+				name              = "viewer_connections_total"
+				description       = "Viewer connections"
+				source            = "viewer_connection"
+				value             = "1"
+				action            = "inc"
+				max_idle_duration = "24h"
+			}
+
+			metric.counter {
+				name              = "viewer_slow_connections_total"
+				description       = "Viewer connections whose client RTT is above VIEWER_SLOW_RTT_MS"
+				source            = "viewer_slow"
+				value             = "1"
+				action            = "inc"
+				max_idle_duration = "24h"
+			}
+
+			metric.counter {
+				name              = "viewer_aborted_total"
+				description       = "Viewer connections that did not end with a normal close"
+				source            = "viewer_aborted"
+				value             = "1"
+				action            = "inc"
+				max_idle_duration = "24h"
+			}
+
+			metric.counter {
+				name              = "viewer_retransmits_total"
+				description       = "TCP retransmits of the outer client connection of the viewers HAProxy can type"
+				source            = "retrans"
+				action            = "add"
+				max_idle_duration = "24h"
+			}
+
+			metric.counter {
+				name              = "viewer_lost_total"
+				description       = "TCP packets lost on the outer client connection of the viewers HAProxy can type"
+				source            = "lost"
+				action            = "add"
+				max_idle_duration = "24h"
+			}
 		}
 	}
 }

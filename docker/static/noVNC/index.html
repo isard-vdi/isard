@@ -300,15 +300,31 @@
             }
         }
 
+        function getViewerSession() {
+            let id
+            try {
+                id = sessionStorage.getItem('viewerSession')
+            } catch (e) {}
+            if (!id) {
+                id = window.crypto && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36)
+                try {
+                    sessionStorage.setItem('viewerSession', id)
+                } catch (e) {}
+            }
+            return id
+        }
+
+        const viewerSession = getViewerSession()
+
         // taken from https://ankitbko.github.io/blog/2022/06/websocket-latency/
         function connQuality(host, port) {
             let client = new WebSocket('wss://' + host + port + '/conn-quality');
 
             client.addEventListener("open", () => {
-                client.send(JSON.stringify({ "type": "start" }))
+                client.send(JSON.stringify({ "type": "start", "session": viewerSession }))
 
                 const interval = setInterval(() => {
-                    client.send(JSON.stringify({ "type": "start" }))
+                    client.send(JSON.stringify({ "type": "start", "session": viewerSession }))
                 }, 5000)
             });
 
@@ -329,7 +345,7 @@
                         return
                     }
 
-                    client.send(JSON.stringify({ type: 'ack', server_ts: data.server_ts, client_ts: performance.now() }))
+                    client.send(JSON.stringify({ type: 'ack', server_ts: data.server_ts, client_ts: performance.now(), session: viewerSession }))
                 }
             });
         }
@@ -356,8 +372,8 @@
         connQuality(host, port)
 
         // Build the websocket URL used to connect
-        let wsURL = 'wss://' + host + port + '/' + vmHost + '/' + vmPort + '/' + securityToken
-        let spiceWsURL = 'wss://' + host + port + '/' + vmHost + '/' + (vmPort - 2) + '/' + securityToken
+        let wsURL = 'wss://' + host + port + '/' + vmHost + '/' + vmPort + '/' + securityToken + '?session=' + viewerSession
+        let spiceWsURL = 'wss://' + host + port + '/' + vmHost + '/' + (vmPort - 2) + '/' + securityToken + '?session=' + viewerSession
 
         // Create the spice client for resize
         let spiceClient = new SpiceClient(spiceWsURL, password, "EMPTYCANVAS", function(client) {

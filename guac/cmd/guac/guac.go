@@ -263,6 +263,8 @@ func main() {
 		}
 	})
 
+	go serveMetrics()
+
 	logrus.Println("Serving on http://127.0.0.1:4567")
 
 	s := &http.Server{
@@ -274,6 +276,21 @@ func main() {
 	}
 	if err := s.ListenAndServe(); err != nil {
 		logrus.Fatalf("serve: %v", err)
+	}
+}
+
+// serveMetrics exposes the tunnel metrics on an internal port, away from the routes the proxy publishes.
+func serveMetrics() {
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", guac.MetricsHandler())
+
+	s := &http.Server{
+		Addr:              ":9090",
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	if err := s.ListenAndServe(); err != nil {
+		logrus.Errorf("serve metrics: %v", err)
 	}
 }
 

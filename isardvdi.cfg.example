@@ -1025,6 +1025,16 @@ WG_GUESTS_RESERVED_HOSTS=20
 #   HOST_JOURNAL_EXTRA_DROP="Reloading|nothing to do"
 #HOST_JOURNAL_EXTRA_DROP=""
 
+# ------ Viewer latency ------------------------------------------------
+#
+# Client RTT (ms) above which a viewer connection counts as slow in the
+# viewer_slow_connections_total metric and the "Viewer latency" panels.
+#VIEWER_SLOW_RTT_MS=120
+
+# Viewer connections in 15 minutes from which the ViewerSlowConnections Grafana
+# alert is evaluated. Raise it on installations with many users.
+#VIEWER_SLOW_MIN_CONNECTIONS=10
+
 # ------ Central monitor ---------------
 #
 # Sends the minimum data contract (docker/grafana-alloy/central.alloy) to the

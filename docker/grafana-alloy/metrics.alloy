@@ -213,14 +213,30 @@ prometheus.scrape "metrics_alloy" {
 	scrape_interval = "30s"
 }
 
-// Only what says whether this host's telemetry is reaching the monitor.
+// What says whether this host's telemetry is reaching the monitor, and the viewer metrics from logs.alloy.
 prometheus.relabel "alloy_self" {
 	forward_to = [prometheus.relabel.process_metrics_containers.receiver]
 
 	rule {
+		action        = "replace"
+		source_labels = ["__name__"]
+		regex         = "loki_process_custom_viewer_.*"
+		target_label  = "component_id"
+		replacement   = ""
+	}
+
+	rule {
+		action        = "replace"
+		source_labels = ["__name__"]
+		regex         = "loki_process_custom_viewer_.*"
+		target_label  = "component_path"
+		replacement   = ""
+	}
+
+	rule {
 		action        = "keep"
 		source_labels = ["__name__"]
-		regex         = "alloy_build_info|prometheus_remote_storage_(samples_total|samples_failed_total|samples_dropped_total|samples_pending|highest_timestamp_in_seconds|queue_highest_sent_timestamp_seconds)|loki_write_(sent_entries_total|dropped_entries_total)"
+		regex         = "alloy_build_info|prometheus_remote_storage_(samples_total|samples_failed_total|samples_dropped_total|samples_pending|highest_timestamp_in_seconds|queue_highest_sent_timestamp_seconds)|loki_write_(sent_entries_total|dropped_entries_total)|loki_process_custom_viewer_(client_rtt_seconds_(bucket|sum|count)|connections_total|slow_connections_total|aborted_total|retransmits_total|lost_total)"
 	}
 }
 
@@ -230,7 +246,7 @@ discovery.relabel "containers_with_metrics" {
 	rule {
 		action        = "keep"
 		source_labels = ["__meta_docker_container_name"]
-		regex         = "/isard-(loki|pyroscope|stats-go|stats-rethinkdb|portal|video|monitor-proxy|monitor-gate|vmalert|grafana)"
+		regex         = "/isard-(loki|pyroscope|stats-go|stats-rethinkdb|portal|video|monitor-proxy|monitor-gate|vmalert|grafana|websockify|guac)"
 	}
 
 	rule {
@@ -283,11 +299,11 @@ discovery.relabel "containers_with_metrics" {
 		replacement   = "/monitor/metrics"
 	}
 
-	// HAProxy
+	// HAProxy, and the viewer proxies' internal metrics listener
 	rule {
 		action        = "replace"
 		source_labels = ["__meta_docker_container_name", "__address__"]
-		regex         = "/isard-(portal|video|monitor-proxy|monitor-gate);([^:]+):.*"
+		regex         = "/isard-(portal|video|monitor-proxy|monitor-gate|websockify|guac);([^:]+):.*"
 		target_label  = "__address__"
 		replacement   = "${2}:9090"
 	}

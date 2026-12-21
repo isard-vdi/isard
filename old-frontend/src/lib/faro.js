@@ -107,6 +107,7 @@ export function setFaroUser (user) {
   }
   const attributes = { role: user.role }
   if (user.sessionId) attributes.sessionId = user.sessionId
+  if (user.category) attributes.category = user.category
   faro.api.setUser({ id: user.id, attributes })
 }
 

@@ -28,6 +28,7 @@ fi
 # the alerting files that declare one only ship when Telegram is configured.
 # The same conditions are evaluated by vmalert (docker/vmalert/rules).
 if [ -z "$GRAFANA_TELEGRAM_TOKEN" ] || [ -z "$GRAFANA_TELEGRAM_CHAT_ID" ]; then
+    rm -f "$PROV/alerting/viewer_latency.yaml"
     rm -f "$PROV/alerting/storage_governor.yaml"
     rm -f "$PROV/alerting/waf_realuser_block.yaml"
     rm -f "$PROV/alerting/orchestrator_scale_up.yaml"
@@ -40,6 +41,7 @@ else
     for f in "$PROV"/alerting/*.yaml; do
         [ -e "$f" ] && sed -i "s|\${GRAFANA_TELEGRAM_CHAT_ID}|\"${GRAFANA_TELEGRAM_CHAT_ID}\"|g" "$f"
     done
+    sed -i "s|\${VIEWER_SLOW_MIN_CONNECTIONS}|${VIEWER_SLOW_MIN_CONNECTIONS:-10}|g" "$PROV/alerting/viewer_latency.yaml"
 fi
 
 # Grafana checks the IsardVDI session JWT against this key. An empty secret

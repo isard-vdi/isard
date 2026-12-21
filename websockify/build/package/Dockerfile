@@ -20,7 +20,7 @@ COPY websockify /build/websockify
 
 WORKDIR /build/websockify
 
-RUN CGO_ENABLED=0 go build -o bin/websockify cmd/websockify/main.go
+RUN CGO_ENABLED=0 go build -o bin/websockify ./cmd/websockify
 
 
 #

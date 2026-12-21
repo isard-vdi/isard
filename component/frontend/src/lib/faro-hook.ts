@@ -2,6 +2,7 @@ export interface FaroUser {
   id: string
   role: string
   sessionId?: string
+  category?: string
 }
 
 let userImpl: ((user: FaroUser | null) => void) | null = null
@@ -78,6 +79,19 @@ export interface FaroApiEvent {
   duration_ms: number
   request_id?: string
   response_size?: number
+}
+
+let measurementImpl: ((type: string, values: Record<string, number>) => void) | null = null
+
+/** No-op until `initFaro` runs or when Faro is disabled. */
+export function setFaroMeasurement(type: string, values: Record<string, number>): void {
+  if (measurementImpl) measurementImpl(type, values)
+}
+
+export function registerFaroMeasurementHandler(
+  fn: (type: string, values: Record<string, number>) => void
+): void {
+  measurementImpl = fn
 }
 
 let apiEventImpl: ((info: FaroApiEvent) => void) | null = null

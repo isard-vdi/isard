@@ -3,9 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const pushEvent = vi.fn()
 const setView = vi.fn()
 const setUser = vi.fn()
+const pushMeasurement = vi.fn()
 
 vi.mock('@grafana/faro-web-sdk', () => ({
-  initializeFaro: () => ({ api: { pushEvent, setView, setUser, pushError: vi.fn() } }),
+  initializeFaro: () => ({
+    api: { pushEvent, setView, setUser, pushMeasurement, pushError: vi.fn() }
+  }),
   getWebInstrumentations: () => [],
   // eslint-disable-next-line @typescript-eslint/no-extraneous-class -- deliberately empty test double for the constructible `ConsoleInstrumentation` export
   ConsoleInstrumentation: class {},
@@ -174,12 +177,17 @@ describe('user identity', () => {
     const { setFaroUser } = await import('./faro-hook')
     const { initFaro } = await import('./faro')
 
-    setFaroUser({ id: 'local-default-admin-admin', role: 'admin', sessionId: 'abc123' })
+    setFaroUser({
+      id: 'local-default-admin-admin',
+      role: 'admin',
+      sessionId: 'abc123',
+      category: 'default'
+    })
     initFaro('/faro/collect')
 
     expect(setUser).toHaveBeenLastCalledWith({
       id: 'local-default-admin-admin',
-      attributes: { role: 'admin', sessionId: 'abc123' }
+      attributes: { role: 'admin', sessionId: 'abc123', category: 'default' }
     })
   })
 
@@ -291,5 +299,33 @@ describe('request_failed status', () => {
     const completed = pushEvent.mock.calls.filter(([name]) => name === 'request_completed')
     expect(completed).toHaveLength(1)
     expect(completed[0][1].status).toBeUndefined()
+  })
+})
+
+describe('measurements', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    pushMeasurement.mockClear()
+  })
+
+  it('does nothing before initFaro', async () => {
+    const { setFaroMeasurement } = await import('./faro-hook')
+
+    setFaroMeasurement('rdp_sync_delay', { samples: 1 })
+
+    expect(pushMeasurement).not.toHaveBeenCalled()
+  })
+
+  it('pushes the measurement once Faro is initialised', async () => {
+    const { initFaro } = await import('./faro')
+    const { setFaroMeasurement } = await import('./faro-hook')
+    initFaro('/faro/collect')
+
+    setFaroMeasurement('rdp_sync_delay', { samples: 3, delay_median_ms: 12 })
+
+    expect(pushMeasurement).toHaveBeenCalledWith({
+      type: 'rdp_sync_delay',
+      values: { samples: 3, delay_median_ms: 12 }
+    })
   })
 })

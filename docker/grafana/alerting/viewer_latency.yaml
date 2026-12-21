@@ -1,0 +1,87 @@
+apiVersion: 1
+
+# docker/grafana/run.sh removes this file without a Telegram token.
+contactPoints:
+  - orgId: 1
+    name: viewer-latency-telegram
+    receivers:
+      - uid: viewer-latency-telegram
+        type: telegram
+        settings:
+          bottoken: ${GRAFANA_TELEGRAM_TOKEN}
+          chatid: ${GRAFANA_TELEGRAM_CHAT_ID}
+          parse_mode: None
+        disableResolveMessage: false
+
+groups:
+  - orgId: 1
+    name: viewer-latency
+    folder: Alerts
+    interval: 1m
+    rules:
+      - uid: viewer-slow-connections
+        title: ViewerSlowConnections
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+          service: isard-portal
+          area: viewers
+        annotations:
+          summary: Many viewer connections have a slow client network on {{ $labels.domain }}
+          description: >-
+            {{ $values.B }} % of the viewer connections of the last 15m on
+            {{ $labels.domain }} had a client RTT above VIEWER_SLOW_RTT_MS (120 ms
+            by default). Evaluated only from VIEWER_SLOW_MIN_CONNECTIONS connections on.
+            Users feel the desktop lag. Open the Viewer latency row of the
+            IsardVDI User Experience dashboard: one viewer type alone points to
+            its network path, all of them to the users' networks or the uplink.
+        notification_settings:
+          receiver: viewer-latency-telegram
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: PBFA97CFB590B2093
+            model:
+              refId: A
+              editorMode: code
+              expr: >-
+                100 * sum by (domain)(increase(loki_process_custom_viewer_slow_connections_total[15m]))
+                / (sum by (domain)(increase(loki_process_custom_viewer_connections_total[15m])) >= ${VIEWER_SLOW_MIN_CONNECTIONS})
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 900
+              to: 0
+            model:
+              refId: B
+              type: reduce
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+          - refId: C
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 900
+              to: 0
+            model:
+              refId: C
+              type: threshold
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              conditions:
+                - type: query
+                  evaluator:
+                    type: gt
+                    params: [20]

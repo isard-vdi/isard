@@ -12,6 +12,8 @@ import type {
   Tunnel
 } from 'guacamole-common-js'
 import { GuacMouse } from '@/lib/guacamole/mouse'
+import { createSyncDelay } from '@/lib/guacamole/syncDelay'
+import { setFaroMeasurement } from '@/lib/faro-hook'
 import { createClipboard, type GuacamoleClipboard } from '@/lib/guacamole/clipboard'
 import { cn } from '@/lib/utils'
 
@@ -272,6 +274,10 @@ const connect = (screenElm: HTMLElement) => {
   client.onerror = onClientError
   client.onargv = onArgv
   client.onclipboard = clipboard.onClipboard
+  const syncDelay = createSyncDelay((summary) =>
+    setFaroMeasurement('rdp_sync_delay', { ...summary })
+  )
+  client.onsync = (timestamp) => syncDelay(timestamp)
 
   display = client.getDisplay()
   // guacd reports CONNECTED before the guest has negotiated; only a sized display proves it did.
@@ -350,6 +356,7 @@ onBeforeUnmount(() => {
   }
   if (client) {
     client.onstatechange = client.onerror = client.onargv = client.onclipboard = null
+    client.onsync = null
     client.disconnect()
   }
 
