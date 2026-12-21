@@ -7,6 +7,7 @@ Run locally:
 import logging
 import threading
 import time
+from pathlib import Path
 
 import pytest
 from isardvdi_hypervisor.gpu_discovery import (
@@ -15,6 +16,7 @@ from isardvdi_hypervisor.gpu_discovery import (
     _check_gpu_tooling,
     _classify_sriov_state,
     _cycle_sriov_vfs,
+    _nvlink_topology,
     _running_qemu_pids,
     _sriov_manage_usable,
     _vf_vgpu_types_settled,
@@ -1532,3 +1534,89 @@ def test_nothing_at_all_is_refused(monkeypatch):
     assert gd.machine_types_report_is_usable(None) is False
     assert gd.machine_types_report_is_usable({}) is False
     assert gd.machine_types_report_is_usable({"machines": []}) is False
+
+
+_NVLINK_FIXTURE = (
+    Path(__file__).resolve().parent / "fixtures" / "nvlink_r_h200nvl_3pairs.txt"
+)
+
+
+def _all_gpus(bdf):
+    return True
+
+
+def test_nvlink_topology_of_three_bridged_pairs():
+    topo = _nvlink_topology(_NVLINK_FIXTURE.read_text(), is_gpu=_all_gpus)
+    peers = {uuid[4:12]: t["peers"] for uuid, t in topo.items()}
+    assert peers == {
+        "00000001": ["0000:04:00.0"],
+        "00000002": ["0000:03:00.0"],
+        "00000003": ["0000:64:00.0"],
+        "00000004": ["0000:63:00.0"],
+        "00000005": ["0000:86:00.0"],
+        "00000006": ["0000:85:00.0"],
+    }
+    assert not any(t["switch"] for t in topo.values())
+
+
+def test_nvlink_inactive_links_and_unbridged_gpus_report_nothing():
+    text = (
+        "GPU 0: NVIDIA H200 NVL (UUID: GPU-a)\n"
+        "\t Link 0: <inactive>\n"
+        "GPU 1: NVIDIA L40S (UUID: GPU-b)\n"
+    )
+    assert _nvlink_topology(text, is_gpu=_all_gpus) == {}
+
+
+def test_nvlink_four_way_bridge():
+    lines = []
+    bdfs = ["0000:03:00.0", "0000:04:00.0", "0000:05:00.0", "0000:06:00.0"]
+    for i, own in enumerate(bdfs):
+        lines.append(f"GPU {i}: NVIDIA H200 NVL (UUID: GPU-{i})")
+        for link, peer in enumerate(b for b in bdfs if b != own):
+            lines.append(f"\t Link {link}: Remote Device {peer.upper()}: Link {link}")
+    topo = _nvlink_topology("\n".join(lines), is_gpu=_all_gpus)
+    assert topo["GPU-0"]["peers"] == bdfs[1:]
+    assert len(topo) == 4
+
+
+def test_nvlink_to_a_switch_is_flagged_not_dropped():
+    text = (
+        "GPU 0: NVIDIA H100 80GB HBM3 (UUID: GPU-a)\n"
+        "\t Link 0: Remote Device 00000000:C4:00.0: Link 22\n"
+        "\t Link 1: Remote Device 00000000:C5:00.0: Link 10\n"
+    )
+    topo = _nvlink_topology(text, is_gpu=lambda bdf: False)
+    assert topo == {"GPU-a": {"peers": [], "switch": True}}
+
+
+def test_is_gpu_function_reads_vendor_and_class(tmp_path, monkeypatch):
+    import isardvdi_hypervisor.gpu_discovery as gd
+
+    for bdf, cls in (("0000:03:00.0", "0x030200"), ("0000:c4:00.0", "0x068000")):
+        (tmp_path / bdf).mkdir()
+        (tmp_path / bdf / "vendor").write_text("0x10de\n")
+        (tmp_path / bdf / "class").write_text(cls + "\n")
+    monkeypatch.setattr(gd, "_SYSFS_PCI_BASE", str(tmp_path))
+    assert gd._is_gpu_function("0000:03:00.0") is True
+    assert gd._is_gpu_function("0000:c4:00.0") is False
+    assert gd._is_gpu_function("0000:ff:00.0") is False
+
+
+def test_nvlink_topology_is_empty_when_nvidia_smi_fails(monkeypatch):
+    import subprocess as sp
+
+    import isardvdi_hypervisor.gpu_discovery as gd
+
+    monkeypatch.setattr(
+        gd.subprocess,
+        "run",
+        lambda *a, **k: sp.CompletedProcess(a, 9, stdout="", stderr="boom"),
+    )
+    assert gd._get_nvlink_topology() == {}
+
+    def _missing(*a, **k):
+        raise FileNotFoundError("nvidia-smi")
+
+    monkeypatch.setattr(gd.subprocess, "run", _missing)
+    assert gd._get_nvlink_topology() == {}

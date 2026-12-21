@@ -3,6 +3,7 @@ import time
 from datetime import datetime
 
 import pytz
+from isardvdi_common.lib.gpu_nvlink import reservable_total_units
 from isardvdi_common.lib.gpu_pool_policy import (
     PLACEMENT_DEFAULT,
     apply_pending,
@@ -1075,6 +1076,67 @@ def _host_rr_cursor(hyper, rr_last):
     return max(stamps, key=stamps.get) if stamps else None
 
 
+def _planned_cards_now(reservable_id):
+    """Card sets planned now for ``reservable_id`` and cards planned for others."""
+    now = datetime.now(pytz.utc)
+    with rethink_conn() as r_conn:
+        plans = list(
+            r.table("resource_planner")
+            .filter((r.row["start"] <= now) & (r.row["end"] >= now))
+            .pluck("item_id", "item_ids", "subitem_id")
+            .run(r_conn)
+        )
+        card_ids = {c for p in plans for c in (p.get("item_ids") or [p["item_id"]])}
+        devices = {
+            g["id"]: g.get("physical_device")
+            for g in r.table("gpus")
+            .get_all(r.args(sorted(card_ids)))
+            .pluck("id", "physical_device")
+            .run(r_conn)
+        }
+    here, elsewhere = [], set()
+    for plan in plans:
+        cards = {devices.get(c) for c in (plan.get("item_ids") or [plan["item_id"]])}
+        cards.discard(None)
+        if plan["subitem_id"] == reservable_id:
+            here.append(cards)
+        else:
+            elsewhere |= cards
+    return here, elsewhere
+
+
+def _group_card_selection(h, fc):
+    pci, gpu_id, mdev_uuid, mig, _nn, framework, vf_bdf, _free = fc
+    pci_sysfs = pci[4:].replace("_", ":", 2)
+    pci_sysfs = pci_sysfs[: len(pci_sysfs) - 2] + "." + pci_sysfs[-1]
+    companion = []
+    try:
+        with rethink_conn() as r_conn:
+            companion = (
+                r.table("vgpus")
+                .get(gpu_id)
+                .pluck({"info": "companion_pci_bdfs"})
+                .run(r_conn)
+                .get("info", {})
+                .get("companion_pci_bdfs")
+                or []
+            )
+    except Exception:
+        companion = []
+    return {
+        "uuid": mdev_uuid,
+        "gpu_id": gpu_id,
+        "pci_bus_id": pci,
+        "gpu_numa_node": (h.get("pci_devices") or {})
+        .get(pci_sysfs, {})
+        .get("numa_node"),
+        "mig": mig,
+        "framework": framework,
+        "vf_bdf": vf_bdf,
+        "companion_pci_bdfs": companion,
+    }
+
+
 def get_hypers_gpu_online(
     id_pool="default",
     forced_hyp=None,
@@ -1154,19 +1216,25 @@ def get_hypers_gpu_online(
     # the bare suffix but belonging to a different variant (or the unqualified
     # pool). gpus.physical_device equals the vgpus card id rebuilt as gpu_id_k
     # below. (Symmetric: an unqualified profile only matches unqualified cards.)
+    groups_by_card = {}
     _rc = new_rethink_connection()
     try:
-        eligible_cards = {
-            g["physical_device"]
+        eligible_rows = [
+            g
             for g in r.table("gpus")
             .filter(
                 lambda g: g["profiles_enabled"]
                 .default([])
                 .contains(gpu_brand_model_profile)
             )
-            .pluck("physical_device")
+            .pluck("physical_device", "nvlink_group")
             .run(_rc)
             if g.get("physical_device")
+        ]
+        eligible_cards = {g["physical_device"] for g in eligible_rows}
+        groups_by_card = {
+            g["physical_device"]: tuple(sorted(g.get("nvlink_group") or []))
+            for g in eligible_rows
         }
     except Exception:
         eligible_cards = None  # query failed -> don't over-restrict (fail open)
@@ -1177,20 +1245,26 @@ def get_hypers_gpu_online(
     from engine.models import _gpu_card_pending
 
     placement_mode = PLACEMENT_DEFAULT
+    group_size = None
     _rc = new_rethink_connection()
     try:
         _res = (
             r.table("reservables_vgpus")
             .get(gpu_brand_model_profile)
             .default({})
-            .pluck("placement")
+            .pluck("placement", "group_size")
             .run(_rc)
         )
         placement_mode = (_res or {}).get("placement") or PLACEMENT_DEFAULT
-    except Exception:
-        placement_mode = PLACEMENT_DEFAULT
+        group_size = (_res or {}).get("group_size")
+    except Exception as e:
+        logs.workers.error(
+            f"Refusing to place {gpu_brand_model_profile}: its group size could not be read: {e}"
+        )
+        return []
     finally:
         close_rethink_connection(_rc)
+    planned_here, planned_elsewhere = _planned_cards_now(gpu_brand_model_profile)
     rr_last = (
         _vgpus_rr_last(gpu_brand_model_profile)
         if placement_mode == "round_robin"
@@ -1279,6 +1353,8 @@ def get_hypers_gpu_online(
             # to the historical model-only match rather than refuse every start.
             if eligible_cards is not None and gpu_id_k not in eligible_cards:
                 continue
+            if gpu_id_k in planned_elsewhere:
+                continue
             gpu_profile_active, mdevs, changing_to_profile = get_vgpus_mdevs(
                 gpu_id_k, gpu_profile
             )
@@ -1365,19 +1441,42 @@ def get_hypers_gpu_online(
                 _entries, placement_mode, _host_rr_cursor(h, rr_last)
             )
             chosen = _picked["_fc"] if _picked else candidates[0]
+            group_fcs = None
+            if group_size:
+                from engine.models._gpu_group_placement import choose_group
+
+                by_id = {fc[1]: fc for fc in free_cards}
+                ordered = [fc[1] for fc in candidates] + [
+                    fc[1] for fc in free_cards if fc not in candidates
+                ]
+                group = choose_group(
+                    ordered,
+                    groups_by_card,
+                    group_size,
+                    preferred=planned_here,
+                    forbidden=planned_elsewhere,
+                    mode=placement_mode,
+                    cursor=_host_rr_cursor(h, rr_last),
+                )
+                if group:
+                    group_fcs = [by_id[c] for c in group]
+                    chosen = group_fcs[0]
+                else:
+                    chosen = None
             # MIG-backed mdevs need display='off' in the guest XML; carry the
             # per-mdev flag to the XML builder.
-            (
-                pci,
-                gpu_id,
-                mdev_uuid,
-                selected_mig,
-                _chosen_nn,
-                selected_framework,
-                selected_vf_bdf,
-                _free_count,
-            ) = chosen
-            hyper_with_free_uuid = True
+            if chosen is not None:
+                (
+                    pci,
+                    gpu_id,
+                    mdev_uuid,
+                    selected_mig,
+                    _chosen_nn,
+                    selected_framework,
+                    selected_vf_bdf,
+                    _free_count,
+                ) = chosen
+                hyper_with_free_uuid = True
         if hyper_with_free_uuid:
             logs.workers.info(
                 f"hypervisor with available profile gpu: {h['id']}, uuid_selected: {mdev_uuid}, "
@@ -1446,6 +1545,10 @@ def get_hypers_gpu_online(
                     },
                 }
             )
+            if group_fcs:
+                hypervisors_with_available_profile[-1]["gpu_selected"][
+                    "group_cards"
+                ] = [_group_card_selection(h, fc) for fc in group_fcs]
 
     if not len(hypervisors_with_available_profile):
         # Expected at-capacity condition (all matching cards' mdevs reserved or
@@ -1997,17 +2100,17 @@ def update_db_hyp_nvidia_info(hyp_id, d_info_nvidia):
                         )
                         if not surv:
                             continue
-                        cards = (
+                        cards = list(
                             r.table("gpus")
                             .filter(
                                 lambda g: g["profiles_enabled"].contains(reservable_id)
                                 & g["physical_device"].default(None).ne(None)
                             )
-                            .count()
+                            .pluck("id", "physical_device", "nvlink_group")
                             .run(r_conn)
                         )
                         r.table("reservables_vgpus").get(reservable_id).update(
-                            {"total_units": cards * (surv.get("units") or 0)}
+                            {"total_units": reservable_total_units(surv, cards)}
                         ).run(r_conn)
 
     return applied_flags
@@ -2036,6 +2139,8 @@ def get_vgpu(vgpu_id):
 
 
 def get_vgpu_actual_profile(vgpu_id):
+    from isardvdi_common.models.planning import group_plans_led_elsewhere
+
     start = datetime.now(pytz.utc).strftime("%Y-%m-%dT%H:%M%z")
 
     with rethink_conn() as r_conn:
@@ -2054,6 +2159,7 @@ def get_vgpu_actual_profile(vgpu_id):
             data = list(
                 r.table("resource_planner")
                 .get_all(gpu["id"], index="item_id")
+                .union(group_plans_led_elsewhere(gpu["id"]))
                 .filter(
                     r.row["start"]
                     <= datetime.strptime(start, "%Y-%m-%dT%H:%M%z").astimezone(pytz.UTC)

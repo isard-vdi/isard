@@ -30,7 +30,8 @@ def _load(engine_client, rows):
     picked = []
     for node in ast.walk(_TREE):
         if isinstance(node, ast.FunctionDef) and (
-            node.name in _WANTED or node.name.startswith("_qmp_")
+            node.name in _WANTED
+            or node.name.startswith(("_qmp_", "_job_card_ids", "_started_domains"))
         ):
             picked.append(node)
         elif isinstance(node, ast.Assign) and any(

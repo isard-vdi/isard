@@ -19,6 +19,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from datetime import datetime
+from typing import List, Optional
 from uuid import uuid4
 
 from isardvdi_common.connections.rethink_custom_base_factory import RethinkCustomBase
@@ -36,6 +37,42 @@ class ResourcePlannerModel(BaseModel):
     user_id: str
     event_type: str
     units: int
+    item_ids: Optional[List[str]] = None
+
+
+def plan_card_ids(plan):
+    """Every card a plan occupies: ``item_ids`` when it spans a group."""
+    return list(plan.get("item_ids") or [plan["item_id"]])
+
+
+def group_reservables_exist(rdb=r):
+    """True while some reservable spans more than one card."""
+    return (
+        rdb.table("reservables_vgpus")
+        .filter(lambda res: res["group_size"].default(1) > 1)
+        .is_empty()
+        .not_()
+    )
+
+
+def group_plans_led_elsewhere(item_id, rdb=r):
+    """Group plans that occupy ``item_id`` while another card leads them."""
+    # branch is lazy: with no group reservable the item_ids index is never read
+    return group_reservables_exist(rdb).branch(
+        rdb.table("resource_planner")
+        .get_all(item_id, index="item_ids")
+        .filter(lambda plan: plan["item_id"] != item_id),
+        rdb.expr([]),
+    )
+
+
+def plans_touching_card(item_id):
+    """Every ``resource_planner`` row that occupies ``item_id``."""
+    return (
+        r.table("resource_planner")
+        .get_all(item_id, index="item_id")
+        .union(group_plans_led_elsewhere(item_id))
+    )
 
 
 class ResourcePlanner(RethinkCustomBase):
@@ -51,8 +88,7 @@ class ResourcePlanner(RethinkCustomBase):
     def get_plans(cls, item_id, start, end):
         with cls._rdb_context():
             return list(
-                r.table(cls._rdb_table)
-                .get_all(item_id, index="item_id")
+                plans_touching_card(item_id)
                 .filter(r.row["start"] <= end)
                 .filter(r.row["end"] >= start)
                 .run(cls._rdb_connection)

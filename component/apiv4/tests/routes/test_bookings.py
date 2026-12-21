@@ -439,6 +439,30 @@ def test_get_reservable_items(monkeypatch, test_client):
     assert body["items"][0]["id"] == "gpu-1"
 
 
+def test_reservable_items_carry_the_nvlink_group(monkeypatch, test_client):
+    from isardvdi_common.lib.bookings.reservables import Reservables
+
+    card = {
+        **_stub_reservable_item("auto-hyp-pci_0000_03_00_0"),
+        "nvlink_group": ["hyp-pci_0000_03_00_0", "hyp-pci_0000_04_00_0"],
+        "nvlink_peers": [{"id": "auto-hyp-pci_0000_04_00_0", "name": "GPU 04"}],
+    }
+    del card["plans"]
+    monkeypatch.setattr(Reservables, "list_items", lambda self, t: [card])
+    monkeypatch.setattr(
+        "api.services.reservables.ReservableService._get_item_plans",
+        staticmethod(lambda r, t, i: {"current": 0, "active": False}),
+    )
+
+    response = test_client(url="/items/reservables/gpus", jwt=MockJWT())
+
+    assert response.status_code == 200
+    item = response.json()["items"][0]
+    assert item["nvlink_group"] == card["nvlink_group"]
+    assert item["nvlink_peers"] == card["nvlink_peers"]
+    assert item["nvlink_switch"] is False
+
+
 def test_list_reservable_profiles(monkeypatch, test_client):
     """GET /items/reservables/profiles/{type} — this route is
     registered BEFORE /items/reservables/{reservable_type}; if the
@@ -572,7 +596,9 @@ def test_enable_reservable_subitem(monkeypatch, test_client):
     jwt = MockJWT()
     captured = {}
 
-    def fake_enable(reservable_type, item_id, subitem_id, enabled, notify_user=False):
+    def fake_enable(
+        reservable_type, item_id, subitem_id, enabled, notify_user=False, **kwargs
+    ):
         captured["type"] = reservable_type
         captured["item_id"] = item_id
         captured["subitem_id"] = subitem_id
@@ -600,6 +626,26 @@ def test_enable_reservable_subitem(monkeypatch, test_client):
         "enabled": True,
         "notify_user": False,
     }
+
+
+def test_enable_a_group_reservable_passes_the_group_size(monkeypatch, test_client):
+    captured = {}
+    monkeypatch.setattr(
+        "api.services.reservables.ReservableService.enable_subitem",
+        staticmethod(lambda *a, **k: captured.update(k)),
+    )
+    url = "/item/reservable/enable/gpus/gpu-1/NVIDIA-H200NVL-passthrough~nvl2"
+
+    response = test_client(
+        url=url, method="PUT", body={"enabled": True, "group_size": 2}, jwt=MockJWT()
+    )
+    assert response.status_code == 200
+    assert captured["group_size"] == 2
+
+    response = test_client(
+        url=url, method="PUT", body={"enabled": True, "group_size": 1}, jwt=MockJWT()
+    )
+    assert response.status_code in (400, 422)
 
 
 def test_delete_planner_plan(monkeypatch, test_client):

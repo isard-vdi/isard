@@ -423,7 +423,8 @@ class BookingsProcessed(RethinkSharedConnection):
             if not plans or any(not v for v in plans.values()):
                 raise Error(
                     "conflict",
-                    "The booking does not fit in requested date",
+                    "The booking does not fit in requested date"
+                    + ReservablesPlannerProccess.other_variant_plans_hint(booking),
                     description_code="booking_does_not_fit_date",
                 )
 
@@ -433,15 +434,16 @@ class BookingsProcessed(RethinkSharedConnection):
             new_planning = []
             for k, v in plans.items():
                 for item in v:
-                    new_planning.append(
-                        {
-                            "plan_id": item["id"],
-                            "item_id": item["item_id"],
-                            "subitem_id": item["subitem_id"],
-                            "priority": priorities[item["subitem_id"]],
-                            "units_booked": item["units_booked"],
-                        }
-                    )
+                    entry = {
+                        "plan_id": item["id"],
+                        "item_id": item["item_id"],
+                        "subitem_id": item["subitem_id"],
+                        "priority": priorities[item["subitem_id"]],
+                        "units_booked": item["units_booked"],
+                    }
+                    if item.get("item_ids"):
+                        entry["item_ids"] = item["item_ids"]
+                    new_planning.append(entry)
 
             booking["plans"] = new_planning
             with cls._rdb_context():
@@ -844,7 +846,15 @@ class BookingsProcessed(RethinkSharedConnection):
                 .table("resource_planner")
                 .get_all(*plan_ids)
                 .merge(
-                    lambda plan: {"item": r.table("gpus").get(plan["item_id"])["name"]}
+                    lambda plan: {
+                        "item": r.table("gpus")
+                        .get_all(r.args(plan["item_ids"].default([plan["item_id"]])))[
+                            "name"
+                        ]
+                        .coerce_to("array")
+                        .reduce(lambda a, b: a.add(" + ", b))
+                        .default("[DELETED]")
+                    }
                 )
                 .run(cls._rdb_connection)
             )

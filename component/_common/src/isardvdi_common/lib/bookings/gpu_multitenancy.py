@@ -118,7 +118,7 @@ def filter_gpu_plans_by_category(plans, payload):
             visible = visible_gpu_card_ids(payload)
             if visible is None:
                 return plans
-        if plan.get("item_id") in visible:
+        if all(c in visible for c in plan.get("item_ids") or [plan.get("item_id")]):
             filtered.append(plan)
     return filtered
 
@@ -142,7 +142,10 @@ def own_category_gpu_plans_first(plans, payload):
         plans,
         key=lambda plan: not (
             plan.get("item_type") == "gpus"
-            and owners.get(plan.get("item_id")) == category_id
+            and all(
+                owners.get(c) == category_id
+                for c in plan.get("item_ids") or [plan.get("item_id")]
+            )
         ),
     )
 

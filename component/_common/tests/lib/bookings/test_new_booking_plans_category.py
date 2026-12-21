@@ -95,3 +95,21 @@ def test_owner_category_books_its_own_card_before_the_shared_one(planner):
 def test_category_without_a_card_still_books_the_shared_one(planner):
     planner(["cardG", "cardA"], visible={"cardG"}, owners={"cardA": "catA"})
     assert _book(USER_B) == ["cardG"]
+
+
+def test_a_group_plan_is_the_category_own_only_when_every_card_is(planner, monkeypatch):
+    planner(
+        [],
+        visible={"g1", "a1", "a2", "a3"},
+        owners={c: "catA" for c in "a1 a2 a3".split()},
+    )
+    plans = [
+        dict(_plan("a3"), id="plan-mixed", item_ids=["a3", "g1"]),
+        dict(_plan("a1"), id="plan-own", item_ids=["a1", "a2"]),
+    ]
+    monkeypatch.setattr(
+        ReservablesPlannerCompute,
+        "get_subitems_planning",
+        classmethod(lambda cls, subitems, *a, **k: [dict(p) for p in plans]),
+    )
+    assert _book({"role_id": "user", "category_id": "catA", "user_id": "u"}) == ["a1"]

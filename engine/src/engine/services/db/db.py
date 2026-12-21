@@ -10,6 +10,7 @@ from functools import wraps
 
 from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 from isardvdi_common.connections.rethink_shared_connection import make_query_observer
+from isardvdi_common.lib.gpu_nvlink import reservable_total_units
 from rethinkdb import r
 from rethinkdb.connection_pool import ThreadSafeConnectionPool
 
@@ -376,17 +377,17 @@ def cleanup_hypervisor_gpus(hyp_id: str):
                 surv = r.table("reservables_vgpus").get(reservable_id).run(conn)
                 if not surv:
                     continue
-                cards = (
+                cards = list(
                     r.table("gpus")
                     .filter(
                         lambda g: g["profiles_enabled"].contains(reservable_id)
                         & g["physical_device"].default(None).ne(None)
                     )
-                    .count()
+                    .pluck("id", "physical_device", "nvlink_group")
                     .run(conn)
                 )
                 r.table("reservables_vgpus").get(reservable_id).update(
-                    {"total_units": cards * (surv.get("units") or 0)}
+                    {"total_units": reservable_total_units(surv, cards)}
                 ).run(conn)
 
 

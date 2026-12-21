@@ -19,6 +19,12 @@ from isardvdi_common.helpers.helpers import Helpers
 from isardvdi_common.helpers.resource_lock import resource_lock
 from isardvdi_common.lib.api_admin import ApiAdmin
 from isardvdi_common.lib.bookings.gpu_realizability import bare_suffix, split_qualifier
+from isardvdi_common.lib.gpu_nvlink import (
+    delegation_splits_group,
+    group_is_split,
+    nvlink_peer_cards,
+    reservable_total_units,
+)
 from pydantic import BaseModel, Field
 from rethinkdb import r
 
@@ -208,8 +214,14 @@ class Reservables:
     def list_profiles(self, item_type):
         return self.reservable[item_type].list_profiles()
 
-    def enable_subitems(self, item_type, item_id, subitem_id, enabled):
-        return self.reservable[item_type].enable_subitem(item_id, subitem_id, enabled)
+    def enable_subitems(self, item_type, item_id, subitem_id, enabled, group_size=None):
+        if group_size is None:
+            return self.reservable[item_type].enable_subitem(
+                item_id, subitem_id, enabled
+            )
+        return self.reservable[item_type].enable_subitem(
+            item_id, subitem_id, enabled, group_size=group_size
+        )
 
     def recompute_reservable_total_units(self, item_type, subitem_id):
         return self.reservable[item_type].recompute_total_units(subitem_id)
@@ -226,6 +238,17 @@ class Reservables:
     def get_item_category(self, item_type, item_id):
         return self.reservable[item_type].get_item_category(item_id)
 
+    def delegation_plan(self, item_type, item_id, category, whole_group=False):
+        planner = getattr(self.reservable[item_type], "delegation_plan", None)
+        if not planner:
+            return {
+                "cards": [item_id],
+                "peers": [],
+                "splits": False,
+                "group_reservables": [],
+            }
+        return planner(item_id, category, whole_group)
+
     def set_item_category(self, item_type, item_id, category):
         return self.reservable[item_type].set_item_category(item_id, category)
 
@@ -234,6 +257,10 @@ class Reservables:
 
     def get_subitem_units(self, item_type, item_id, subitem):
         return self.reservable[item_type].get_subitem_units(item_id, subitem)
+
+    def get_subitem_group_size(self, item_type, subitem_id):
+        getter = getattr(self.reservable[item_type], "get_subitem_group_size", None)
+        return getter(subitem_id) if getter else None
 
     def planning_item_can_overlap(self, item_type, item_id):
         return self.reservable[item_type].planning_item_can_overlap(item_id)
@@ -360,6 +387,12 @@ class ResourceItemsGpus(RethinkSharedConnection):
         )
         with cls._rdb_context():
             items = list(query.run(cls._rdb_connection))
+        for item in items:
+            item["nvlink_peers"] = nvlink_peer_cards(item, items)
+            group = set(item.get("nvlink_group") or [])
+            item["nvlink_split"] = group_is_split(
+                [i for i in items if i.get("physical_device") in group]
+            )
         # Cache gpu_warnings / gpu_notes per hypervisor to avoid repeated queries
         hyp_gpu_warnings = {}
         hyp_gpu_notes = {}
@@ -531,6 +564,66 @@ class ResourceItemsGpus(RethinkSharedConnection):
         return (item or {}).get("category")
 
     @classmethod
+    def delegation_plan(cls, item_id, category, whole_group=False):
+        """Cards a delegation writes, and the NVLink group and reservables it breaks."""
+        with cls._rdb_context():
+            card = r.table("gpus").get(item_id).run(cls._rdb_connection)
+        if not card:
+            raise Error(
+                "not_found",
+                "Gpu id not found in gpu table",
+                description_code="not_found",
+            )
+        group = card.get("nvlink_group") or []
+        members = [card]
+        if card.get("physical_device") in group and len(group) > 1:
+            with cls._rdb_context():
+                members = list(
+                    r.table("gpus")
+                    .filter(
+                        lambda g: r.expr(group).contains(
+                            g["physical_device"].default(None)
+                        )
+                    )
+                    .pluck("id", "category", "profiles_enabled")
+                    .run(cls._rdb_connection)
+                )
+        targets = sorted(m["id"] for m in members) if whole_group else [item_id]
+        for m in members:
+            current = m.get("category")
+            if m["id"] in targets and category and current and current != category:
+                raise Error(
+                    "precondition_required",
+                    "GPU card '%s' is already delegated to a category; clear it first"
+                    % m["id"],
+                    description_code="gpu_already_delegated",
+                )
+        splits = len(members) > 1 and delegation_splits_group(
+            members, targets, category
+        )
+        group_reservables = []
+        if splits:
+            enabled = sorted(
+                {p for m in members for p in m.get("profiles_enabled") or []}
+            )
+            if enabled:
+                with cls._rdb_context():
+                    group_reservables = sorted(
+                        row["id"]
+                        for row in r.table("reservables_vgpus")
+                        .get_all(r.args(enabled))
+                        .pluck("id", "group_size")
+                        .run(cls._rdb_connection)
+                        if row.get("group_size")
+                    )
+        return {
+            "cards": targets,
+            "peers": sorted(m["id"] for m in members if m["id"] != item_id),
+            "splits": splits,
+            "group_reservables": group_reservables,
+        }
+
+    @classmethod
     def set_item_category(cls, item_id, category):
         """Delegate a GPU card to a category (``None`` clears it); admin only.
 
@@ -564,7 +657,13 @@ class ResourceItemsGpus(RethinkSharedConnection):
             return list(r.table("gpu_profiles").run(cls._rdb_connection))
 
     @classmethod
-    def enable_subitem(cls, item_id, subitem_id, enabled):
+    def enable_subitem(cls, item_id, subitem_id, enabled, group_size=None):
+        if group_size is not None and split_qualifier(subitem_id)[1] is None:
+            raise Error(
+                "bad_request",
+                "A group reservable needs a variant name (<profile>~<variant>)",
+                description_code="bad_request",
+            )
         # Adopt the card's auto-assigned passthrough identity when an admin
         # enables the BASE passthrough profile without choosing a variant, so
         # each physical card stays a distinct, per-(host,socket,slot)-labelled
@@ -628,38 +727,20 @@ class ResourceItemsGpus(RethinkSharedConnection):
         # profile key, shared with recompute_total_units() so the hypervisor
         # reconcile path (which recomputes on registration, concurrently with the
         # admin) contends on it too.
-        with resource_lock(f"gpus:card:{item_id}", f"bookings:reservable:{subitem_id}"):
-            with cls._rdb_context():
-                item = r.table("gpus").get(item_id).run(cls._rdb_connection)
-            if not item:
-                raise Error(
-                    "not_found",
-                    "Gpu id not found in gpu table",
-                    description_code="not_found",
-                )
-            # Idempotent: a repeated enable must not duplicate the id in
-            # profiles_enabled (a double-click / retried PUT otherwise leaves a
-            # dangling copy that only an equal number of disables can clear), and a
-            # disable strips every occurrence so the reservable is fully released.
-            enabled_profiles = item["profiles_enabled"]
-            if enabled:
-                if subitem_id not in enabled_profiles:
-                    enabled_profiles.append(subitem_id)
-            else:
-                enabled_profiles = [p for p in enabled_profiles if p != subitem_id]
-            with cls._rdb_context():
-                if not Helpers._check(
-                    r.table("gpus")
-                    .get(item_id)
-                    .update({"profiles_enabled": enabled_profiles})
-                    .run(cls._rdb_connection),
-                    "replaced",
-                ):
-                    raise Error(
-                        "internal_server",
-                        "Unable to update bookable in database.",
-                        description_code="unable_to_update_bookable",
-                    )
+        group_size = cls._resolve_group_size(subitem_id, group_size)
+        card_ids = (
+            cls._group_card_ids(item_id, subitem_id, group_size, enabled)
+            if group_size
+            else [item_id]
+        )
+        with resource_lock(
+            *[f"gpus:card:{card_id}" for card_id in card_ids],
+            f"bookings:reservable:{subitem_id}",
+        ):
+            for card_id in card_ids:
+                card = cls._set_card_profile_enabled(card_id, subitem_id, enabled)
+                if card_id == item_id:
+                    item = card
             with cls._rdb_context():
                 gpus_enabled_subitem = list(
                     r.table("gpus")
@@ -667,7 +748,7 @@ class ResourceItemsGpus(RethinkSharedConnection):
                     .run(cls._rdb_connection)
                 )
             if enabled:
-                cls.add_reservable_vgpu(item_id, subitem_id)
+                cls.add_reservable_vgpu(item_id, subitem_id, group_size)
             # if it's the last profile of this kind, delete it
             elif len(gpus_enabled_subitem) == 0:
                 cls.delete_reservable_vgpu(subitem_id)
@@ -681,7 +762,154 @@ class ResourceItemsGpus(RethinkSharedConnection):
             return item
 
     @classmethod
-    def add_reservable_vgpu(cls, item_id, subitem_id):
+    def get_subitem_group_size(cls, subitem_id):
+        with cls._rdb_context():
+            row = r.table("reservables_vgpus").get(subitem_id).run(cls._rdb_connection)
+        return (row or {}).get("group_size")
+
+    @classmethod
+    def _set_card_profile_enabled(cls, card_id, subitem_id, enabled):
+        with cls._rdb_context():
+            item = r.table("gpus").get(card_id).run(cls._rdb_connection)
+        if not item:
+            raise Error(
+                "not_found",
+                "Gpu id not found in gpu table",
+                description_code="not_found",
+            )
+        # Idempotent both ways: a retried enable must not leave a duplicate id behind.
+        enabled_profiles = item["profiles_enabled"]
+        if enabled:
+            if subitem_id not in enabled_profiles:
+                enabled_profiles.append(subitem_id)
+        else:
+            enabled_profiles = [p for p in enabled_profiles if p != subitem_id]
+        with cls._rdb_context():
+            if not Helpers._check(
+                r.table("gpus")
+                .get(card_id)
+                .update({"profiles_enabled": enabled_profiles})
+                .run(cls._rdb_connection),
+                "replaced",
+            ):
+                raise Error(
+                    "internal_server",
+                    "Unable to update bookable in database.",
+                    description_code="unable_to_update_bookable",
+                )
+        return item
+
+    @classmethod
+    def _resolve_group_size(cls, subitem_id, requested):
+        """The stored group size of ``subitem_id``; a different requested one is refused."""
+        if split_qualifier(subitem_id)[1] is None:
+            return None
+        with cls._rdb_context():
+            stored = (
+                r.table("reservables_vgpus").get(subitem_id).run(cls._rdb_connection)
+            )
+        if not stored:
+            return requested
+        stored_size = stored.get("group_size")
+        if requested is not None and requested != stored_size:
+            raise Error(
+                "bad_request",
+                "Reservable '%s' already exists with group size %s"
+                % (subitem_id, stored_size or 1),
+                description_code="bad_request",
+            )
+        return stored_size
+
+    @classmethod
+    def _group_card_ids(cls, item_id, subitem_id, group_size, enabled):
+        """Every card of ``item_id``'s NVLink group, checked to hold a group."""
+        with cls._rdb_context():
+            card = r.table("gpus").get(item_id).run(cls._rdb_connection)
+        if not card:
+            raise Error(
+                "not_found",
+                "Gpu id not found in gpu table",
+                description_code="not_found",
+            )
+        group = card.get("nvlink_group") or []
+        if card.get("physical_device") not in group:
+            if enabled:
+                raise Error(
+                    "bad_request",
+                    "GPU card '%s' has no NVLink bridge group" % item_id,
+                    description_code="bad_request",
+                )
+            return [item_id]
+        with cls._rdb_context():
+            members = list(
+                r.table("gpus")
+                .filter(
+                    lambda g: r.expr(group).contains(g["physical_device"].default(None))
+                )
+                .pluck("id", "physical_device", "nvlink_switch", "category")
+                .run(cls._rdb_connection)
+            )
+        member_ids = sorted({m["id"] for m in members} | {item_id})
+        if not enabled:
+            return member_ids
+        if card.get("nvlink_switch") or any(m.get("nvlink_switch") for m in members):
+            raise Error(
+                "bad_request",
+                "GPU card '%s' is linked through an NVSwitch fabric; group "
+                "reservables only support NVLink bridges" % item_id,
+                description_code="bad_request",
+            )
+        missing = sorted(set(group) - {m.get("physical_device") for m in members})
+        if missing:
+            raise Error(
+                "bad_request",
+                "NVLink group of '%s' has cards with no gpus row: %s"
+                % (item_id, ", ".join(missing)),
+                description_code="bad_request",
+            )
+        if group_is_split(members):
+            raise Error(
+                "bad_request",
+                "The cards of the NVLink group of '%s' are not delegated to the same "
+                "category; clear the delegation, or delegate them all to the same "
+                "category, before pairing them again" % item_id,
+                description_code="bad_request",
+            )
+        if len(group) < group_size:
+            raise Error(
+                "bad_request",
+                "NVLink group of '%s' has %d cards, fewer than the group size %d"
+                % (item_id, len(group), group_size),
+                description_code="bad_request",
+            )
+        subitem = cls.get_subitem(item_id, subitem_id)
+        if (subitem or {}).get("units") != 1:
+            raise Error(
+                "bad_request",
+                "Group reservables need a profile worth one unit per card",
+                description_code="bad_request",
+            )
+        return member_ids
+
+    @classmethod
+    def _total_units(cls, reservable_id, units, group_size):
+        query = r.table("gpus").filter(
+            lambda gpu: gpu["profiles_enabled"].contains(reservable_id)
+            & gpu["physical_device"].default(None).ne(None)
+        )
+        if not group_size:
+            with cls._rdb_context():
+                return query.count().run(cls._rdb_connection) * units
+        with cls._rdb_context():
+            cards = list(
+                query.pluck("id", "physical_device", "nvlink_group").run(
+                    cls._rdb_connection
+                )
+            )
+        return reservable_total_units({"units": units, "group_size": group_size}, cards)
+
+    @classmethod
+    def add_reservable_vgpu(cls, item_id, subitem_id, group_size=None):
         # Its total_units recompute is the same count-then-write as
         # recompute_total_units. It takes no lock of its own on purpose: its only
         # caller is enable_subitem, which already holds the card AND profile keys
@@ -706,6 +934,8 @@ class ResourceItemsGpus(RethinkSharedConnection):
         base_id = item["brand"] + "-" + item["model"] + "-" + subitem["profile"]
         reservable_id = base_id + ("~" + variant if variant else "")
         variant_label = " [" + variant + "]" if variant else ""
+        if group_size:
+            variant_label = " ×%d NVLink" % group_size + variant_label
         new_reservable_vgpu = {
             "allowed": {
                 "categories": False,
@@ -741,6 +971,9 @@ class ResourceItemsGpus(RethinkSharedConnection):
             "units": subitem["units"],
             "priority_id": "default",
         }
+        if group_size:
+            new_reservable_vgpu["group_size"] = group_size
+            new_reservable_vgpu["group_kind"] = "nvlink"
         # Enabling it on one more card must keep what the admin set on it.
         with cls._rdb_context():
             existing = (
@@ -764,24 +997,14 @@ class ResourceItemsGpus(RethinkSharedConnection):
             )
         else:
             with cls._rdb_context():
-                total_profiles = (
-                    r.table("gpus")
-                    .filter(
-                        lambda profiles: profiles["profiles_enabled"].contains(
-                            new_reservable_vgpu["id"]
-                        )
-                        & profiles["physical_device"].default(None).ne(None)
-                    )
-                    .count()
-                    .run(cls._rdb_connection)
-                )
-            with cls._rdb_context():
                 units_profile = list(
                     r.table("reservables_vgpus")
                     .filter(lambda id: id["id"].eq(new_reservable_vgpu["id"]))["units"]
                     .run(cls._rdb_connection)
                 )
-            total_units = total_profiles * units_profile[0]
+            total_units = cls._total_units(
+                new_reservable_vgpu["id"], units_profile[0], group_size
+            )
 
             with cls._rdb_context():
                 r.table("reservables_vgpus").filter(
@@ -816,17 +1039,9 @@ class ResourceItemsGpus(RethinkSharedConnection):
                 )
             if not reservable:
                 return
-            with cls._rdb_context():
-                total_profiles = (
-                    r.table("gpus")
-                    .filter(
-                        lambda gpu: gpu["profiles_enabled"].contains(subitem_id)
-                        & gpu["physical_device"].default(None).ne(None)
-                    )
-                    .count()
-                    .run(cls._rdb_connection)
-                )
-            total_units = total_profiles * reservable.get("units", 0)
+            total_units = cls._total_units(
+                subitem_id, reservable.get("units", 0), reservable.get("group_size")
+            )
             with cls._rdb_context():
                 r.table("reservables_vgpus").get(subitem_id).update(
                     {"total_units": total_units}
@@ -955,6 +1170,16 @@ class ResourceItemsGpus(RethinkSharedConnection):
         # Match on the base id but return the enabled "~<variant>" id: plans and
         # desktops reference the reservable, not the catalog entry.
         enabled = [split_qualifier(p) for p in item.get("profiles_enabled") or []]
+        group_sizes = {}
+        if item.get("profiles_enabled"):
+            with cls._rdb_context():
+                group_sizes = {
+                    row["id"]: row.get("group_size")
+                    for row in r.table("reservables_vgpus")
+                    .get_all(r.args(item["profiles_enabled"]))
+                    .pluck("id", "group_size")
+                    .run(cls._rdb_connection)
+                }
         result = []
         for subitem in subitems:
             for base_id, variant in enabled:
@@ -965,6 +1190,8 @@ class ResourceItemsGpus(RethinkSharedConnection):
                     entry["id"] = base_id + "~" + variant
                     if entry.get("name"):
                         entry["name"] += " [" + variant + "]"
+                if group_sizes.get(entry["id"]):
+                    entry["group_size"] = group_sizes[entry["id"]]
                 result.append(entry)
         return result
 
@@ -998,6 +1225,18 @@ class ResourceItemsGpus(RethinkSharedConnection):
 
     @classmethod
     def check_last_subitem(cls, subitem_id):
+        if cls.get_subitem_group_size(subitem_id):
+            with cls._rdb_context():
+                cards = list(
+                    r.table("gpus")
+                    .filter(
+                        lambda g: g["profiles_enabled"].default([]).contains(subitem_id)
+                    )
+                    .pluck("id", "nvlink_group")
+                    .run(cls._rdb_connection)
+                )
+            groups = {tuple(sorted(c.get("nvlink_group") or [c["id"]])) for c in cards}
+            return len(groups) <= 1
         last = 0
         with cls._rdb_context():
             all_profiles_enabled = r.table("gpus")["profiles_enabled"].run(

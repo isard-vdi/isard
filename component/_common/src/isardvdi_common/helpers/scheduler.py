@@ -523,7 +523,7 @@ class Scheduler(RethinkSharedConnection):
 
     @classmethod
     def bookings_schedule_subitem(
-        cls, plan_id, item_type, item_id, subitem_id, on_date
+        cls, plan_id, item_type, item_id, subitem_id, on_date, item_ids=None
     ):
         if isinstance(on_date, datetime):
             on_date = on_date.isoformat()
@@ -535,6 +535,8 @@ class Scheduler(RethinkSharedConnection):
                 "subitem_id": subitem_id,
             },
         }
+        if item_ids:
+            data["kwargs"]["item_ids"] = list(item_ids)
 
         start_date = datetime.strptime(on_date, "%Y-%m-%dT%H:%M:%S%z").astimezone(
             pytz.UTC

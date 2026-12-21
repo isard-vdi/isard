@@ -216,11 +216,16 @@ class TestEnableSubitemBehaviour:
         gpus.filter.return_value.run.return_value = [object()]
         rv = gpu_stub["router"]("reservables_vgpus")
         rv.filter.return_value.pluck.return_value.run.return_value = []
+        rv.get.return_value.run.return_value = None
         added = MagicMock(name="add")
         gpu_stub["monkeypatch"].setattr(
             gpu_stub["Cls"],
             "add_reservable_vgpu",
-            classmethod(lambda cls, item_id, subitem_id: added(item_id, subitem_id)),
+            classmethod(
+                lambda cls, item_id, subitem_id, group_size=None: added(
+                    item_id, subitem_id
+                )
+            ),
         )
         gpu_stub["Cls"].enable_subitem("gpu-1", "NVIDIA-A40-passthrough", True)
         # The subitem id handed to add_reservable_vgpu carries the adopted variant.

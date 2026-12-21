@@ -53,6 +53,13 @@ class ReservablePlans(BaseModel):
     profile: Optional[str] = None
 
 
+class NvlinkPeer(BaseModel):
+    """A card bridged to this one by NVLink."""
+
+    id: str
+    name: Optional[str] = None
+
+
 class ReservableItemResponse(BaseModel):
     """Response model for individual reservable item details"""
 
@@ -75,6 +82,10 @@ class ReservableItemResponse(BaseModel):
     # GPUs only: the auto per-card passthrough identity used as the default variant
     # suggestion in the admin Variant column; declared so FastAPI keeps it.
     passthrough_variant: Optional[str] = None
+    nvlink_group: List[str] = []
+    nvlink_peers: List[NvlinkPeer] = []
+    nvlink_switch: bool = False
+    nvlink_split: bool = False
     profiles_enabled: List[str]
     plans: ReservablePlans
     desktops_started: List[str] = []
@@ -105,6 +116,7 @@ class BookableItemResponse(BaseModel):
     profile: Optional[str] = None
     units: Optional[int] = None
     total_units: Optional[int] = None
+    group_size: Optional[int] = None
     categories: List[str] = []
     placement: str = "pack"
 
@@ -124,6 +136,7 @@ class AvailableReservable(BaseModel):
         default_factory=dict,
         description="NUMA nodes per hypervisor-group index (keyed by group index)",
     )
+    group_size: Optional[int] = None
 
 
 class AvailableReservablesResponse(BaseModel):
@@ -172,12 +185,16 @@ class UpdateReservableItemRequest(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
     category: Optional[str] = Field(default=None, max_length=64)
+    # Delegate every card of the item's NVLink group, or confirm splitting it.
+    nvlink_group: Optional[bool] = None
+    confirm_nvlink_split: Optional[bool] = None
 
 
 class EnableReservableRequest(BaseModel):
     """Request model for enabling/disabling a reservable subitem"""
 
     enabled: bool
+    group_size: Optional[int] = Field(default=None, ge=2, le=8)
 
 
 class CheckLastResponse(BaseModel):
@@ -204,6 +221,8 @@ class PlannerPlanResponse(BaseModel):
     event_type: str
     item: Optional[str] = None
     bookings: Optional[int] = None
+    item_ids: Optional[List[str]] = None
+    items: Optional[List[Optional[str]]] = None
 
 
 class CreatePlanRequest(BaseModel):
@@ -214,6 +233,7 @@ class CreatePlanRequest(BaseModel):
     subitem_id: str
     start: datetime
     end: datetime
+    item_ids: Optional[List[str]] = None
 
     _coerce_start = field_validator("start")(lambda cls, v: _ensure_aware_utc(v))
     _coerce_end = field_validator("end")(lambda cls, v: _ensure_aware_utc(v))

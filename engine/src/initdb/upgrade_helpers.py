@@ -1116,3 +1116,23 @@ def v216_storage_repair_allowed(config, conn, warn):
         warn(f"v216: could not seed the storage repair allowed list: {e}")
         return False
     return True
+
+
+def v219_resource_planner_item_ids_index(table, conn, warn):
+    """Create the ``item_ids`` multi index group plans are found by; never raises."""
+    try:
+        if "item_ids" in table.index_list().run(conn):
+            return False
+    except Exception as e:
+        warn(f"v219: could not list the resource_planner indexes: {e}")
+        return False
+    try:
+        table.index_create("item_ids", multi=True).run(conn)
+    except Exception as e:
+        warn(f"v219: could not create the resource_planner item_ids index: {e}")
+        return False
+    try:
+        table.index_wait("item_ids").run(conn)
+    except Exception as e:
+        warn(f"v219: the resource_planner item_ids index is still building: {e}")
+    return True

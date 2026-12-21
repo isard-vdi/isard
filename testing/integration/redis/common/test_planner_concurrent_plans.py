@@ -162,6 +162,9 @@ class _Query:
         self._preds = list(preds or [])
 
     def get_all(self, key, index=None):
+        if index == "item_ids":
+            pred = _Pred(lambda row: key in (row.get("item_ids") or []))
+            return _Query(self._table, self._preds + [pred])
         keyfn = _Table._INDEXES[index]
         return _Query(self._table, self._preds + [_Pred(lambda row: keyfn(row) == key)])
 
@@ -185,6 +188,22 @@ class _Query:
         return rows
 
 
+class _NoGroupReservables:
+    """No reservable spans a group, so the group-plan branch is never taken."""
+
+    def filter(self, _pred):
+        return self
+
+    def is_empty(self):
+        return self
+
+    def not_(self):
+        return self
+
+    def branch(self, _if_true, if_false):
+        return if_false
+
+
 class _R:
     """Stand-in for the module's ``r``."""
 
@@ -193,8 +212,14 @@ class _R:
         self.row = _RowExpr()
 
     def table(self, name):
+        if name == "reservables_vgpus":
+            return _NoGroupReservables()
         assert name == "resource_planner", f"unexpected table {name}"
         return _Query(self._table)
+
+    def expr(self, value):
+        assert value == [], f"unexpected expr {value!r}"
+        return _Query(_Table())
 
     @staticmethod
     def not_(pred):
@@ -210,6 +235,9 @@ class _Reservables:
 
     def get_subitem_units(self, _item_type, _item_id, _subitem):
         return TOTAL_UNITS
+
+    def get_subitem_group_size(self, _item_type, _subitem):
+        return None
 
     def list_subitems_enabled(self, _item_type, _item_id):
         # Concurrency tests: the card enables every profile they use.

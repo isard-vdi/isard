@@ -664,6 +664,10 @@ class HypervisorsProcessed(RethinkSharedConnection):
             except Exception as e:
                 log.warning(f"Failed to auto-create gpu cards: {e}")
             try:
+                cls.sync_nvlink_groups(hyper_id, nvidia_gpus)
+            except Exception as e:
+                log.warning(f"Failed to sync NVLink groups: {e}")
+            try:
                 cls.reconcile_unrealizable_gpu_profiles(hyper_id, nvidia_gpus)
             except Exception as e:
                 log.warning(f"Failed to reconcile unrealizable gpu profiles: {e}")
@@ -883,6 +887,8 @@ class HypervisorsProcessed(RethinkSharedConnection):
 
         Modifies each GPU dict in-place, setting ``_resolved_model``.
         """
+        from isardvdi_common.models.planning import group_reservables_exist
+
         for gpu in nvidia_gpus:
             pci_name = cls._gpu_pci_name(gpu["pci_bus_id"])
             card_id = f"auto-{hyper_id}-{pci_name}"
@@ -939,6 +945,20 @@ class HypervisorsProcessed(RethinkSharedConnection):
                         r.table("resource_planner").get_all(
                             uuid_match["id"], index="item_id"
                         ).update({"item_id": card_id}).run(cls._rdb_connection)
+                        if group_reservables_exist().run(cls._rdb_connection):
+                            r.table("resource_planner").get_all(
+                                uuid_match["id"], index="item_ids"
+                            ).update(
+                                lambda p: {
+                                    "item_ids": p["item_ids"].map(
+                                        lambda c: r.branch(
+                                            c == uuid_match["id"], card_id, c
+                                        )
+                                    )
+                                }
+                            ).run(
+                                cls._rdb_connection
+                            )
                 elif pci_id_fields and any(
                     uuid_match.get(k) != v for k, v in pci_id_fields.items()
                 ):
@@ -1456,6 +1476,59 @@ class HypervisorsProcessed(RethinkSharedConnection):
             )
 
     @classmethod
+    def sync_nvlink_groups(cls, hyper_id, nvidia_gpus):
+        """Store each card's NVLink group and NVSwitch flag on its ``gpus`` row."""
+        from isardvdi_common.lib.gpu_nvlink import (
+            nvlink_groups_from_peers,
+            pci_bdf_to_vgpu_id,
+            resolve_nvlink_group,
+        )
+
+        payload = {
+            pci_bdf_to_vgpu_id(hyper_id, gpu["pci_bus_id"]): gpu
+            for gpu in nvidia_gpus or []
+            if gpu.get("pci_bus_id")
+        }
+        if not payload:
+            return
+        seen = {card for card, gpu in payload.items() if gpu.get("gpu_uuid")}
+        groups = nvlink_groups_from_peers(
+            {
+                card: [pci_bdf_to_vgpu_id(hyper_id, p) for p in gpu["nvlink_peers"]]
+                for card, gpu in payload.items()
+                if gpu.get("nvlink_peers")
+            }
+        )
+        with cls._rdb_context():
+            rows = list(
+                r.table("gpus")
+                .filter(
+                    lambda g: r.expr(list(payload)).contains(
+                        g["physical_device"].default(None)
+                    )
+                )
+                .pluck("id", "physical_device", "nvlink_group", "nvlink_switch")
+                .run(cls._rdb_connection)
+            )
+        for row in rows:
+            card = row["physical_device"]
+            update = {}
+            group = resolve_nvlink_group(
+                row.get("nvlink_group"), groups.get(card), seen
+            )
+            if group != (row.get("nvlink_group") or []):
+                update["nvlink_group"] = group
+            if card in seen:
+                switch = bool(payload[card].get("nvlink_switch"))
+                if switch != bool(row.get("nvlink_switch")):
+                    update["nvlink_switch"] = switch
+            if not update:
+                continue
+            with cls._rdb_context():
+                r.table("gpus").get(row["id"]).update(update).run(cls._rdb_connection)
+            log.info(f"GPU card '{row['id']}' NVLink -> {update}")
+
+    @classmethod
     def reconcile_unrealizable_gpu_profiles(cls, hyper_id, nvidia_gpus):
         """Remove vGPU profiles a card can no longer realize -- the removal half
         that complements :meth:`ensure_gpu_profiles`' additive merge.
@@ -1672,12 +1745,12 @@ class HypervisorsProcessed(RethinkSharedConnection):
             canonical_profile_id,
             split_qualifier,
         )
+        from isardvdi_common.models.planning import plans_touching_card
 
         now = datetime.datetime.now(pytz.utc)
         with cls._rdb_context():
             plans = list(
-                r.table("resource_planner")
-                .get_all(card_id, index="item_id")
+                plans_touching_card(card_id)
                 .filter(lambda p: (p["start"] <= now) & (p["end"] >= now))
                 .pluck("subitem_id")
                 .run(cls._rdb_connection)

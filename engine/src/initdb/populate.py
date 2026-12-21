@@ -1464,6 +1464,12 @@ class Populate(object):
             ).run(self.conn)
         except:
             None
+        try:
+            r.table("resource_planner").index_create("item_ids", multi=True).run(
+                self.conn
+            )
+        except:
+            None
 
     def gpu_profiles(self):
         ## List of gpus

@@ -46,6 +46,10 @@ class CreatePlanningRequest(BaseModel):
         ...,
         description="End datetime for the planning",
     )
+    item_ids: Optional[List[str]] = Field(
+        default=None,
+        description="Cards a plan of a group reservable spans (default: its NVLink group)",
+    )
 
 
 class PlanningItem(BaseModel):
@@ -58,6 +62,7 @@ class PlanningItem(BaseModel):
     end: datetime
     item_type: Optional[str] = None
     units: Optional[int] = None
+    item_ids: Optional[List[str]] = None
     priority: Optional[int] = None
 
 

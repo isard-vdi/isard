@@ -463,7 +463,8 @@ class UiActions(object):
                                 f"{_u}: {_re}"
                             )
 
-                for guest_index, profile in enumerate(gpu_profiles):
+                guest_index = 0
+                for profile in gpu_profiles:
                     per_reservables = {"vgpus": [profile]}
                     placed = False
                     # Retry per profile on a lost CAS (concurrent starters).
@@ -501,51 +502,66 @@ class UiActions(object):
                                 f"{nh} != pinned {pinned_hyp}; refusing cross-host GPU"
                             )
                             break
-                        reserved_ok = update_vgpu_uuid_domain_action(
-                            ei["gpu_id"],
-                            ei["uid"],
-                            "domain_reserved",
-                            domain_id=id_domain,
-                            profile=ei["profile"],
-                        )
-                        if not reserved_ok:
+                        # A group reservable takes every card of the group or none.
+                        cards = ei.get("group_cards") or [ei]
+                        taken = []
+                        for card in cards:
+                            if not update_vgpu_uuid_domain_action(
+                                card["gpu_id"],
+                                card["uid"],
+                                "domain_reserved",
+                                domain_id=id_domain,
+                                profile=ei["profile"],
+                            ):
+                                break
+                            taken.append(card)
+                        if len(taken) != len(cards):
+                            for card in taken:
+                                update_vgpu_uuid_domain_action(
+                                    card["gpu_id"],
+                                    card["uid"],
+                                    "domain_stopped",
+                                    domain_id=id_domain,
+                                    profile=ei["profile"],
+                                )
                             log.warning(
                                 f"{id_domain}: vgpu reserve lost CAS on uuid "
-                                f"{ei.get('uid')} (attempt {attempt + 1}/"
-                                f"{max_attempts}); re-selecting"
+                                f"{cards[len(taken)].get('uid')} (attempt "
+                                f"{attempt + 1}/{max_attempts}); re-selecting"
                             )
                             continue
                         try:
-                            xml = recreate_xml_if_gpu(
-                                xml,
-                                ei["uid"],
-                                pci_bus_id=ei.get("pci_bus_id"),
-                                is_passthrough=(ei.get("profile") == "passthrough"),
-                                companion_pci_bdfs=ei.get("companion_pci_bdfs") or [],
-                                is_mig=ei.get("mig", False),
-                                guest_index=guest_index,
-                                # vendor-specific VFIO framework: emit a vfio-pci
-                                # VF hostdev (the entry uid IS the VF BDF) instead
-                                # of an mdev hostdev. None/legacy keeps the mdev path.
-                                vgpu_vf_bdf=(
-                                    ei.get("vf_bdf")
-                                    if ei.get("framework") == "vfio_variant"
-                                    else None
-                                ),
-                            )
+                            for offset, card in enumerate(cards):
+                                xml = recreate_xml_if_gpu(
+                                    xml,
+                                    card["uid"],
+                                    pci_bus_id=card.get("pci_bus_id"),
+                                    is_passthrough=(ei.get("profile") == "passthrough"),
+                                    companion_pci_bdfs=card.get("companion_pci_bdfs")
+                                    or [],
+                                    is_mig=card.get("mig", False),
+                                    guest_index=guest_index + offset,
+                                    # vendor VFIO framework: a VF hostdev instead of mdev; None keeps mdev
+                                    vgpu_vf_bdf=(
+                                        card.get("vf_bdf")
+                                        if card.get("framework") == "vfio_variant"
+                                        else None
+                                    ),
+                                )
                         except ValueError as e:
                             log.error(
                                 "{}: recreate_xml_if_gpu failed: {}".format(
                                     id_domain, e
                                 )
                             )
-                            update_vgpu_uuid_domain_action(
-                                ei["gpu_id"],
-                                ei["uid"],
-                                "domain_stopped",
-                                domain_id=id_domain,
-                                profile=ei["profile"],
-                            )
+                            for card in cards:
+                                update_vgpu_uuid_domain_action(
+                                    card["gpu_id"],
+                                    card["uid"],
+                                    "domain_stopped",
+                                    domain_id=id_domain,
+                                    profile=ei["profile"],
+                                )
                             _rollback_vgpus()
                             _release_charges()
                             update_domain_status(
@@ -554,11 +570,15 @@ class UiActions(object):
                                 detail="GPU XML injection failed: {}".format(e),
                             )
                             return False
-                        if ei.get("profile") == "passthrough":
-                            xml = add_qemu_pcie_reserve(xml)
-                            if ei.get("pci_bus_id"):
-                                passthrough_pci_bus_ids.append(ei["pci_bus_id"])
-                        reserved.append((ei["gpu_id"], ei["uid"], ei["profile"]))
+                        guest_index += len(cards)
+                        for card in cards:
+                            if ei.get("profile") == "passthrough":
+                                xml = add_qemu_pcie_reserve(xml)
+                                if card.get("pci_bus_id"):
+                                    passthrough_pci_bus_ids.append(card["pci_bus_id"])
+                            reserved.append(
+                                (card["gpu_id"], card["uid"], ei["profile"])
+                            )
                         if primary_extra is None:
                             primary_extra = ei
                         # Group any later card on this (first) card's NUMA node

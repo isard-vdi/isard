@@ -38,14 +38,24 @@ from isardvdi_common.lib.bookings.gpu_multitenancy import (
     filter_gpu_plans_by_category,
     own_category_gpu_plans_first,
 )
+from isardvdi_common.lib.bookings.gpu_realizability import split_qualifier
 from isardvdi_common.lib.bookings.reservables import Reservables as ReservablesProccess
 from isardvdi_common.lib.bookings.reservables import attach_vgpu_hypervisor_groups
 from isardvdi_common.lib.bookings.reservables_planner_compute import (
     ReservablesPlannerCompute,
 )
+from isardvdi_common.lib.gpu_nvlink import card_group_ids
 from isardvdi_common.models.booking import Booking
-from isardvdi_common.models.planning import ResourcePlanner
+from isardvdi_common.models.planning import (
+    ResourcePlanner,
+    group_plans_led_elsewhere,
+    plan_card_ids,
+)
 from rethinkdb import r
+
+
+def _group_kwargs(plan):
+    return {"item_ids": plan["item_ids"]} if plan.get("item_ids") else {}
 
 
 class ReservablesPlannerProccess(RethinkSharedConnection):
@@ -94,7 +104,8 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
         if not plan:
             raise Error("not_found", "Plan not found", description_code="not_found")
         try:
-            cls._assert_manager_owns_card(payload, plan["item_id"])
+            for card_id in plan_card_ids(plan):
+                cls._assert_manager_owns_card(payload, card_id)
         except Error as e:
             if getattr(e, "status_code", None) == 403:
                 raise Error("not_found", "Plan not found", description_code="not_found")
@@ -135,22 +146,63 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
                 )
                 .run(cls._rdb_connection)
             )
+        cls._describe_group_plans(plans)
         # A manager only sees plannings on cards delegated to their category;
         # global (category=None) cards stay admin-only.
         if payload and payload.get("role_id") == "manager":
-            plans = [p for p in plans if p.get("category") == payload["category_id"]]
+            plans = [
+                p
+                for p in plans
+                if all(c == payload["category_id"] for c in p.get("categories", []))
+                and p.get("category") == payload["category_id"]
+            ]
         for plan in plans:
             plan["bookings"] = len(cls.get_plan_bookings(plan["id"]))
 
         return plans
 
     @classmethod
+    def _describe_group_plans(cls, plans):
+        """Name every card of the group plans and collect their categories."""
+        card_ids = {c for p in plans if p.get("item_ids") for c in p["item_ids"]}
+        if not card_ids:
+            return
+        with cls._rdb_context():
+            cards = {
+                c["id"]: c
+                for c in r.table("gpus")
+                .get_all(r.args(sorted(card_ids)))
+                .pluck("id", "name", "category")
+                .run(cls._rdb_connection)
+            }
+        for plan in plans:
+            if not plan.get("item_ids"):
+                continue
+            rows = [cards.get(c, {"name": "[DELETED]"}) for c in plan["item_ids"]]
+            plan["items"] = [row.get("name") for row in rows]
+            plan["item"] = " + ".join(plan["items"])
+            plan["categories"] = [row.get("category") for row in rows]
+
+    @classmethod
+    def _plans_led_or_spanned(cls, item_id, refine, subitem_id=None):
+        """``refine`` over the plans ``item_id`` leads and the group plans it is in."""
+        led = r.table("resource_planner")
+        spanned = group_plans_led_elsewhere(item_id, r)
+        if subitem_id is None:
+            led = led.get_all(item_id, index="item_id")
+        else:
+            led = led.get_all([item_id, subitem_id], index="item-subitem")
+            spanned = spanned.filter({"subitem_id": subitem_id})
+        with cls._rdb_context():
+            plans = list(refine(led).run(cls._rdb_connection))
+        with cls._rdb_context():
+            plans += list(refine(spanned).run(cls._rdb_connection))
+        return plans
+
+    @classmethod
     def list_subitem_plans(
         cls, item_id, subitem_id, start=None, end=None, getUsername=None
     ):
-        query = r.table("resource_planner").get_all(
-            [item_id, subitem_id], index="item-subitem"
-        )
         if not start:
             start = datetime.now(pytz.utc)
         else:
@@ -160,18 +212,17 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
         else:
             end = datetime.strptime(end, "%Y-%m-%dT%H:%M%z").astimezone(pytz.UTC)
 
-        if getUsername:
-            query = query.merge(
-                lambda p: {"user_name": r.table("users").get(p["user_id"])["username"]}
-            )
-        with cls._rdb_context():
-            data = list(
-                query.filter(r.row["start"] <= end)
-                .filter(r.row["end"] >= start)
-                .run(cls._rdb_connection)
-            )
+        def refine(query):
+            if getUsername:
+                query = query.merge(
+                    lambda p: {
+                        "user_name": r.table("users").get(p["user_id"])["username"]
+                    }
+                )
+            return query.filter(r.row["start"] <= end).filter(r.row["end"] >= start)
+
         ## An item/subitem planning should not overlap
-        return data
+        return cls._plans_led_or_spanned(item_id, refine, subitem_id)
 
     @classmethod
     def _assert_subitem_enabled(cls, item_type, item_id, subitem_id):
@@ -188,6 +239,60 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
                 f"Profile {subitem_id} is not enabled on {item_type} {item_id}",
                 description_code="subitem_not_enabled_on_item",
             )
+
+    @classmethod
+    def _resolve_plan_cards(cls, data):
+        """The sorted cards a group reservable plan spans, or ``None``."""
+        requested = data.get("item_ids")
+        group_size = cls.reservables.get_subitem_group_size(
+            data["item_type"], data["subitem_id"]
+        )
+        if not group_size:
+            if requested and list(requested) != [data["item_id"]]:
+                raise Error(
+                    "bad_request",
+                    "Only plans of a group reservable span several cards",
+                    description_code="bad_request",
+                )
+            return None
+        with cls._rdb_context():
+            card = r.table("gpus").get(data["item_id"]).run(cls._rdb_connection)
+        if not card:
+            raise Error("not_found", "Gpu id not found", description_code="not_found")
+        group = card.get("nvlink_group") or []
+        with cls._rdb_context():
+            members = list(
+                r.table("gpus")
+                .filter(
+                    lambda g: r.expr(group).contains(g["physical_device"].default(None))
+                )
+                .pluck("id", "physical_device", "nvlink_group")
+                .run(cls._rdb_connection)
+            )
+        group_ids = card_group_ids(card, members)
+        if requested:
+            cards = sorted(set(requested))
+            if (
+                len(cards) != group_size
+                or len(cards) != len(requested)
+                or data["item_id"] not in cards
+                or not set(cards) <= set(group_ids)
+            ):
+                raise Error(
+                    "bad_request",
+                    "item_ids must be %d distinct cards of the NVLink group of %s, "
+                    "including it" % (group_size, data["item_id"]),
+                    description_code="bad_request",
+                )
+            return cards
+        if len(group_ids) != group_size:
+            raise Error(
+                "bad_request",
+                "The NVLink group of %s has %d cards; pass the %d cards to plan in "
+                "item_ids" % (data["item_id"], len(group_ids), group_size),
+                description_code="bad_request",
+            )
+        return group_ids
 
     @classmethod
     def add_plan(
@@ -230,9 +335,13 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
                 description_code="plan_in_the_past",
             )
 
-        cls._assert_subitem_enabled(
-            data["item_type"], data["item_id"], data["subitem_id"]
-        )
+        item_ids = cls._resolve_plan_cards(data)
+        if item_ids:
+            data = {**data, "item_id": item_ids[0]}
+            for card_id in item_ids:
+                cls._assert_manager_owns_card(payload, card_id)
+        for card_id in item_ids or [data["item_id"]]:
+            cls._assert_subitem_enabled(data["item_type"], card_id, data["subitem_id"])
 
         # Plan data structure
         try:
@@ -249,6 +358,8 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
                 "user_id": payload["user_id"],
                 "event_type": "available",
             }
+            if item_ids:
+                plan["item_ids"] = item_ids
         except Exception:
             raise Error(
                 "bad_request",
@@ -295,7 +406,10 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
         # applies, the profile is the contended resource and the key narrows to
         # it. Either way plans on different cards never wait for each other.
         lock_keys = (
-            [f"bookings:planner:{data['item_type']}:{data['item_id']}"]
+            [
+                f"bookings:planner:{data['item_type']}:{card_id}"
+                for card_id in plan_card_ids(plan)
+            ]
             if not item_can_overlap
             else []
         )
@@ -441,6 +555,7 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
                 plan["item_id"],
                 plan["subitem_id"],
                 new_start,
+                **_group_kwargs(plan),
             )
 
         # Drop the bookings that no longer fit, only after the update
@@ -519,12 +634,9 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
         empties and is deleted (its ``booking_id`` reset, scheduler jobs removed,
         mirroring :meth:`delete_plan`); a multi-card deployment booking keeps the
         entries pointing at the surviving cards and lives on."""
-        with cls._rdb_context():
-            plan_ids = list(
-                r.table("resource_planner")
-                .get_all([item_id, subitem_id], index="item-subitem")["id"]
-                .run(cls._rdb_connection)
-            )
+        plan_ids = cls._plans_led_or_spanned(
+            item_id, lambda query: query["id"], subitem_id
+        )
         if not plan_ids:
             return 0, 0
         with cls._rdb_context():
@@ -753,6 +865,14 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
                 .distinct()
                 .run(cls._rdb_connection)
             )
+        with cls._rdb_context():
+            leftover += [
+                s
+                for s in group_plans_led_elsewhere(item_id, r)["subitem_id"]
+                .distinct()
+                .run(cls._rdb_connection)
+                if s not in leftover
+            ]
         for subitem in leftover:
             plans_deleted, bookings_deleted = cls.delete_card_subitem_plans(
                 item_id, subitem
@@ -906,10 +1026,46 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
         # Each profile must land on a distinct physical card (item_id). Plannings
         # already enforce one profile per card per window, so distinct profiles are
         # structurally on distinct cards; this set() check is a cheap final guard.
-        chosen_item_ids = [p["item_id"] for v in non_empty.values() for p in v]
+        chosen_item_ids = [
+            c for v in non_empty.values() for p in v for c in plan_card_ids(p)
+        ]
         if len(set(chosen_item_ids)) != len(chosen_item_ids):
             return {}
         return non_empty
+
+    @classmethod
+    def other_variant_plans_hint(cls, booking):
+        """Name the other variants of a requested profile planned in the window."""
+        requested = [
+            s
+            for subitems in (booking.get("reservables") or {}).values()
+            for s in subitems or []
+        ]
+        bases = {split_qualifier(s)[0] for s in requested}
+        if not bases:
+            return ""
+        try:
+            with cls._rdb_context():
+                planned = set(
+                    r.table("resource_planner")
+                    .filter(
+                        lambda p: (p["start"] <= booking["start"])
+                        & (p["end"] >= booking["end"])
+                    )["subitem_id"]
+                    .run(cls._rdb_connection)
+                )
+        except Exception as e:
+            log.warning(f"Could not look for other planned variants: {e}")
+            return ""
+        others = sorted(
+            p for p in planned if p not in requested and split_qualifier(p)[0] in bases
+        )
+        if not others:
+            return ""
+        return ": there are plans for %s but not for %s" % (
+            ", ".join(others),
+            ", ".join(requested),
+        )
 
     @classmethod
     def merge_bridged_plans(cls, earlier, later):
@@ -954,6 +1110,7 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
             existing_plan["item_id"],
             existing_plan["subitem_id"],
             new_plan["start"],
+            **_group_kwargs(existing_plan),
         )
 
     @classmethod
@@ -970,11 +1127,17 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
             plan["item_id"],
             plan["subitem_id"],
             plan["start"],
+            **_group_kwargs(plan),
         )
 
     ###### Plan & booking checks
     @classmethod
     def check_plan_item_id_overlapped(cls, plan, exclude_plan_id=None):
+        for card_id in plan_card_ids(plan):
+            cls._check_card_overlap(plan, card_id, exclude_plan_id)
+
+    @classmethod
+    def _check_card_overlap(cls, plan, card_id, exclude_plan_id):
         # We can't overlap in gpu, but we can merge existing plan with new plan if they have the same subitem_id (profile)
         # We will only join if:
         #   - new plan ends just when another plan with same profile starts
@@ -984,55 +1147,40 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
         # ``exclude_plan_id`` keeps an in-place update from conflicting with its
         # own still-stored row; the default ``None`` matches no id, so the check
         # is unchanged for every other caller.
-        with cls._rdb_context():
-            overlaps_start = list(
-                (
-                    r.table("resource_planner")
-                    .get_all(plan["item_id"], index="item_id")
-                    .filter(lambda iplan: iplan["id"] != exclude_plan_id)
-                    .filter(
-                        r.row["start"].during(
-                            plan["start"],
-                            plan["end"],
-                        )
-                    )
-                    .run(cls._rdb_connection)
+        overlaps_start = cls._plans_led_or_spanned(
+            card_id,
+            lambda query: query.filter(
+                lambda iplan: iplan["id"] != exclude_plan_id
+            ).filter(
+                r.row["start"].during(
+                    plan["start"],
+                    plan["end"],
                 )
-            )
-        with cls._rdb_context():
-            overlaps_end = list(
-                (
-                    r.table("resource_planner")
-                    .get_all(plan["item_id"], index="item_id")
-                    .filter(lambda iplan: iplan["id"] != exclude_plan_id)
-                    .filter(
-                        r.row["end"].during(
-                            plan["start"],
-                            plan["end"],
-                        )
-                    )
-                    .run(cls._rdb_connection)
+            ),
+        )
+        overlaps_end = cls._plans_led_or_spanned(
+            card_id,
+            lambda query: query.filter(
+                lambda iplan: iplan["id"] != exclude_plan_id
+            ).filter(
+                r.row["end"].during(
+                    plan["start"],
+                    plan["end"],
                 )
-            )
-        with cls._rdb_context():
-            overlaps_completely = list(
-                (
-                    r.table("resource_planner")
-                    .get_all(plan["item_id"], index="item_id")
-                    .filter(lambda iplan: iplan["id"] != exclude_plan_id)
-                    .filter(
-                        (r.row["start"] <= plan["start"])
-                        & (r.row["end"] >= plan["end"])
-                    )
-                    .run(cls._rdb_connection)
-                )
-            )
+            ),
+        )
+        overlaps_completely = cls._plans_led_or_spanned(
+            card_id,
+            lambda query: query.filter(
+                lambda iplan: iplan["id"] != exclude_plan_id
+            ).filter((r.row["start"] <= plan["start"]) & (r.row["end"] >= plan["end"])),
+        )
         if len(overlaps_start):
             overlaps_start = overlaps_start[0]
             raise Error(
                 "conflict",
                 "The current item planning for "
-                + plan["item_id"]
+                + card_id
                 + " / "
                 + plan["subitem_id"]
                 + " ["
@@ -1056,7 +1204,7 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
             raise Error(
                 "conflict",
                 "The current item planning for "
-                + plan["item_id"]
+                + card_id
                 + " / "
                 + plan["subitem_id"]
                 + " ["
@@ -1080,7 +1228,7 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
             raise Error(
                 "conflict",
                 "The current item planning for "
-                + plan["item_id"]
+                + card_id
                 + " / "
                 + plan["subitem_id"]
                 + " ["
@@ -1235,35 +1383,29 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
         with cls._rdb_context():
             plans = list(r.table("resource_planner").run(cls._rdb_connection))
         for plan in plans:
-            with cls._rdb_context():
-                start = list(
-                    (
-                        r.table("resource_planner")
-                        .get_all(plan["item_id"], index="item_id")
-                        .filter(lambda iplan: r.not_(iplan["id"] == plan["id"]))
-                        .filter(
-                            r.row["start"].during(
-                                plan["start"],
-                                plan["end"],
-                            )
+            start, end = [], []
+            for card_id in plan_card_ids(plan):
+                start += cls._plans_led_or_spanned(
+                    card_id,
+                    lambda query: query.filter(
+                        lambda iplan: r.not_(iplan["id"] == plan["id"])
+                    ).filter(
+                        r.row["start"].during(
+                            plan["start"],
+                            plan["end"],
                         )
-                        .run(cls._rdb_connection)
-                    )
+                    ),
                 )
-            with cls._rdb_context():
-                end = list(
-                    (
-                        r.table("resource_planner")
-                        .get_all(plan["item_id"], index="item_id")
-                        .filter(lambda iplan: r.not_(iplan["id"] == plan["id"]))
-                        .filter(
-                            r.row["end"].during(
-                                plan["start"],
-                                plan["end"],
-                            )
+                end += cls._plans_led_or_spanned(
+                    card_id,
+                    lambda query: query.filter(
+                        lambda iplan: r.not_(iplan["id"] == plan["id"])
+                    ).filter(
+                        r.row["end"].during(
+                            plan["start"],
+                            plan["end"],
                         )
-                        .run(cls._rdb_connection)
-                    )
+                    ),
                 )
             if not (start or end):
                 continue
@@ -1289,7 +1431,7 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
             "vgpus": Alloweds.get_items_allowed(
                 payload,
                 "reservables_vgpus",
-                query_pluck=["id", "name", "description"],
+                query_pluck=["id", "name", "description", "group_size"],
                 order="name",
                 query_merge=False,
             )
@@ -1347,6 +1489,7 @@ class ReservablesPlannerProccess(RethinkSharedConnection):
                             "name": reservable["name"],
                             "description": reservable["description"],
                             "max_booking_date": max_booking_date,
+                            "group_size": reservable.get("group_size"),
                         }
                     )
 
