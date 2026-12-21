@@ -3100,7 +3100,8 @@
           "change": "Canvia la reserva"
         },
         "debug-options": {
-          "copy-id": "Copia l'ID de la reserva"
+          "copy-id": "Copia l'ID de la reserva",
+          "copy-item-id": "Copia l'ID"
         }
       },
       "errors": {

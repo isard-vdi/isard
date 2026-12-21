@@ -670,7 +670,7 @@ const submitBooking = (value: BookingEventDraft) => {
             </ContextMenuTrigger>
             <ContextMenuContent class="rounded-lg border border-gray-warm-300 bg-base-white">
               <ContextMenuItem @click="copyToClipboard(itemId)">
-                {{ t('components.templates.delete-confirmation-modal.debug-options.copy-id') }}
+                {{ t('components.bookings.item.debug-options.copy-item-id') }}
               </ContextMenuItem>
             </ContextMenuContent>
           </ContextMenu>
