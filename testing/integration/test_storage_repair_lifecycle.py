@@ -11,10 +11,10 @@ import pytest
 from isardvdi_apiv4_client.api.role_manager import admin_get_templates
 from isardvdi_apiv4_client.api.role_user import create_desktop, get_desktop_details
 from isardvdi_apiv4_client.models.create_desktop_request import CreateDesktopRequest
-from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 from .helpers.client import IsardClient
 from .helpers.responses import created_id, expect
+from .helpers.rethink import db_connect
 from .helpers.seed import derivable
 from .helpers.waits import poll_for
 
@@ -24,19 +24,6 @@ from rethinkdb import r  # noqa: E402
 CREATE_TIMEOUT = int(os.environ.get("E2E_CREATE_TIMEOUT", "180"))
 REPAIR_TIMEOUT = int(os.environ.get("E2E_REPAIR_TIMEOUT", "180"))
 TASK_DONE = {"finished", "failed", "canceled"}
-
-
-def _connect():
-    host = os.environ.get("RETHINKDB_HOST", "isard-db")
-    port = int(os.environ.get("RETHINKDB_PORT", "28015"))
-    try:
-        return r.connect(
-            **rethink_connect_kwargs(
-                host=host, port=port, db=os.environ.get("RETHINKDB_DB", "isard")
-            )
-        )
-    except Exception as exc:  # pragma: no cover - environment guard
-        pytest.skip(f"RethinkDB not reachable at {host}:{port}: {exc}")
 
 
 def _stopped_desktop_disk(client: IsardClient, name: str) -> tuple[str, str]:
@@ -94,7 +81,7 @@ def test_a_healthy_disk_without_a_mark_is_not_repaired(
 def test_a_leak_repair_clears_the_mark_and_hands_the_disk_back(
     admin_client: IsardClient, test_namespace: str
 ):
-    conn = _connect()
+    conn = db_connect()
     try:
         desktop_id, storage_id = _stopped_desktop_disk(
             admin_client, f"{test_namespace}repair_leaks"
@@ -137,7 +124,7 @@ def test_a_leak_repair_clears_the_mark_and_hands_the_disk_back(
 def test_a_damaged_disk_that_checks_clean_comes_back_ready(
     admin_client: IsardClient, test_namespace: str
 ):
-    conn = _connect()
+    conn = db_connect()
     try:
         desktop_id, storage_id = _stopped_desktop_disk(
             admin_client, f"{test_namespace}repair_all"

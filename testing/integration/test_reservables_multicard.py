@@ -4,17 +4,15 @@
 
 from __future__ import annotations
 
-import os
 from typing import Iterator
 
 import pytest
-from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 from .helpers.client import IsardClient
+from .helpers.rethink import db_connect
 
 rethinkdb = pytest.importorskip("rethinkdb")
 from rethinkdb import r  # noqa: E402
-from rethinkdb.errors import ReqlAuthError  # noqa: E402
 
 pytestmark = pytest.mark.real
 
@@ -27,21 +25,6 @@ ALLOWED = {
     "groups": False,
     "users": False,
 }
-
-
-def _connect():
-    host = os.environ.get("RETHINKDB_HOST", "isard-db")
-    port = int(os.environ.get("RETHINKDB_PORT", "28015"))
-    try:
-        return r.connect(
-            **rethink_connect_kwargs(
-                host=host, port=port, db=os.environ.get("RETHINKDB_DB", "isard")
-            )
-        )
-    except ReqlAuthError:
-        raise
-    except Exception as exc:  # pragma: no cover - environment guard
-        pytest.skip(f"RethinkDB not reachable at {host}:{port}: {exc}")
 
 
 def _admin_fields(conn) -> dict:
@@ -106,7 +89,7 @@ def test_enabling_a_profile_on_a_second_card_keeps_its_admin_fields(
         "name": name,
         "description": description,
     }
-    conn = _connect()
+    conn = db_connect()
     try:
         before = _admin_fields(conn)
         assert before == wanted, f"precondition: admin edit did not land: {before!r}"

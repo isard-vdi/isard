@@ -4,29 +4,19 @@
 
 from __future__ import annotations
 
-import os
 import time
 import uuid
 
 import pytest
-from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 rethinkdb = pytest.importorskip("rethinkdb")
 from rethinkdb import r  # noqa: E402
 
+from .helpers.rethink import db_connect
+
 STATS_URL = "/api/v4/admin/items/stats/hypervisors"
 # the inventory is cached for the collector's scrape interval and served stale while it refreshes
 CACHE_WAIT_S = 120
-
-
-def _connect():
-    host = os.environ.get("RETHINKDB_HOST", "isard-db")
-    port = int(os.environ.get("RETHINKDB_PORT", "28015"))
-    db = os.environ.get("RETHINKDB_DB", "isard")
-    try:
-        return r.connect(**rethink_connect_kwargs(host=host, port=port, db=db))
-    except Exception as exc:  # pragma: no cover - environment guard
-        pytest.skip(f"RethinkDB not reachable at {host}:{port}: {exc}")
 
 
 def _hypervisor(hyp_id, degraded):
@@ -51,7 +41,7 @@ def _rows_for(admin_client, ids):
 
 @pytest.mark.real
 def test_stats_hypervisors_reports_degraded_and_reason(admin_client):
-    conn = _connect()
+    conn = db_connect()
     sfx = uuid.uuid4().hex[:8]
     with_reason = f"e2e_real_degraded_{sfx}"
     without_reason = f"e2e_real_degraded_noreason_{sfx}"

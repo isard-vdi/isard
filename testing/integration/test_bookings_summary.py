@@ -9,6 +9,7 @@ from datetime import timedelta
 import pytest
 
 from .helpers import bookings as bk
+from .helpers.rethink import db_connect
 
 pytestmark = pytest.mark.real
 
@@ -33,7 +34,7 @@ def _summary_ids(client):
 def test_deployment_owner_sees_its_booking_in_the_summary(
     admin, member, test_namespace
 ):
-    conn = bk.db_connect()
+    conn = db_connect()
     dep_id = bk.make_deployment(
         admin, f"{test_namespace}summary_dep", [member.user_id], VGPU
     )

@@ -15,10 +15,10 @@ from isardvdi_apiv4_client.api.role_user import create_desktop, get_desktop_deta
 from isardvdi_apiv4_client.models.allowed_base_input import AllowedBaseInput
 from isardvdi_apiv4_client.models.create_desktop_request import CreateDesktopRequest
 from isardvdi_apiv4_client.models.new_template_request import NewTemplateRequest
-from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 from .helpers.client import IsardClient
 from .helpers.responses import created_id, expect
+from .helpers.rethink import db_connect
 from .helpers.seed import derivable
 from .helpers.waits import poll_for
 
@@ -35,19 +35,6 @@ DEFAULT_POOL = "00000000-0000-0000-0000-000000000000"
 COPY_POOL = "ci-move-plain"
 INFLATE_MIB = int(os.environ.get("E2E_DISK_COPY_INFLATE_MIB", "128"))
 TASK_DONE = {"finished", "failed", "canceled"}
-
-
-def _connect():
-    host = os.environ.get("RETHINKDB_HOST", "isard-db")
-    port = int(os.environ.get("RETHINKDB_PORT", "28015"))
-    try:
-        return r.connect(
-            **rethink_connect_kwargs(
-                host=host, port=port, db=os.environ.get("RETHINKDB_DB", "isard")
-            )
-        )
-    except Exception as exc:  # pragma: no cover - environment guard
-        pytest.skip(f"RethinkDB not reachable at {host}:{port}: {exc}")
 
 
 def _in_storage(*argv: str, timeout: int = 120) -> subprocess.CompletedProcess:
@@ -77,7 +64,7 @@ def _blocks(path: str) -> int:
 
 @pytest.fixture
 def conn():
-    connection = _connect()
+    connection = db_connect()
     yield connection
     connection.close()
 

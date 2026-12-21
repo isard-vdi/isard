@@ -10,6 +10,7 @@ import pytest
 from rethinkdb import r
 
 from .helpers import bookings as bk
+from .helpers.rethink import db_connect
 
 pytestmark = pytest.mark.real
 
@@ -24,7 +25,7 @@ def admin():
 
 @pytest.fixture(scope="module")
 def member_ids():
-    conn = bk.db_connect()
+    conn = db_connect()
     ids = []
     for username in ("user_e2e_15", "user_e2e_14"):
         rows = list(
@@ -39,7 +40,7 @@ def member_ids():
 
 @pytest.fixture(scope="module")
 def deployment(admin, member_ids, test_namespace):
-    conn = bk.db_connect()
+    conn = db_connect()
     dep_id = bk.make_deployment(admin, f"{test_namespace}dep", member_ids, VGPU)
     bk.wait_deployment_stopped(conn, dep_id)
     yield dep_id, conn
@@ -131,7 +132,7 @@ def test_user_view_ignores_the_booking_of_a_single_desktop(
 def test_user_view_of_a_mixed_deployment_needs_booking(
     admin, member_ids, test_namespace
 ):
-    conn = bk.db_connect()
+    conn = db_connect()
     template_id = bk.allowed_template(admin)
     dep_id = admin.post(
         "/api/v4/item/deployment",

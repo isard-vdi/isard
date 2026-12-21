@@ -4,19 +4,17 @@
 
 from __future__ import annotations
 
-import os
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Iterator
 
 import pytest
-from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 from .helpers.client import IsardClient
+from .helpers.rethink import db_connect
 
 rethinkdb = pytest.importorskip("rethinkdb")
 from rethinkdb import r  # noqa: E402
-from rethinkdb.errors import ReqlAuthError  # noqa: E402
 
 pytestmark = pytest.mark.real
 
@@ -31,21 +29,6 @@ SILENT = ("gpu_desktops_destroy", "gpu_profile_set")
 
 def _iso(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S%z")
-
-
-def _connect():
-    host = os.environ.get("RETHINKDB_HOST", "isard-db")
-    port = int(os.environ.get("RETHINKDB_PORT", "28015"))
-    try:
-        return r.connect(
-            **rethink_connect_kwargs(
-                host=host, port=port, db=os.environ.get("RETHINKDB_DB", "isard")
-            )
-        )
-    except ReqlAuthError:
-        raise
-    except Exception as exc:  # pragma: no cover - environment guard
-        pytest.skip(f"RethinkDB not reachable at {host}:{port}: {exc}")
 
 
 def _job(conn, job_id: str, timeout: float = 10.0):
@@ -98,7 +81,7 @@ def test_plan_boundary_warnings_carry_their_message(
     ), f"plan create: wanted 200/201, got {resp.status_code} {resp.text[:300]}"
     plan_id = resp.json()["id"]
 
-    conn = _connect()
+    conn = db_connect()
     try:
         for suffix, message in WARNINGS.items():
             row = _job(conn, f"{plan_id}.{suffix}")

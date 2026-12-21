@@ -13,10 +13,10 @@ import pytest
 from isardvdi_apiv4_client.api.role_manager import admin_get_templates
 from isardvdi_apiv4_client.api.role_user import create_desktop, get_desktop_details
 from isardvdi_apiv4_client.models.create_desktop_request import CreateDesktopRequest
-from isardvdi_common.connections.rethink_credentials import rethink_connect_kwargs
 
 from .helpers.client import IsardClient
 from .helpers.responses import created_id, expect
+from .helpers.rethink import db_connect
 from .helpers.seed import derivable
 from .helpers.waits import poll_for
 
@@ -30,19 +30,6 @@ DEFAULT_POOL = "00000000-0000-0000-0000-000000000000"
 # fixed, so a stack can list them in CAPABILITIES_STORAGE_POOLS beforehand
 MOVE_POOLS = {"plain": "ci-move-plain", "metadata_extended_l2": "ci-move-l2"}
 TASK_DONE = {"finished", "failed", "canceled"}
-
-
-def _connect():
-    host = os.environ.get("RETHINKDB_HOST", "isard-db")
-    port = int(os.environ.get("RETHINKDB_PORT", "28015"))
-    try:
-        return r.connect(
-            **rethink_connect_kwargs(
-                host=host, port=port, db=os.environ.get("RETHINKDB_DB", "isard")
-            )
-        )
-    except Exception as exc:  # pragma: no cover - environment guard
-        pytest.skip(f"RethinkDB not reachable at {host}:{port}: {exc}")
 
 
 def _storage(*argv: str, check: bool = True) -> str:
@@ -205,7 +192,7 @@ def test_a_disk_moved_to_another_pool_stays_sparse_and_identical(
             f"no storage worker serves {pool_id}: add it to CAPABILITIES_STORAGE_POOLS "
             "of the stack under test"
         )
-    conn = _connect()
+    conn = db_connect()
     storage_id = _stopped_disk(admin_client, f"{test_namespace}{layout}_move")
     _pool(admin_client, pool_id)
     try:

@@ -8,6 +8,7 @@ from datetime import timedelta
 import pytest
 
 from .helpers import bookings as bk
+from .helpers.rethink import db_connect
 
 pytestmark = pytest.mark.real
 
@@ -22,7 +23,7 @@ def admin():
 
 @pytest.fixture(autouse=True)
 def _reset(admin):
-    conn = bk.db_connect()
+    conn = db_connect()
     yield
     from rethinkdb import r
 
