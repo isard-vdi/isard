@@ -1,0 +1,10 @@
+// Copied by run.sh only when HA_CLUSTER_EXPORTER_ENABLED=true.
+prometheus.scrape "ha_cluster" {
+	targets = [{"__address__" = "host.docker.internal:9664", "container_name" = "ha-cluster-exporter"}]
+
+	// container_name gives the shared relabel the same instance shape as the discovered containers
+	forward_to      = [prometheus.relabel.process_metrics_containers.receiver]
+	job_name        = "hardware"
+	scrape_interval = "60s"
+	scrape_timeout  = "30s"
+}

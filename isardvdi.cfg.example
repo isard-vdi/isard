@@ -1,4 +1,4 @@
-# Isard main config v3.0.25
+# Isard main config v3.0.26
 
 # ------ Docker Compose ------------------------------------------------------
 
@@ -1038,6 +1038,17 @@ WG_GUESTS_RESERVED_HOSTS=20
 #CENTRAL_METRICS_TOKEN_DIR=/opt/isard-local/stats/alloy-central
 # Informative installation name; empty takes DOMAIN.
 #CENTRAL_INSTALL_ID=
+
+# ------ Hardware state --------------
+#
+# Alloy reads the disks (SMART), the BMC (/dev/ipmi0, no credentials) and the
+# NVIDIA GPUs of this host into the local database. It only reads, and skips
+# what the host does not have. Only on flavours with the stats part.
+#HW_STATS_ENABLED=true
+# Pacemaker, Corosync and DRBD of a cluster node: ha_cluster_exporter runs on
+# the host, installed outside IsardVDI, and Alloy reads it on port 9664 through
+# the Docker gateway, so it must not listen on localhost only.
+#HA_CLUSTER_EXPORTER_ENABLED=false
 
 # ------ Pyroscope -----------------------------------------------------
 #

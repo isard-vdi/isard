@@ -1,0 +1,80 @@
+rule_files:
+  - hosts.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: a_failed_unit_fires_after_fifteen_minutes_and_clears
+    interval: 2m
+    input_series:
+      - series: 'node_systemd_unit_state{name="logrotate.service",state="failed",type="oneshot",domain="a",isard_host="node1",job="node_exporter_host_systemd"}'
+        values: "0 0 1x14 0x10"
+      - series: 'node_systemd_unit_state{name="cron.service",state="failed",type="simple",domain="a",isard_host="node1",job="node_exporter_host_systemd"}'
+        values: "0x27"
+    alert_rule_test:
+      - eval_time: 16m
+        groupname: hosts
+        alertname: HostUnitFailed
+        exp_alerts: []
+      - eval_time: 22m
+        groupname: hosts
+        alertname: HostUnitFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: hosts
+              name: logrotate.service
+              state: failed
+              type: oneshot
+              domain: a
+              isard_host: node1
+              job: node_exporter_host_systemd
+            exp_annotations:
+              summary: "logrotate.service has failed on node1"
+              description: "systemd has had logrotate.service in the failed state on node1 for 15m, so what it does on that host is not being done. See why with: systemctl status logrotate.service"
+      - eval_time: 40m
+        groupname: hosts
+        alertname: HostUnitFailed
+        exp_alerts: []
+
+  - name: a_unit_that_recovers_by_itself_is_quiet
+    interval: 2m
+    input_series:
+      - series: 'node_systemd_unit_state{name="isardvdi.service",state="failed",type="simple",domain="a",isard_host="node1",job="node_exporter_host_systemd"}'
+        values: "0 1x4 0x20"
+    alert_rule_test:
+      - eval_time: 10m
+        groupname: hosts
+        alertname: HostUnitFailed
+        exp_alerts: []
+      - eval_time: 24m
+        groupname: hosts
+        alertname: HostUnitFailed
+        exp_alerts: []
+
+  - name: a_collector_that_cannot_reach_systemd_is_not_silence
+    interval: 2m
+    input_series:
+      - series: 'node_scrape_collector_success{collector="systemd",domain="a",isard_host="node1",job="node_exporter_host_systemd"}'
+        values: "0x30"
+      - series: 'node_scrape_collector_success{collector="systemd",domain="a",isard_host="node2",job="node_exporter_host_systemd"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 28m
+        groupname: hosts
+        alertname: HostUnitsNotReadable
+        exp_alerts: []
+      - eval_time: 40m
+        groupname: hosts
+        alertname: HostUnitsNotReadable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: hosts
+              collector: systemd
+              domain: a
+              isard_host: node1
+              job: node_exporter_host_systemd
+            exp_annotations:
+              summary: "The units of node1 cannot be read"
+              description: "The collector has not been able to ask systemd for the units of node1 for 30m, so a failed one raises no alert."

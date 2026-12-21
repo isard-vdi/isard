@@ -108,6 +108,41 @@ prometheus.relabel "host_nfs" {
 	}
 }
 
+// Five states per unit and one D-Bus call per service: its own slow scrape, and only the failed state is kept.
+prometheus.exporter.unix "exporter_host_systemd" {
+	set_collectors = ["systemd"]
+
+	systemd {
+		unit_include = ".+\\.(service|mount|socket|timer)"
+		unit_exclude = "(run-|var-lib-docker-|var-lib-containerd-).+"
+	}
+}
+
+prometheus.scrape "metrics_host_systemd" {
+	targets = prometheus.exporter.unix.exporter_host_systemd.targets
+
+	forward_to      = [prometheus.relabel.host_systemd.receiver]
+	job_name        = "node_exporter_host_systemd"
+	scrape_interval = "2m"
+}
+
+prometheus.relabel "host_systemd" {
+	forward_to = [prometheus.relabel.process_metrics_containers.receiver]
+
+	rule {
+		action        = "keep"
+		source_labels = ["__name__", "state", "collector"]
+		regex         = "node_systemd_unit_state;failed;|node_scrape_collector_success;;systemd"
+	}
+
+	// The target's job="integrations/unix" wins over job_name.
+	rule {
+		action       = "replace"
+		target_label = "job"
+		replacement  = "node_exporter_host_systemd"
+	}
+}
+
 prometheus.scrape "metrics_node_exporter" {
 	targets = prometheus.exporter.unix.exporter_node_exporter.targets
 

@@ -11,6 +11,7 @@
     - db
     - engine
     - grafana
+    - grafana-alloy
     - guac
     - hypervisor
     - notifier
