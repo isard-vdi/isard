@@ -54,6 +54,7 @@ RUN sed -i '/^reportemail =/s/^/#/' /usr/local/etc/backupninja.conf
 RUN sed -i '/^reportprom =/s/^/#/' /usr/local/etc/backupninja.conf
 RUN sed -i 's|^configdirectory = /etc/backup.d|configdirectory = /usr/local/etc/backup.d|' /usr/local/etc/backupninja.conf
 RUN ln -s /usr/local/sbin/backupninja /etc/periodic/hourly/backupninja
+RUN ln -s /workspace/.venv/bin/isardvdi-backupninja-metrics /etc/periodic/15min/backupninja-metrics
 
 COPY docker/backupninja/run.sh /usr/local/bin/
 COPY docker/backupninja/nfs_mount.sh /usr/local/bin/

@@ -19,6 +19,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -45,6 +46,11 @@ const (
 // label the alloy scrape puts on every series it ships.
 var infraLabels = map[string]bool{"job": true, "instance": true, "domain": true, "__name__": true}
 
+// Writers of node exporter textfiles: their isardvdi_* names count as exported.
+var textfileWriters = []string{"../docker/backupninja/src/isardvdi_backupninja/backup_metrics.py"}
+
+var textfileMetricRe = regexp.MustCompile(`\bisardvdi_[a-z0-9_]+\b`)
+
 type metricDef struct {
 	labels      map[string]bool
 	labelsKnown bool
@@ -64,6 +70,14 @@ func TestVmalertRulesOnlyReferenceExportedMetrics(t *testing.T) {
 		"static resolver found too few metrics, it no longer understands the collectors")
 	require.Contains(t, exported, anchorDirect)
 	require.Contains(t, exported, anchorHelper)
+
+	for _, path := range textfileWriters {
+		raw, err := os.ReadFile(path)
+		require.NoError(t, err)
+		for _, name := range textfileMetricRe.FindAllString(string(raw), -1) {
+			merge(exported, name, metricDef{})
+		}
+	}
 
 	refs, recorded := ruleReferences(t)
 	require.NotEmpty(t, refs, "no metric references found in %s", rulesDir)
