@@ -1,4 +1,4 @@
-# Isard main config v3.0.26
+# Isard main config v3.0.27
 
 # ------ Docker Compose ------------------------------------------------------
 
@@ -1079,14 +1079,6 @@ WG_GUESTS_RESERVED_HOSTS=20
 # range falls back to 1.0. Failed requests are always reported, whatever this
 # is set to.
 #FARO_HTTP_SAMPLING=1.0
-
-# ------ OCI Collector -----------------------------------------------------
-#STATS_COLLECTORS_OCI_ENABLE=false
-#TF_VAR_tenancy_ocid=
-#TF_VAR_user_ocid=
-#TF_VAR_fingerprint=
-#TF_VAR_region=
-#TF_VAR_private_key=
 
 ##################################################################
 ## CHECK PARAMETERS                                             ##

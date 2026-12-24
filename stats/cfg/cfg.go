@@ -31,7 +31,6 @@ type Collectors struct {
 	Socket                 Socket
 	IsardVDIAPI            IsardVDIAPI            `mapstructure:"isardvdi_api"`
 	IsardVDIAuthentication IsardvdiAuthentication `mapstructure:"isardvdi_authentication"`
-	OCI                    OCI
 	Conntrack              Conntrack
 }
 
@@ -62,10 +61,6 @@ type IsardvdiAuthentication struct {
 	LokiAddress  string `mapstructure:"loki_address"`
 	LokiUsername string `mapstructure:"loki_username"`
 	LokiPassword string `mapstructure:"loki_password"`
-}
-
-type OCI struct {
-	Enable bool
 }
 
 type Conntrack struct {
@@ -140,9 +135,6 @@ func setDefaults() {
 			"loki_address":  "http://isard-monitor-gate:8427",
 			"loki_username": "",
 			"loki_password": "",
-		},
-		"oci": map[string]interface{}{
-			"enable": false,
 		},
 		"conntrack": map[string]interface{}{
 			"enable": true,

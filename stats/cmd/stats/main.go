@@ -14,8 +14,6 @@ import (
 	"gitlab.com/isard/isardvdi/stats/transport/http"
 
 	lokiCli "github.com/grafana/loki/v3/pkg/logcli/client"
-	"github.com/oracle/oci-go-sdk/v65/common"
-	"github.com/oracle/oci-go-sdk/v65/usageapi"
 	"github.com/rs/zerolog"
 	apiv4 "gitlab.com/isard/isardvdi/pkg/gen/oas/apiv4"
 	"gitlab.com/isard/isardvdi/pkg/ogenclient"
@@ -102,7 +100,6 @@ func startCollectors(ctx context.Context, cfg cfg.Cfg, log *zerolog.Logger) ([]c
 	isardvdiAPI := hasWeb(cfg.Flavour) && cfg.Collectors.IsardVDIAPI.Enable
 	isardvdiAuthentication := hasWeb(cfg.Flavour) && cfg.Collectors.IsardVDIAuthentication.Enable
 	storageGovernor := hasWeb(cfg.Flavour)
-	oci := hasWeb(cfg.Flavour) && cfg.Collectors.OCI.Enable
 	conntrack := hasWeb(cfg.Flavour) && cfg.Collectors.Conntrack.Enable
 
 	var sshPool *collector.SSHPool
@@ -203,22 +200,6 @@ func startCollectors(ctx context.Context, cfg cfg.Cfg, log *zerolog.Logger) ([]c
 	if isardvdiAuthentication {
 		a := collector.NewIsardVDIAuthentication(log, newLokiClient(cfg.Collectors.IsardVDIAuthentication))
 		collectors = append(collectors, a)
-	}
-
-	if oci {
-		cli, err := usageapi.NewUsageapiClientWithConfigurationProvider(common.DefaultConfigProvider())
-		if err != nil {
-			log.Fatal().Err(err).Str("domain", cfg.Domain).Msg("create OCI usage client")
-		}
-
-		cliCfg := *cli.ConfigurationProvider()
-		tenancy, err := cliCfg.TenancyOCID()
-		if err != nil {
-			log.Fatal().Err(err).Str("domain", cfg.Domain).Msg("get OCI client tenancy")
-		}
-
-		o := collector.NewOCI(log, cli, tenancy)
-		collectors = append(collectors, o)
 	}
 
 	if conntrack {

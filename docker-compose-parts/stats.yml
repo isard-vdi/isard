@@ -55,12 +55,6 @@ services:
       STATS_COLLECTORS_ISARDVDI_AUTHENTICATION_LOKI_ADDRESS:
       MONITOR_READ_USER: isard-reader
       MONITOR_READ_PASSWORD: ${MONITOR_READ_PASSWORD:-}
-      STATS_COLLECTORS_OCI_ENABLE:
-      TF_VAR_tenancy_ocid:
-      TF_VAR_user_ocid:
-      TF_VAR_fingerprint:
-      TF_VAR_region:
-      TF_VAR_private_key:
       STATS_COLLECTORS_CONNTRACK_ENABLE:
 
   isard-grafana-alloy:
