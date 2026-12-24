@@ -368,12 +368,18 @@ class Chain:
         )
         if out.strip():
             problems.append(f"{disk.name}: dmesg: {out.strip().splitlines()[-3:]}")
-        # guest-exec is refused while frozen, so a sync stands in for a freeze
-        rc, out = _guest_run(
-            disk.domain_id, "sync; e2fsck -fn $(findmnt -no SOURCE /) 2>&1; echo rc=$?"
-        )
+        _guest_run(disk.domain_id, "systemctl is-system-running --wait")
         dev = "/"
-        code, damage = fsck_damage(out)
+        for _ in range(2):
+            # a freeze checkpoints the journal, which e2fsck -n of a mounted root never replays
+            for action in ("domfsfreeze", "domfsthaw"):
+                _exec("isard-hypervisor", *VIRSH, action, disk.domain_id)
+            rc, out = _guest_run(
+                disk.domain_id, "e2fsck -fn $(findmnt -no SOURCE /) 2>&1; echo rc=$?"
+            )
+            code, damage = fsck_damage(out)
+            if code in ("0", "4") and not damage:
+                break
         # 4 = "left uncorrected": a mounted root differs only in its summary counters
         if code not in ("0", "4") or damage:
             problems.append(f"{disk.name}: fsck -n of {dev}: rc={code} {damage[:3]}")
@@ -773,11 +779,13 @@ def _ensure_pool(client, pool_id):
 
 
 def _pool_of(conn, directory_path):
+    owning = []
     for pool in r.table("storage_pool").run(conn):
         mountpoint = pool.get("mountpoint") or f"/isard/storage_pools/{pool['id']}"
         if directory_path.startswith(mountpoint.rstrip("/") + "/"):
-            return pool["id"]
-    return None
+            owning.append((len(mountpoint.rstrip("/")), pool["id"]))
+    # a default pool mounted at /isard is an ancestor of every other pool
+    return max(owning)[1] if owning else None
 
 
 def _migrate(client, tree_id, src_pool, dst_pool):
