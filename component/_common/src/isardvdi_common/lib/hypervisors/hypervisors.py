@@ -2771,8 +2771,14 @@ class HypervisorsProcessed(RethinkSharedConnection):
                 "not_found", "Hypervisor with ID " + hyper_id + " does not exist."
             )
 
-        # The orchestrator only clears an only_forced it set itself
-        if not only_forced and not hypervisor.get("only_forced_by_orchestrator"):
+        # The orchestrator only clears an only_forced it set itself, but a host it
+        # manages (e.g. forced by the ONLY_FORCED_HYP cfg at registration) must stay
+        # clearable so the orchestrator can open the hosts it creates.
+        if (
+            not only_forced
+            and not hypervisor.get("only_forced_by_orchestrator")
+            and not hypervisor.get("orchestrator_managed")
+        ):
             return
 
         with cls._rdb_context():
